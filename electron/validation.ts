@@ -1,6 +1,6 @@
 import { extname, isAbsolute } from 'node:path';
 import {
-  conversationLimits, supportedExtensions, textExtensions, type Message,
+  conversationLimits, imageExtensions, imageLimits, supportedExtensions, textExtensions, type ImagePayload, type Message,
 } from '../shared/protocol';
 
 export const limits = {
@@ -22,10 +22,16 @@ export const limits = {
   conversationCharacters: conversationLimits.characters,
   /** Maximum characters accepted from a single streamed model response. */
   streamCharacters: 500_000,
+  /** Maximum encoded bytes of one image attachment. */
+  imageBytes: imageLimits.bytes,
+  /** Maximum encoded bytes across all image attachments. */
+  totalImageBytes: imageLimits.totalBytes,
 };
 
 const supportedSet = new Set<string>(supportedExtensions);
 const textSet = new Set<string>(textExtensions);
+const imageSet = new Set<string>(imageExtensions);
+const unsupportedFile = () => new Error('Drop a PDF, image (.png, .jpg, .webp), or supported text file (.txt, .md, .csv, .json, .bib, .tex).');
 
 const invalidRequest = () => new Error('Invalid chat request. Start a new chat and try again.');
 
@@ -39,6 +45,33 @@ export function isSupportedExtension(filePath: string): boolean {
 
 export function isTextExtension(filePath: string): boolean {
   return textSet.has(extname(filePath).toLowerCase());
+}
+
+export function isImageExtension(filePath: string): boolean {
+  return imageSet.has(extname(filePath).toLowerCase());
+}
+
+/**
+ * Validates an untrusted image payload from the renderer: a JPEG (checked by its magic bytes) within
+ * the size limit, with plausible dimensions. The main process never decodes image bytes itself.
+ */
+export function validateImagePayload(value: unknown): ImagePayload {
+  const invalid = () => new Error('That image could not be prepared. Try a PNG or JPEG file.');
+  if (!isRecord(value) || value.mime !== 'image/jpeg' || !(value.data instanceof Uint8Array)) throw invalid();
+  const { data, width, height } = value;
+  const dimension = (side: unknown): side is number =>
+    typeof side === 'number' && Number.isInteger(side) && side >= 1 && side <= imageLimits.maxSide;
+  if (!dimension(width) || !dimension(height)) throw invalid();
+  if (data.byteLength > limits.imageBytes) throw new Error('This image is too large even after resizing. Try a smaller image.');
+  if (data.byteLength < 4 || data[0] !== 0xff || data[1] !== 0xd8 || data[2] !== 0xff) throw invalid();
+  return { mime: 'image/jpeg', data: new Uint8Array(data), width, height };
+}
+
+/** Validates the display name of an image without a file path (e.g. pasted from the clipboard). */
+export function validateImageName(value: unknown): string {
+  if (typeof value !== 'string') return 'Pasted image.jpg';
+  const name = value.replace(/[\\/\0]/g, '').replace(/\s+/g, ' ').trim().slice(0, 120);
+  return name || 'Pasted image.jpg';
 }
 
 /** Validates an untrusted chat request from the renderer and returns a clean copy. */
@@ -66,11 +99,9 @@ export function isRequestId(value: unknown): value is string {
 /** Validates a file path received from the renderer before the main process opens it. */
 export function validateAttachmentPath(value: unknown): string {
   if (typeof value !== 'string' || !value || value.length > 4096 || value.includes('\0') || !isAbsolute(value)) {
-    throw new Error('Choose a PDF or text file saved on this computer.');
+    throw new Error('Choose a PDF, image, or text file saved on this computer.');
   }
-  if (!isSupportedExtension(value)) {
-    throw new Error('Drop a PDF or supported text file (.txt, .md, .csv, .json, .bib, .tex).');
-  }
+  if (!isSupportedExtension(value)) throw unsupportedFile();
   return value;
 }
 

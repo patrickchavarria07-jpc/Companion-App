@@ -9,6 +9,9 @@ import {
 
 (globalThis as Record<string, unknown>).IS_REACT_ACT_ENVIRONMENT = true;
 
+const imagePayload = vi.hoisted(() => ({ mime: 'image/jpeg' as const, data: new Uint8Array([0xff, 0xd8, 0xff]), width: 1600, height: 900 }));
+vi.mock('../src/image', () => ({ encodeImage: vi.fn(async () => imagePayload) }));
+
 function makeSettings(provider: Provider = 'gemini', overrides: Partial<Settings> = {}): Settings {
   return {
     provider,
@@ -51,6 +54,7 @@ function savedConversation(id: string, question: string, answer: string, overrid
 let chunkListeners: ((chunk: StreamEvent) => void)[] = [];
 let openListeners: ((open: boolean) => void)[] = [];
 let selectionListeners: ((text: string) => void)[] = [];
+let clipboardImageListeners: (() => void)[] = [];
 
 const buddyMock: Buddy = {
   expand: vi.fn(async () => {}),
@@ -66,7 +70,10 @@ const buddyMock: Buddy = {
     ollamaHost: update.ollamaHost ?? '',
     customBaseUrl: update.customBaseUrl ?? '',
   })),
-  attach: vi.fn(async (file: File) => ({ name: file.name, characters: 120 })),
+  attach: vi.fn(async (file: File, image?: { width: number; height: number }) => (image
+    ? { name: file.name, characters: 0, kind: 'image' as const, width: image.width, height: image.height }
+    : { name: file.name, characters: 120 })),
+  attachClipboardImage: vi.fn(async () => ({ name: 'Clipboard image.jpg', characters: 0, kind: 'image' as const, width: 1280, height: 720 })),
   remove: vi.fn(async () => {}),
   chat: vi.fn(async () => ({ text: 'Final answer [1]', sources: [{ title: 'Source One', url: 'https://example.com/1' }] })),
   cancel: vi.fn(),
@@ -85,6 +92,10 @@ const buddyMock: Buddy = {
     openListeners.push(callback);
     return () => { openListeners = openListeners.filter(item => item !== callback); };
   },
+  onClipboardImage: callback => {
+    clipboardImageListeners.push(callback);
+    return () => { clipboardImageListeners = clipboardImageListeners.filter(item => item !== callback); };
+  },
   onSelection: callback => {
     selectionListeners.push(callback);
     return () => { selectionListeners = selectionListeners.filter(item => item !== callback); };
@@ -101,6 +112,7 @@ beforeEach(() => {
   chunkListeners = [];
   openListeners = [];
   selectionListeners = [];
+  clipboardImageListeners = [];
   vi.clearAllMocks();
   vi.mocked(buddyMock.settings).mockImplementation(async (provider?: Provider) => makeSettings(provider ?? 'gemini'));
   vi.mocked(buddyMock.loadConversation).mockImplementation(async () => null);
@@ -419,5 +431,64 @@ describe('App and SettingsView', () => {
       customBaseUrl: 'http://127.0.0.1:1234/v1',
     }));
     expect(container.querySelector('.identity span')?.textContent).toBe('OpenAI-compatible · qwen2.5-7b-instruct');
+  });
+
+  it('downscales dropped images in the renderer and attaches them as pictures', async () => {
+    const { encodeImage } = await import('../src/image');
+    await renderOpenedApp();
+    const photo = new File(['png-bytes'], 'chart.png', { type: 'image/png' });
+    const notes = new File(['text'], 'notes.txt', { type: 'text/plain' });
+    const drop = new Event('drop', { bubbles: true, cancelable: true });
+    Object.defineProperty(drop, 'dataTransfer', { value: { files: [photo, notes], types: ['Files'] } });
+    await act(async () => { container.querySelector('main.panel')!.dispatchEvent(drop); });
+    await flush();
+
+    expect(encodeImage).toHaveBeenCalledWith(photo);
+    expect(buddyMock.attach).toHaveBeenCalledWith(photo, imagePayload);
+    expect(buddyMock.attach).toHaveBeenCalledWith(notes);
+    const chips = [...container.querySelectorAll('.attachment span')];
+    expect(chips.map(chip => chip.textContent)).toEqual(['🖼 chart.png', 'notes.txt']);
+    expect(chips[0].getAttribute('title')).toContain('1600×900');
+  });
+
+  it('attaches a pasted screenshot from the composer', async () => {
+    await renderOpenedApp();
+    const textarea = container.querySelector('textarea[aria-label="Your message"]') as HTMLTextAreaElement;
+    const shot = new File(['png'], 'image.png', { type: 'image/png' });
+    const paste = new Event('paste', { bubbles: true, cancelable: true });
+    Object.defineProperty(paste, 'clipboardData', { value: { files: [shot], getData: () => '' } });
+    await act(async () => { textarea.dispatchEvent(paste); });
+    await flush();
+
+    expect(paste.defaultPrevented).toBe(true);
+    const [file, image] = vi.mocked(buddyMock.attach).mock.calls[0];
+    expect(file.name).toBe('Pasted image.jpg');
+    expect(image).toEqual(imagePayload);
+    expect(container.querySelector('.attachment.image')?.textContent).toContain('Pasted image.jpg');
+    // With only images attached, the welcome shortcut asks for a description.
+    const summarize = [...container.querySelectorAll('button')].find(btn => btn.textContent === 'Summarize attachments')!;
+    await act(async () => { summarize.click(); });
+    const payload = vi.mocked(buddyMock.chat).mock.calls[0][1];
+    expect(payload.at(-1)?.content).toContain('Describe the attached images');
+  });
+
+  it('attaches a clipboard screenshot from the clipboard button and the global shortcut', async () => {
+    await renderOpenedApp();
+    const clipboardBtn = container.querySelector('button[aria-label="Ask about copied text or screenshot"]') as HTMLButtonElement;
+    await act(async () => { clipboardBtn.click(); });
+    await flush();
+    expect(buddyMock.attachClipboardImage).toHaveBeenCalledOnce();
+    expect(container.querySelector('.attachment.image')?.textContent).toContain('Clipboard image.jpg');
+    expect(container.querySelector('.status')?.textContent).toContain('Attached Clipboard image.jpg');
+
+    vi.mocked(buddyMock.attachClipboardImage).mockResolvedValueOnce(null);
+    await act(async () => { clipboardImageListeners.forEach(fn => fn()); });
+    await flush();
+    expect(buddyMock.attachClipboardImage).toHaveBeenCalledTimes(2);
+
+    vi.mocked(buddyMock.attachClipboardImage).mockResolvedValueOnce(null);
+    await act(async () => { clipboardBtn.click(); });
+    await flush();
+    expect(container.querySelector('[role="alert"]')?.textContent).toContain('take a screenshot');
   });
 });

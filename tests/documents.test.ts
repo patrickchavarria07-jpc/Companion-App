@@ -40,6 +40,8 @@ describe('extract', () => {
 
   it('rejects unsupported extensions, missing files, and oversized files', async () => {
     await expect(extract(await file('archive.docx', 'PK..'), neverPdf)).rejects.toThrow('Drop a PDF or supported text file');
+    // Images go through the renderer-encoded image path, never the PDF/text extractor.
+    await expect(extract(await file('photo.png', 'PNG'), neverPdf)).rejects.toThrow('Drop a PDF or supported text file');
     await expect(extract(join(dir, 'missing.txt'), neverPdf)).rejects.toThrow('Could not open that file.');
     const big = await file('big.txt', '');
     await truncate(big, 20 * 1024 * 1024 + 1);

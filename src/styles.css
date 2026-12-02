@@ -162,3 +162,4 @@ textarea { resize: vertical; }
 .chat-confirm { flex: 1; display: flex; align-items: center; gap: 8px; min-width: 0; padding: 5px 7px; font-size: 12px; }
 .chat-confirm span { flex: 1; min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 .chat-confirm .reset { margin-top: 0; }
+.attachment.image { background: #2f3555; }

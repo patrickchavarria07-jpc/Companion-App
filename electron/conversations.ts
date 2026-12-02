@@ -71,10 +71,15 @@ function parseMessage(value: unknown): StoredMessage | undefined {
 
 function parseAttachment(value: unknown): HistoryAttachment | undefined {
   if (!isRecord(value)) return undefined;
-  const { name, characters, excerpted } = value;
+  const { name, characters, excerpted, kind } = value;
   if (typeof name !== 'string' || !name.trim() || name.length > maxName) return undefined;
   const chars = typeof characters === 'number' && Number.isFinite(characters) && characters >= 0 ? Math.floor(characters) : 0;
-  return { name: name.trim(), characters: chars, ...(excerpted === true ? { excerpted: true } : {}) };
+  return {
+    name: name.trim(),
+    characters: chars,
+    ...(excerpted === true ? { excerpted: true } : {}),
+    ...(kind === 'image' ? { kind: 'image' as const } : {}),
+  };
 }
 
 function parseContent(value: Record<string, unknown>) {

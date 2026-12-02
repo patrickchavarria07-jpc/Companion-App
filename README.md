@@ -1,6 +1,6 @@
 # Research Buddy
 
-Research Buddy is a floating Electron desktop companion for asking questions, searching the web, and analyzing PDF or plain-text research files (`.pdf`, `.txt`, `.md`, `.csv`, `.tsv`, `.json`, `.bib`, `.tex`, `.yaml`, `.log`). (The repository is named Companion-App; the app is Research Buddy.)
+Research Buddy is a floating Electron desktop companion for asking questions, searching the web, and analyzing images (`.png`, `.jpg`, `.webp`, `.gif`, `.bmp`, screenshots), PDF, or plain-text research files (`.pdf`, `.txt`, `.md`, `.csv`, `.tsv`, `.json`, `.bib`, `.tex`, `.yaml`, `.log`). (The repository is named Companion-App; the app is Research Buddy.)
 
 ## Run locally
 
@@ -15,7 +15,7 @@ On Windows PowerShell, use `npm.cmd` if script execution is disabled.
 
 Drag the bot to move it. Click it (or press `Ctrl+Shift+Space` / `Cmd+Shift+Space`) to open or toggle chat, and drag the panel by its header. Press `Escape` to close Settings or collapse the panel. Use the system tray icon (or the **Hide to tray** option when closing) to hide the floating widget temporarily without losing your active session.
 
-Drop a PDF or text file onto the bot or panel, or use the `＋` attachment button; click **Cancel** if you need to stop a slow extraction. Files with the same name from different folders are numbered, for example `notes (2).txt`. Once extraction finishes, ask a question or use **Summarize attachments**.
+Drop a PDF, image, or text file onto the bot or panel, or use the `＋` attachment button; click **Cancel** if you need to stop a slow extraction. Files with the same name from different folders are numbered, for example `notes (2).txt`. Once extraction finishes, ask a question or use **Summarize attachments**.
 
 Replies are rendered as Markdown with one-click **Copy**, per-message delete (`×`), and **Export** (`.md`) for the whole conversation. Web links and inline `[1]` citations open in your default browser, and images appear as links rather than loading remote content. If you scroll up while a reply is streaming, the view stays where you are; use **↓ Latest** to jump back down.
 
@@ -30,6 +30,18 @@ Documents stay in memory only and remain attached when you switch chats. After a
 ## Ask about what you're reading
 
 Select any text anywhere on your desktop and press `Ctrl+Shift+C` (or `Cmd+Shift+C`), or pick **Ask about clipboard** from the tray menu, or click the **⧉** button in the composer. The selected or copied text is dropped into the composer so you can ask Research Buddy about it without leaving your current window. The floating widget is built for exactly this: ask about whatever you just highlighted.
+
+If the clipboard holds an **image** instead of text (for example after `Win+Shift+S`, `Cmd+Ctrl+Shift+4`, or **Copy image** in a browser), the same shortcut, tray item, or **⧉** button attaches it as a picture. You can also paste a screenshot straight into the message box with `Ctrl/Cmd+V`.
+
+## Images, charts, and screenshots
+
+Drop or attach images (`.png`, `.jpg`, `.jpeg`, `.webp`, `.gif`, `.bmp`), or paste them, and ask about them: describe a figure, read a chart's values, transcribe a table or handwritten note, explain a diagram, or compare two screenshots. Images are sent to the model **as pictures** (not OCR text), so this needs a **vision-capable model**:
+
+- **Gemini**: the default `gemini-3.5-flash` reads images.
+- **Ollama**: a vision model such as `llama3.2-vision`, `gemma3`, `qwen2.5vl`, or `llava`. The default `llama3.2` is text-only.
+- **Groq / OpenRouter / OpenAI-compatible**: pick a model whose provider page lists image input (for example `gpt-4o-mini` on OpenAI, or a vision model loaded in LM Studio). Groq's default `openai/gpt-oss-20b` is text-only.
+
+If the model rejects images, the error tells you to switch to a vision model. Each image is decoded in the sandboxed renderer and re-encoded as a JPEG, downscaled to at most 2048 px on the longest side and 3 MB. Re-encoding also strips EXIF metadata such as GPS location. Up to 12 MB of images in total count toward the 10-attachment limit. Like documents, images stay in memory only and are sent with every turn of the conversation, so remove ones you no longer need to save tokens. The first frame of an animated GIF is used.
 
 ## Refine replies
 
