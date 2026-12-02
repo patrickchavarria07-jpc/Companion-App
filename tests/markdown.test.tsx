@@ -83,4 +83,47 @@ describe('Markdown', () => {
     expect(html).not.toContain('<img');
   });
 
+  it('renders safe triangle blocks as accessible SVG next to equations and citations', () => {
+    const block = '```agila-triangle\n{"a":"3 cm","b":"4 cm","c":"?","caption":"Find c."}\n```';
+    const html = render('Question 1: Find the hypotenuse.\n\n' + block + '\n\nUse $a^2+b^2=c^2$ [1].', [{ title: 'Geometry', url: 'https://example.com' }]);
+    expect(html).toContain('<figure class="triangle-diagram">');
+    expect(html).toContain('role="img"');
+    expect(html).toContain('vertical leg a: 3 cm; horizontal leg b: 4 cm; hypotenuse c: ?');
+    expect(html).toContain('<figcaption>Find c.</figcaption>');
+    expect(html).toContain('Schematic · not to scale');
+    expect(html).toContain('>?</text>');
+    expect(html).not.toContain('>5</text>');
+    expect(html).not.toContain('<pre>');
+    expect(html).toContain('class="katex"');
+    expect(html).toContain('href="https://example.com"');
+  });
+
+  it('renders three independent quiz diagrams, including inside list items', () => {
+    const html = render([1, 2, 3].map(num => `${num}. Find the missing side.\n\n   \`\`\`agila-triangle\n   {"a":"${num} cm","b":"4 cm","c":"?"}\n   \`\`\``).join('\n\n'));
+    expect(html.match(/<figure /g)).toHaveLength(3);
+    expect(html.match(/role="img"/g)).toHaveLength(3);
+    expect(html.match(/>\?<\/text>/g)).toHaveLength(3);
+  });
+
+  it('keeps incomplete, invalid, unsupported and ordinary code blocks readable', () => {
+    for (const source of ['{"a":', '{"a":"a"}', '{"a":"3","b":"4","c":"?","onload":"alert(1)"}']) {
+      const html = render('```agila-triangle\n' + source + '\n```');
+      expect(html).toContain('<pre><code class="language-agila-triangle">');
+      expect(html).not.toContain('<svg');
+    }
+    expect(render('```json\n{"a":"3","b":"4","c":"?"}\n```')).toContain('<pre><code class="language-json">');
+    expect(render('`agila-triangle`')).toContain('<code>agila-triangle</code>');
+  });
+
+  it('never executes diagram labels or accepts raw SVG as a diagram', () => {
+    const html = render('```agila-triangle\n{"a":"<script>","b":"4","c":"?"}\n```');
+    expect(html).not.toContain('<script>');
+    expect(html).not.toContain('<svg');
+    expect(html).toContain('&lt;script&gt;');
+    const raw = render('<svg onload="alert(1)"><path /></svg>');
+    expect(raw).not.toContain('<svg');
+    const escaped = render('```agila-triangle\n{"a":"a & b","b":"4","c":"?"}\n```');
+    expect(escaped).toContain('a &amp; b');
+  });
+
 });

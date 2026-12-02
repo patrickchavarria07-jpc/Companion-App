@@ -21,6 +21,14 @@ Drop a PDF, image, or text file onto the bot or panel, or use the `＋` attachme
 
 Replies are rendered as Markdown with one-click **Copy**, per-message delete (`×`), and **Export** (`.md`) for the whole conversation. Web links and inline `[1]` citations open in your default browser, and images appear as links rather than loading remote content. If you scroll up while a reply is streaming, the view stays where you are; use **↓ Latest** to jump back down.
 
+### Math lessons and triangle diagrams
+
+Chat supports equations and safe, locally drawn right-triangle diagrams—no image-generation service or vision model is required. With the built-in prompt, Agila is instructed to include a labeled triangle automatically for Pythagorean/right-triangle lessons, and a separate diagram for each relevant quiz question with `?` on the unknown side (no answer revealed). Try **“Make a lesson about the Pythagorean theorem”** or **“Give me 3 Pythagorean theorem quiz questions without answers.”** Ask for text only to omit diagrams.
+
+Diagrams are schematic, **not to scale**, with a right-angle marker, accessible descriptions, and optional captions. Currently only right triangles are supported. The model emits a fenced `agila-triangle` JSON block with string labels `a` (vertical leg), `b` (horizontal leg), `c` (hypotenuse), and optional `caption`. The app validates these and draws fixed SVG geometry; it never executes model-generated SVG, HTML, or scripts. Invalid or incomplete blocks remain readable code. Existing saved conversations keep the diagrams; Copy and Markdown Export preserve their structured source, not a bitmap image.
+
+Automatic inclusion depends on the selected model following the instructions; old replies are not regenerated. Prompts using **Replace the built-in prompt** do not receive this teaching guidance—use **Built-in only**, add instructions instead of replacing, or include the diagram format in your replacement prompt.
+
 Token usage (when the provider reports it) is shown in the status line after each reply.
 
 ## Multiple chats
