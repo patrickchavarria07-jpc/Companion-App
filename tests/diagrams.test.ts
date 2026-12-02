@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest';
-import { diagramInstructions, parseTriangleDiagram } from '../shared/diagrams';
+import { diagramInstructions, normalizeTriangleFences, parseTriangleDiagram } from '../shared/diagrams';
 import { composeSystemPrompt, defaultPrompt } from '../shared/protocol';
 
 const valid = { a: '3 cm', b: '4 cm', c: '?', caption: 'Find the hypotenuse.' };
@@ -50,5 +50,48 @@ describe('automatic teaching diagram instructions', () => {
     const prompt = { id: 'p', name: 'Teacher', text: 'Teach in Tagalog', replace: false };
     expect(composeSystemPrompt(prompt)).toContain(diagramInstructions);
     expect(composeSystemPrompt({ ...prompt, replace: true })).toBe(prompt.text);
+  });
+});
+
+
+describe('triangle fence recovery', () => {
+  const json = JSON.stringify(valid);
+
+  it.each(['ي', 'x', 'é'])('recovers a single stray letter %s after a valid diagram', letter => {
+    const source = '```agila-triangle\n' + json + '\n' + letter + '```\n\n**Lesson**';
+    expect(normalizeTriangleFences(source)).toBe(source.replace(letter + '```', '```'));
+  });
+
+  it('preserves CRLF, indentation, and a matching longer tilde fence', () => {
+    const source = '   ~~~~agila-triangle\r\n' + json + '\r\n   ي~~~~\r\nText';
+    expect(normalizeTriangleFences(source)).toBe(source.replace('ي~~~~', '~~~~'));
+  });
+
+  it('leaves valid diagrams and ordinary code unchanged', () => {
+    for (const source of [
+      '```agila-triangle\n' + json + '\n```',
+      '```json\n' + json + '\nي```',
+      '````text\n```agila-triangle\n' + json + '\nي```\n````',
+      '```agila-triangle\n' + json + '\n',
+    ]) expect(normalizeTriangleFences(source)).toBe(source);
+  });
+
+  it.each(['ي~~~', 'ي``', 'text```', '<script>```', '1```'])('does not guess at mismatched or ambiguous closers: %s', closer => {
+    const source = '```agila-triangle\n' + json + '\n' + closer;
+    expect(normalizeTriangleFences(source)).toBe(source);
+  });
+
+  it('does not recover incomplete, unsafe, or oversized diagrams', () => {
+    for (const body of ['{"a":', '{"a":"<script>","b":"b","c":"c"}', ' '.repeat(2049) + json]) {
+      const source = '```agila-triangle\n' + body + '\nي```';
+      expect(normalizeTriangleFences(source)).toBe(source);
+    }
+  });
+
+  it('handles multiple malformed diagrams and is idempotent', () => {
+    const source = [1, 2, 3].map(() => '```agila-triangle\n' + json + '\nي```').join('\n\n');
+    const normalized = normalizeTriangleFences(source);
+    expect(normalized).not.toContain('ي```');
+    expect(normalizeTriangleFences(normalized)).toBe(normalized);
   });
 });

@@ -5,7 +5,7 @@ import remarkMath from 'remark-math';
 import rehypeKatex from 'rehype-katex';
 import 'katex/dist/katex.min.css';
 import type { WebSource } from '../shared/protocol';
-import { parseTriangleDiagram, triangleLanguage } from '../shared/diagrams';
+import { normalizeTriangleFences, parseTriangleDiagram, triangleLanguage } from '../shared/diagrams';
 import { TriangleDiagram } from './components/TriangleDiagram';
 
 /** Only absolute web and mail links become clickable; the main process opens them in the system browser. */
@@ -110,7 +110,7 @@ export const Markdown = memo(function Markdown({ text, sources }: { text: string
 
   return (
     <div className="markdown">
-      <ReactMarkdown remarkPlugins={plugins} rehypePlugins={mathPlugins} components={components}>{text}</ReactMarkdown>
+      <ReactMarkdown remarkPlugins={plugins} rehypePlugins={mathPlugins} components={components}>{normalizeTriangleFences(text)}</ReactMarkdown>
     </div>
   );
 });
