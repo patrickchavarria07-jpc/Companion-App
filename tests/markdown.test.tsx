@@ -109,7 +109,7 @@ describe('Markdown', () => {
     for (const source of ['{"a":', '{"a":"a"}', '{"a":"3","b":"4","c":"?","onload":"alert(1)"}']) {
       const html = render('```agila-triangle\n' + source + '\n```');
       expect(html).toContain('<pre><code class="language-agila-triangle">');
-      expect(html).not.toContain('<svg');
+      expect(html).not.toContain('role="img"');
     }
     expect(render('```json\n{"a":"3","b":"4","c":"?"}\n```')).toContain('<pre><code class="language-json">');
     expect(render('`agila-triangle`')).toContain('<code>agila-triangle</code>');
@@ -118,7 +118,7 @@ describe('Markdown', () => {
   it('never executes diagram labels or accepts raw SVG as a diagram', () => {
     const html = render('```agila-triangle\n{"a":"<script>","b":"4","c":"?"}\n```');
     expect(html).not.toContain('<script>');
-    expect(html).not.toContain('<svg');
+    expect(html).not.toContain('role="img"');
     expect(html).toContain('&lt;script&gt;');
     const raw = render('<svg onload="alert(1)"><path /></svg>');
     expect(raw).not.toContain('<svg');

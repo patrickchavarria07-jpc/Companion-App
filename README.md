@@ -19,7 +19,7 @@ Drag the bot to move it. Click it (or press `Ctrl+Shift+Space` / `Cmd+Shift+Spac
 
 Drop a PDF, image, or text file onto the bot or panel, or use the `＋` attachment button; click **Cancel** if you need to stop a slow extraction. Files with the same name from different folders are numbered, for example `notes (2).txt`. Once extraction finishes, ask a question or use **Summarize attachments**.
 
-Replies are rendered as Markdown with one-click **Copy**, per-message delete (`×`), and **Export** (`.md`) for the whole conversation. Web links and inline `[1]` citations open in your default browser, and images appear as links rather than loading remote content. If you scroll up while a reply is streaming, the view stays where you are; use **↓ Latest** to jump back down.
+Replies are rendered as Markdown with one-click **Copy**, per-message delete (`×`), and **Export** (`.md`) for the whole conversation. Each fenced or indented code/prompt block also has its own **Copy** button: it copies only that snippet, preserving whitespace without its Markdown fences or surrounding prose. The button stays visible when long lines scroll sideways, shows **Copied** on success, and reports clipboard errors locally; the reply-level Copy still copies the whole message. Web links and inline `[1]` citations open in your default browser, and images appear as links rather than loading remote content. If you scroll up while a reply is streaming, the view stays where you are; use **↓ Latest** to jump back down.
 
 ### Math lessons and triangle diagrams
 
