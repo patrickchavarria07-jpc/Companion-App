@@ -1,4 +1,4 @@
-import { useRef, useState } from 'react';
+import { useEffect, useRef, useState } from 'react';
 import { imageLimits, isImageName, type Attachment } from '../../shared/protocol';
 import { api, errorText } from '../api';
 import { encodeImage, releaseImage, toAttachedImage } from '../image';
@@ -25,7 +25,21 @@ export function useAttachments(activity: Activity, onStart: () => Promise<void> 
   const [attaching, setAttaching] = useState(false);
   const cancelled = useRef(false);
   const imagesRef = useRef(images);
-  imagesRef.current = images;
+  const mounted = useRef(true);
+
+  useEffect(() => {
+    mounted.current = true;
+    return () => {
+      mounted.current = false;
+      cancelled.current = true;
+      imagesRef.current.forEach(releaseImage);
+    };
+  }, []);
+
+  function updateImages(next: AttachedImage[]) {
+    imagesRef.current = next;
+    setImages(next);
+  }
 
   async function attach(selected: File[]) {
     if (!selected.length) return;
@@ -39,16 +53,15 @@ export function useAttachments(activity: Activity, onStart: () => Promise<void> 
     setBusy(true);
     setAttaching(true);
     setError('');
-    await onStart();
     const errors: string[] = [];
-    let added = imagesRef.current.length;
     let addedImages = false;
     try {
+      await onStart();
       for (const file of selected) {
         if (cancelled.current) break;
         try {
           if (isImage(file)) {
-            if (added >= imageLimits.perMessage) {
+            if (imagesRef.current.length >= imageLimits.perMessage) {
               errors.push(file.name + ' · ' + tooManyImages);
               continue;
             }
@@ -56,13 +69,12 @@ export function useAttachments(activity: Activity, onStart: () => Promise<void> 
             const payload = await encodeImage(file);
             if (cancelled.current) break;
             const image = toAttachedImage(file.name, payload);
-            added++;
             addedImages = true;
-            setImages(current => [...current, image]);
+            updateImages([...imagesRef.current, image]);
           } else {
             setStatus('Extracting text from ' + file.name + '…');
             const attached = await api.attach(file);
-            setFiles(current => [...current, attached]);
+            if (mounted.current) setFiles(current => [...current.filter(file => file.name !== attached.name), attached]);
           }
         } catch (err) {
           const message = errorText(err);
@@ -71,6 +83,8 @@ export function useAttachments(activity: Activity, onStart: () => Promise<void> 
         }
       }
       if (errors.length) setError(errors.join('\n'));
+    } catch (err) {
+      setError(errorText(err));
     } finally {
       const wasCancelled = cancelled.current;
       cancelled.current = false;
@@ -88,13 +102,14 @@ export function useAttachments(activity: Activity, onStart: () => Promise<void> 
     const { setError, setStatus } = activity;
     try {
       const payload = await api.clipboardImage();
+      if (!mounted.current) return true;
       if (!payload) return false;
       if (imagesRef.current.length >= imageLimits.perMessage) {
         setError(tooManyImages);
         return true;
       }
       const image = toAttachedImage('Clipboard image.jpg', payload);
-      setImages(current => [...current, image]);
+      updateImages([...imagesRef.current, image]);
       setError('');
       setStatus(screenshotReadyStatus);
     } catch (err) {
@@ -117,8 +132,7 @@ export function useAttachments(activity: Activity, onStart: () => Promise<void> 
     if (!image) return;
     releaseImage(image);
     const remaining = imagesRef.current.filter(item => item.id !== id);
-    imagesRef.current = remaining;
-    setImages(remaining);
+    updateImages(remaining);
     // This status describes pending images, not the last attachment action.
     // Preserve it while another image remains, and never erase unrelated task status.
     if (!remaining.length && (activity.status === imageReadyStatus || activity.status === screenshotReadyStatus)) {
@@ -128,12 +142,19 @@ export function useAttachments(activity: Activity, onStart: () => Promise<void> 
 
   /** Called when the pending images were sent: they now belong to the message, so keep their thumbnails. */
   function clearImages() {
-    setImages([]);
+    updateImages([]);
   }
 
   /** Puts images back in the composer when the message they were sent with failed. */
   function restoreImages(restored: AttachedImage[]) {
-    if (restored.length) setImages(current => [...restored, ...current].slice(0, imageLimits.perMessage));
+    if (!mounted.current) {
+      restored.forEach(releaseImage);
+      return;
+    }
+    if (!restored.length) return;
+    const combined = [...restored, ...imagesRef.current];
+    combined.slice(imageLimits.perMessage).forEach(releaseImage);
+    updateImages(combined.slice(0, imageLimits.perMessage));
   }
 
   /** Marks an in-flight extraction as cancelled; the caller also aborts it in the main process. */

@@ -20,7 +20,7 @@ import {
 import { isExternalUrl, isImageExtension, isRequestId, validateAttachmentPath } from './validation';
 import { anchorFromBounds, clampToArea, computeWindowBounds, createPositionStore } from './window-state';
 import {
-  appName, appTagline, previousAppName, requiresApiKey, type ChatResult, type SettingsUpdate,
+  appName, appTagline, previousAppName, requiresApiKey, type ChatResult,
 } from '../shared/protocol';
 
 const development = !app.isPackaged && process.argv.includes('--dev');
@@ -45,6 +45,7 @@ let window: BrowserWindow | null = null;
 let tray: Tray | null = null;
 let currentTheme: Theme = 'default';
 let creating: Promise<void> | undefined;
+let quitting = false;
 let expanded = false;
 let anchor = { x: 0, y: 0 };
 let stream: AbortController | undefined;
@@ -80,6 +81,7 @@ function rememberPosition() {
 function setExpanded(open: boolean, notifyRenderer = false) {
   if (!window || window.isDestroyed() || expanded === open) return;
   if (!expanded) anchorFromWindow();
+  dragging = undefined;
   expanded = open;
   position(open);
   if (!open) rememberPosition();
@@ -112,12 +114,11 @@ function updateTrayMenu() {
       label: visible ? 'Hide Widget' : 'Show Widget',
       click: () => {
         if (!window || window.isDestroyed()) {
-          ensureWindow();
+          void ensureWindow();
           return;
         }
         if (window.isVisible()) window.hide();
         else { window.show(); window.focus(); }
-        updateTrayMenu();
       },
     },
     { type: 'separator' },
@@ -125,11 +126,9 @@ function updateTrayMenu() {
   ]));
 }
 
-function summonWindow(forceOpen = false) {
-  if (!window || window.isDestroyed()) {
-    ensureWindow();
-    return;
-  }
+async function summonWindow(forceOpen = false) {
+  await ensureWindow();
+  if (quitting || !window || window.isDestroyed()) return;
   if (!window.isVisible()) {
     window.show();
     setExpanded(true, true);
@@ -142,7 +141,6 @@ function summonWindow(forceOpen = false) {
   } else {
     setExpanded(false, true);
   }
-  updateTrayMenu();
 }
 
 /**
@@ -168,7 +166,9 @@ function refreshThemeIcons() {
 }
 
 async function createWindow() {
+  await app.whenReady();
   const saved = await positions.load();
+  if (quitting) return;
   if (saved) {
     anchor = clampToArea(saved, compact, screen.getDisplayMatching({ ...saved, ...compact }).workArea);
   } else {
@@ -176,7 +176,7 @@ async function createWindow() {
     anchor = { x: area.x + area.width - 126, y: area.y + area.height - 126 };
   }
   expanded = false;
-  window = new BrowserWindow({
+  const created = new BrowserWindow({
     ...compact,
     ...anchor,
     frame: false,
@@ -196,25 +196,42 @@ async function createWindow() {
       nodeIntegration: false,
     },
   });
+  window = created;
   window.webContents.setWindowOpenHandler(({ url }) => {
     if (isExternalUrl(url)) void shell.openExternal(url);
     return { action: 'deny' };
   });
   window.webContents.on('will-navigate', event => event.preventDefault());
   window.webContents.on('did-start-loading', resetSession);
-  window.webContents.on('render-process-gone', resetSession);
+  window.webContents.on('render-process-gone', () => {
+    if (!created.isDestroyed()) created.destroy();
+  });
   window.webContents.session.setPermissionRequestHandler((_contents, _permission, reply) => reply(false));
-  window.once('ready-to-show', () => { window?.show(); updateTrayMenu(); });
+  window.once('ready-to-show', () => { if (!quitting) created.show(); });
   window.on('show', updateTrayMenu);
-  window.on('hide', updateTrayMenu);
+  window.on('hide', () => {
+    dragging = undefined;
+    updateTrayMenu();
+  });
   window.on('closed', () => { resetSession(); window = null; updateTrayMenu(); });
-  if (development) void window.loadURL('http://127.0.0.1:5173');
-  else void window.loadFile(join(__dirname, '../../dist/index.html'));
+  try {
+    if (development) await created.loadURL('http://127.0.0.1:5173');
+    else await created.loadFile(join(__dirname, '../../dist/index.html'));
+  } catch (error) {
+    if (created.isDestroyed()) return;
+    created.destroy();
+    throw error;
+  }
 }
 
 function ensureWindow() {
-  if (window || creating) return;
-  creating = createWindow().finally(() => { creating = undefined; });
+  if (quitting) return;
+  if (creating) return creating;
+  if (window && !window.isDestroyed()) return;
+  creating = createWindow()
+    .catch(error => { console.error('Agila: could not create the widget window.', error); })
+    .finally(() => { creating = undefined; });
+  return creating;
 }
 
 function createTray() {
@@ -226,11 +243,13 @@ function createTray() {
     updateTrayMenu();
   } catch {
     // Tray may be unavailable in headless desktop environments.
+    tray?.destroy();
+    tray = null;
   }
 }
 
 function trusted(event: Electron.IpcMainEvent | Electron.IpcMainInvokeEvent) {
-  return event.sender === window?.webContents && event.senderFrame === event.sender.mainFrame;
+  return event.sender === window?.webContents && event.senderFrame !== null && event.senderFrame === event.sender.mainFrame;
 }
 
 /**
@@ -238,23 +257,19 @@ function trusted(event: Electron.IpcMainEvent | Electron.IpcMainInvokeEvent) {
  * then summons the window. This is the floating widget's reason to exist: ask about whatever you
  * just selected anywhere on the desktop.
  */
-function askSelection() {
-  if (!window || window.isDestroyed()) {
-    ensureWindow();
-    return;
-  }
+async function askSelection() {
   const text = clipboard.readText('selection') || clipboard.readText();
-  if (text.trim()) {
-    if (!window.isVisible()) window.show();
+  const hasText = Boolean(text.trim());
+  if (!hasText && clipboard.readImage().isEmpty()) return;
+  await ensureWindow();
+  if (quitting || !window || window.isDestroyed()) return;
+  if (hasText) {
     window.webContents.send('buddy:selection', text);
-  } else if (!clipboard.readImage().isEmpty()) {
-    // A screenshot on the clipboard: the renderer fetches it and adds it to the next message.
-    if (!window.isVisible()) window.show();
-    window.webContents.send('buddy:clipboardImage');
   } else {
-    return;
+    // A screenshot on the clipboard: the renderer fetches it and adds it to the next message.
+    window.webContents.send('buddy:clipboardImage');
   }
-  summonWindow(true);
+  await summonWindow(true);
 }
 
 /** Downscales the OS clipboard image (already decoded by the OS/Chromium) to a JPEG payload. */
@@ -327,7 +342,6 @@ ipcMain.on('buddy:drag', (event, phase: unknown) => {
 ipcMain.on('buddy:hide', event => {
   if (!trusted(event) || !window) return;
   window.hide();
-  updateTrayMenu();
 });
 ipcMain.on('buddy:quit', event => { if (trusted(event)) app.quit(); });
 ipcMain.on('buddy:cancel', event => {
@@ -337,7 +351,7 @@ ipcMain.on('buddy:cancel', event => {
 });
 handle('buddy:settings', provider => getSettings(isProvider(provider) ? provider : undefined));
 handle('buddy:save', async settings => {
-  const saved = await saveSettings(settings as SettingsUpdate);
+  const saved = await saveSettings(settings);
   currentTheme = saved.theme;
   refreshThemeIcons();
   return saved;
@@ -375,6 +389,7 @@ handle('buddy:chat', async (id, input, search = false): Promise<ChatResult> => {
   if (stream || extraction) throw new Error('Wait for the current operation to finish.');
   const controller = new AbortController();
   stream = controller;
+  const started = session;
   let reply = '';
   let sources: ChatResult['sources'];
   let trimmed = 0;
@@ -398,6 +413,7 @@ handle('buddy:chat', async (id, input, search = false): Promise<ChatResult> => {
     const usage = await streamReply({ ...settings, systemPrompt: prepared.systemPrompt }, key, prepared.request, {
       signal: controller.signal,
       onText: text => {
+        if (controller.signal.aborted || started !== session) return;
         reply += text;
         if (window && !window.isDestroyed()) window.webContents.send('buddy:chunk', { id, text });
       },
@@ -434,9 +450,11 @@ else {
     screen.on('display-metrics-changed', keepWindowOnScreen);
     try { globalShortcut.register(summonShortcut, () => summonWindow()); } catch { /* shortcut in use */ }
     try { globalShortcut.register(selectionShortcut, () => askSelection()); } catch { /* shortcut in use */ }
-    ensureWindow();
+    refreshThemeIcons();
+    await ensureWindow();
   });
   app.on('activate', () => summonWindow(true));
+  app.on('before-quit', () => { quitting = true; });
   app.on('will-quit', () => globalShortcut.unregisterAll());
-  app.on('window-all-closed', () => app.quit());
+  app.on('window-all-closed', () => { if (!tray) app.quit(); });
 }

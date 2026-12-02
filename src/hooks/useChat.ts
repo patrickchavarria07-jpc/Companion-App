@@ -40,7 +40,7 @@ export function toRequest(messages: ChatMessage[]): ChatRequestMessage[] {
  * Owns the message list and the streaming reply. Send, Retry, and Edit-and-resend all go through
  * `runTurn`, so every entry point fits context, streams, and recovers from errors identically.
  */
-export function useChat(activity: Activity, settings: Settings | undefined, onTurnStart: (sentImages: boolean) => void) {
+export function useChat(activity: Activity, settings: Settings | undefined, onTurnStart: (isNew: boolean) => void) {
   const [messages, setMessages] = useState<ChatMessage[]>([]);
   const [answer, setAnswer] = useState('');
   const [sending, setSending] = useState(false);
@@ -54,6 +54,7 @@ export function useChat(activity: Activity, settings: Settings | undefined, onTu
   useEffect(() => {
     const off = api.onChunk(chunk => {
       if (request.current?.id !== chunk.id) return;
+      if (!chunk.text) return;
       request.current.text += chunk.text;
       if (!request.current.stopped) setStatus('Writing response…');
       if (typeof requestAnimationFrame === 'function') {
@@ -69,6 +70,7 @@ export function useChat(activity: Activity, settings: Settings | undefined, onTu
     });
     return () => {
       if (frame.current !== null && typeof cancelAnimationFrame === 'function') cancelAnimationFrame(frame.current);
+      frame.current = null;
       off();
     };
   }, [setStatus]);
@@ -98,7 +100,7 @@ export function useChat(activity: Activity, settings: Settings | undefined, onTu
     const previous = messages;
     const active: ActiveRequest = { id: crypto.randomUUID(), text: '', stopped: false };
     request.current = active;
-    onTurnStart(isNew && Boolean(last.images?.length));
+    onTurnStart(isNew);
     setMessages(conversation);
     setAnswer('');
     setError('');
@@ -112,7 +114,7 @@ export function useChat(activity: Activity, settings: Settings | undefined, onTu
     let restore: Restore | undefined;
     try {
       const result = await api.chat(active.id, payload, search);
-      active.text = result.text;
+      if (typeof result.text === 'string' && result.text.trim()) active.text = result.text;
       sources = result.sources;
       if (result.trimmed) trimmedTurns += result.trimmed;
       if (result.usage) setUsage(result.usage);
@@ -125,11 +127,11 @@ export function useChat(activity: Activity, settings: Settings | undefined, onTu
         cancelAnimationFrame(frame.current);
         frame.current = null;
       }
-      if (active.text) {
+      if (active.text.trim()) {
         setMessages([...conversation, { id: crypto.randomUUID(), role: 'assistant', content: active.text, sources }]);
       } else if (failed || active.stopped) {
         setMessages(previous);
-        restore = { text: last.content, ...(isNew && last.images?.length ? { images: last.images } : {}) };
+        if (isNew) restore = { text: last.content, images: last.images };
       }
       request.current = null;
       pending.current = false;
@@ -176,7 +178,7 @@ export function useChat(activity: Activity, settings: Settings | undefined, onTu
   }
 
   function removeMessage(id: string) {
-    if (activity.busy) return;
+    if (activity.pending.current) return;
     setMessages(current => current.filter(item => item.id !== id));
   }
 

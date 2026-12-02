@@ -28,6 +28,7 @@ export function ConversationList({ conversations, currentId, busy, onOpen, onNew
   }
 
   function finishRename(save: boolean) {
+    if (save && busy) return;
     if (save && renamingId) onRename(renamingId, renameText);
     setRenamingId('');
     setRenameText('');
@@ -49,7 +50,7 @@ export function ConversationList({ conversations, currentId, busy, onOpen, onNew
           onChange={event => setQuery(event.target.value)}
         />
       )}
-      {busy && <p className="hint">Finish or stop the current task to switch chats.</p>}
+      {busy && <p className="hint">Wait for the current task to finish before changing chats.</p>}
       {!conversations.length && <p className="hint">Your conversations are saved here automatically.</p>}
       {conversations.length > 0 && !visible.length && <p className="hint">No chats match “{query.trim()}”.</p>}
       <ul className="chat-list">
@@ -70,13 +71,13 @@ export function ConversationList({ conversations, currentId, busy, onOpen, onNew
                     }
                   }}
                 />
-                <button type="submit" className="msg-action">Save</button>
+                <button type="submit" className="msg-action" disabled={busy}>Save</button>
                 <button type="button" className="msg-action" onClick={() => finishRename(false)}>Cancel</button>
               </form>
             ) : deletingId === item.id ? (
               <div className="chat-confirm" role="alert">
                 <span>Delete “{item.title}”?</span>
-                <button type="button" className="danger-btn" onClick={() => { setDeletingId(''); onDelete(item.id); }}>Delete</button>
+                <button type="button" className="danger-btn" disabled={busy} onClick={() => { setDeletingId(''); onDelete(item.id); }}>Delete</button>
                 <button type="button" className="reset" onClick={() => setDeletingId('')}>Cancel</button>
               </div>
             ) : (
@@ -93,7 +94,7 @@ export function ConversationList({ conversations, currentId, busy, onOpen, onNew
                     {relativeTime(item.savedAt)} · {item.messageCount} message{item.messageCount === 1 ? '' : 's'}
                   </span>
                 </button>
-                <button type="button" className="msg-action" aria-label={'Rename ' + item.title} title="Rename" onClick={() => startRename(item)}>
+                <button type="button" className="msg-action" disabled={busy} aria-label={'Rename ' + item.title} title="Rename" onClick={() => startRename(item)}>
                   Rename
                 </button>
                 <button
@@ -101,7 +102,7 @@ export function ConversationList({ conversations, currentId, busy, onOpen, onNew
                   className="msg-action"
                   aria-label={'Delete ' + item.title}
                   title="Delete"
-                  disabled={busy && item.id === currentId}
+                  disabled={busy}
                   onClick={() => { setRenamingId(''); setDeletingId(item.id); }}
                 >
                   ×

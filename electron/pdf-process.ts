@@ -22,23 +22,36 @@ export function readPdfInUtilityProcess(
       stdio: 'ignore',
     });
     let settled = false;
+    const readError = () => new Error('Could not read this PDF. Check that it opens and is free of password protection.');
     const onAbort = () => finish(abortError(signal!));
     const finish = (error: Error | undefined, text = '') => {
       if (settled) return;
       settled = true;
       clearTimeout(timer);
       signal?.removeEventListener('abort', onAbort);
-      child.kill();
+      if (child.pid !== undefined) child.kill();
       if (error) reject(error);
       else resolve(text);
     };
     signal?.addEventListener('abort', onAbort, { once: true });
     const timer = setTimeout(() => finish(new Error('Reading this PDF took too long. Try a smaller file.')), timeoutMs);
-    child.once('spawn', () => child.postMessage({ bytes }));
-    child.once('message', (response: PdfWorkerResponse) => {
-      if (response.ok) finish(undefined, response.text);
-      else finish(new Error(response.message));
+    child.once('spawn', () => {
+      if (settled) {
+        child.kill();
+        return;
+      }
+      try {
+        child.postMessage({ bytes });
+      } catch {
+        finish(readError());
+      }
     });
-    child.once('exit', () => finish(new Error('Could not read this PDF. Check that it opens and is free of password protection.')));
+    child.once('message', (response: PdfWorkerResponse) => {
+      if (response?.ok === true && typeof response.text === 'string') finish(undefined, response.text);
+      else if (response?.ok === false && typeof response.message === 'string') finish(new Error(response.message));
+      else finish(readError());
+    });
+    child.on('error', () => finish(readError()));
+    child.once('exit', () => finish(readError()));
   });
 }

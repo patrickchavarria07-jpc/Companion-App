@@ -86,13 +86,19 @@ function Flowchart({ diagram: d }: { diagram: Extract<Diagram, { type: 'flowchar
       return <g key={i}>
         <path d={adjacent ? `M 240 ${from + 40} V ${to - 7}` : `M ${edgeX} ${from + 20} H ${lane} V ${endY} H ${edgeX + (lane < 240 ? -7 : 7)}`} />
         <path className="diagram-arrow" d={adjacent ? `M ${endX - 5} ${endY - 9} L ${endX} ${endY - 1} L ${endX + 5} ${endY - 9}` : `M ${endX + (lane < 240 ? -9 : 9)} ${endY - 5} L ${endX + (lane < 240 ? -1 : 1)} ${endY} L ${endX + (lane < 240 ? -9 : 9)} ${endY + 5}`} />
-        {e.label && <text className="flow-edge-label" x={adjacent ? 250 : lane + (lane < 240 ? 5 : -5)} y={adjacent ? from + 73 : (from + to) / 2 + 10} textAnchor={!adjacent && lane > 240 ? 'end' : 'start'}>{e.label}</text>}
+        {e.label && <text
+          {...fitLabel(e.label, adjacent ? 16 : 9, adjacent ? 215 : 115)}
+          className="flow-edge-label"
+          x={adjacent ? 250 : lane < 240 ? 125 : 355}
+          y={adjacent ? from + 73 : (from + to) / 2 + 10}
+          textAnchor={!adjacent && lane < 240 ? 'end' : 'start'}
+        >{e.label}</text>}
       </g>;
     })}
     {d.nodes.map(n => <g key={n.id}>
       <rect className="flow-node" x="130" y={y(n.id)} width="220" height="40" rx="10" />
       <text className="flow-node-label" textAnchor="middle">
-        {nodeLines(n.label).map((line, i, lines) => <tspan key={i} x="240" y={y(n.id) + (lines.length === 1 ? 26 : 16 + i * 16)}>{line}</tspan>)}
+        {nodeLines(n.label).map((line, i, lines) => <tspan key={i} {...fitLabel(line, 14, 200)} x="240" y={y(n.id) + (lines.length === 1 ? 26 : 16 + i * 16)}>{line}</tspan>)}
       </text>
     </g>)}
   </>;

@@ -1,5 +1,5 @@
-import { isValidElement, memo, useMemo, type ComponentProps } from 'react';
-import ReactMarkdown, { type Components } from 'react-markdown';
+import { createContext, isValidElement, memo, useContext, useMemo, type ComponentProps } from 'react';
+import ReactMarkdown, { type Components, type ExtraProps } from 'react-markdown';
 import remarkGfm from 'remark-gfm';
 import remarkMath from 'remark-math';
 import rehypeKatex from 'rehype-katex';
@@ -14,25 +14,42 @@ import { CodeBlock } from './components/CodeBlock';
 /** Only absolute web and mail links become clickable; the main process opens them in the system browser. */
 const isExternal = (href: unknown): href is string => typeof href === 'string' && /^(https?:\/\/|mailto:)/i.test(href);
 
-const components: Components = {
-  pre: ({ children }) => {
-    if (isValidElement<ComponentProps<'code'>>(children) && typeof children.props.children === 'string') {
-      const content = children.props.children;
-      const language = children.props.className?.match(/(?:^|\s)language-(\S+)/)?.[1];
-      if (language === triangleLanguage) {
-        const diagram = parseTriangleDiagram(content);
-        if (diagram) return <TriangleDiagram diagram={diagram} />;
+const StreamSource = createContext<string | undefined>(undefined);
+
+function MarkdownPre({ children, node }: ComponentProps<'pre'> & ExtraProps) {
+  const stream = useContext(StreamSource);
+  if (isValidElement<ComponentProps<'code'>>(children) && typeof children.props.children === 'string') {
+    const content = children.props.children;
+    const language = children.props.className?.match(/(?:^|\s)language-(\S+)/)?.[1];
+    if (stream !== undefined && (language === triangleLanguage || language === drawingLanguage)) {
+      const start = node?.position?.start.offset;
+      const end = node?.position?.end.offset;
+      if (start !== undefined && end !== undefined && !stream.slice(end).trim()) {
+        const block = stream.slice(start, end);
+        const opening = block.match(/^(?:`{3,}|~{3,})/)?.[0];
+        const closing = block.match(/\n[ \t>]*(`{3,}|~{3,})[ \t]*$/)?.[1];
+        if (!opening || !closing || closing[0] !== opening[0] || closing.length < opening.length) {
+          return <pre>{children}</pre>;
+        }
       }
-      if (language === drawingLanguage) {
-        const diagram = parseDrawing(content);
-        if (diagram) return <Drawing diagram={diagram} />;
-      }
-      // Markdown adds one presentation newline to code nodes. Remove only that one,
-      // never trim indentation, blank lines, or other whitespace from the source.
-      return <CodeBlock text={content.replace(/\n$/, '')} language={language}>{children}</CodeBlock>;
     }
-    return <pre>{children}</pre>;
-  },
+    if (language === triangleLanguage) {
+      const diagram = parseTriangleDiagram(content);
+      if (diagram) return <TriangleDiagram diagram={diagram} />;
+    }
+    if (language === drawingLanguage) {
+      const diagram = parseDrawing(content);
+      if (diagram) return <Drawing diagram={diagram} />;
+    }
+    // Markdown adds one presentation newline to code nodes. Remove only that one,
+    // preserving indentation, blank lines, and other whitespace from the source.
+    return <CodeBlock text={content.replace(/\n$/, '')} language={language}>{children}</CodeBlock>;
+  }
+  return <pre>{children}</pre>;
+}
+
+const components: Components = {
+  pre: MarkdownPre,
   a: ({ href, title, children }) => isExternal(href)
     ? <a href={href} target="_blank" rel="noreferrer noopener" title={title || href}>{children}</a>
     : <span>{children}</span>,
@@ -113,16 +130,19 @@ const basePlugins = [remarkGfm, remarkMath];
 const mathPlugins = [[rehypeKatex, { trust: false, maxSize: 20, maxExpand: 1000 }]] satisfies NonNullable<ComponentProps<typeof ReactMarkdown>['rehypePlugins']>;
 
 /** Renders model output as Markdown. Raw HTML is shown as text, never rendered. */
-export const Markdown = memo(function Markdown({ text, sources }: { text: string; sources?: WebSource[] }) {
+export const Markdown = memo(function Markdown({ text, sources, streaming }: { text: string; sources?: WebSource[]; streaming?: boolean }) {
   const plugins = useMemo(() => {
     if (!sources?.length) return basePlugins;
     const linkCitations = () => (tree: MdNode) => walkAst(tree, sources);
     return [...basePlugins, linkCitations];
   }, [sources]);
 
+  const normalized = normalizeDiagramFences(text);
   return (
     <div className="markdown">
-      <ReactMarkdown remarkPlugins={plugins} rehypePlugins={mathPlugins} components={components}>{normalizeDiagramFences(text)}</ReactMarkdown>
+      <StreamSource.Provider value={streaming ? normalized : undefined}>
+        <ReactMarkdown remarkPlugins={plugins} rehypePlugins={mathPlugins} components={components}>{normalized}</ReactMarkdown>
+      </StreamSource.Provider>
     </div>
   );
 });

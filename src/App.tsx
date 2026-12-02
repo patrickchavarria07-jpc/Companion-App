@@ -36,14 +36,15 @@ export default function App() {
   const [confirmQuit, setConfirmQuit] = useState(false);
 
   const activity = useActivity();
-  const { busy, status, error, setError, setStatus } = activity;
+  const { pending, setBusy, status, error, setError, setStatus } = activity;
   const { bottom, atBottom, stick, resume, jumpToLatest, onScroll } = useAutoScroll();
-  const chat = useChat(activity, settings, sentImages => {
+  const chat = useChat(activity, settings, isNew => {
     resume();
     setConfirmQuit(false);
-    setDraft('');
-    // Images waiting in the composer now belong to the sent message.
-    if (sentImages) attachments.clearImages();
+    if (isNew) {
+      setDraft('');
+      attachments.clearImages();
+    }
   });
   const attachments = useAttachments(activity, async () => {
     await expand(true);
@@ -51,10 +52,12 @@ export default function App() {
   });
   const conversations = useConversations({
     messages: chat.messages,
+    sending: chat.sending,
     files: attachments.files,
     replaceMessages: chat.replace,
     onError: setError,
   });
+  const busy = activity.busy || !conversations.ready;
 
   // Follow new content while the reader is at the bottom of the conversation.
   useEffect(() => {
@@ -78,7 +81,7 @@ export default function App() {
   }, [resume, setError]);
   const drag = useWindowDrag(() => void expand(true));
   // The clipboard-image shortcut listener is registered once, so it calls the latest handler through a ref.
-  const clipboardImageRef = useRef<() => Promise<boolean>>(async () => false);
+  const clipboardImageRef = useRef<() => void>(() => {});
 
   useEffect(() => {
     void api.settings().then(loaded => {
@@ -95,15 +98,16 @@ export default function App() {
     });
     const offSelection = api.onSelection(text => {
       setDraft(text);
-      void api.expand(true);
+      setView('chat');
+      void expand(true);
     });
-    const offImage = api.onClipboardImage?.(() => void clipboardImageRef.current());
+    const offImage = api.onClipboardImage?.(() => clipboardImageRef.current());
     return () => {
       offOpen?.();
       offSelection();
       offImage?.();
     };
-  }, [resume, setError]);
+  }, [expand, resume, setError]);
 
   useEffect(() => {
     if (!open) return;
@@ -128,39 +132,46 @@ export default function App() {
   async function runAndRestore(turn: Promise<Restore | undefined>) {
     const restore = await turn;
     if (!restore) return;
-    setDraft(restore.text);
+    setDraft(current => current || restore.text);
     if (restore.images) attachments.restoreImages(restore.images);
   }
 
   /** Sends the composer text together with the images waiting above it. */
   function send(text: string, search = false) {
+    if (!conversations.ready) return;
     void runAndRestore(chat.send(text, search, attachments.images));
   }
 
-  /** Fills the composer with the clipboard/selection text, or attaches a copied screenshot, so you can ask about it. */
-  async function askClipboard() {
-    if (activity.pending.current) return;
+  async function runExclusive(work: () => Promise<void>) {
+    if (pending.current) return;
+    pending.current = true;
+    setBusy(true);
     try {
-      const text = await api.clipboard();
-      if (text.trim()) {
-        await expand(true);
-        setDraft(text);
-        return;
-      }
-      if (!await addClipboardImage()) {
-        setError('The clipboard is empty. Copy some text or take a screenshot first, then try again.');
-      }
+      await work();
     } catch (err) {
       setError(errorText(err));
+    } finally {
+      pending.current = false;
+      setBusy(false);
     }
   }
 
-  async function addClipboardImage() {
-    await expand(true);
-    setView('chat');
-    return attachments.addClipboardImage();
+  /** Fills the composer from the clipboard or adds its screenshot to the next message. */
+  function askClipboard(imageOnly = false) {
+    void runExclusive(async () => {
+      const text = imageOnly ? '' : await api.clipboard();
+      await expand(true);
+      setView('chat');
+      if (text.trim()) {
+        setDraft(text);
+        return;
+      }
+      if (!await attachments.addClipboardImage()) {
+        setError('The clipboard is empty. Copy some text or take a screenshot first, then try again.');
+      }
+    });
   }
-  useEffect(() => { clipboardImageRef.current = addClipboardImage; });
+  useEffect(() => { clipboardImageRef.current = () => askClipboard(true); });
 
   function resetTurnState() {
     setError('');
@@ -168,23 +179,27 @@ export default function App() {
   }
 
   async function newChat() {
-    if (busy) return;
-    await conversations.newChat();
-    resetTurnState();
-    setView('chat');
+    if (!conversations.ready) return;
+    await runExclusive(async () => {
+      await conversations.newChat();
+      resetTurnState();
+      setView('chat');
+    });
   }
 
   async function openConversation(id: string) {
-    if (busy) return;
-    if (await conversations.open(id)) {
-      resetTurnState();
-      jumpToLatest();
-      setView('chat');
-    }
+    if (!conversations.ready) return;
+    await runExclusive(async () => {
+      if (await conversations.open(id)) {
+        resetTurnState();
+        jumpToLatest();
+        setView('chat');
+      }
+    });
   }
 
   function requestQuit() {
-    if (busy || chat.messages.length > 0 || attachments.files.length > 0) setConfirmQuit(true);
+    if (busy || chat.messages.length > 0 || attachments.files.length > 0 || attachments.images.length > 0) setConfirmQuit(true);
     else api.quit();
   }
 
@@ -251,7 +266,7 @@ export default function App() {
         </div>
       )}
 
-      {view !== 'chat' && busy && (
+      {view !== 'chat' && (chat.sending || attachments.attaching) && (
         <div className="active-banner" role="status">
           <span>{status || 'Working…'}</span>
           <button type="button" className="secondary" onClick={stopActiveWork}>{attachments.attaching ? 'Cancel' : 'Stop'}</button>
@@ -279,10 +294,11 @@ export default function App() {
           busy={busy}
           onOpen={id => void openConversation(id)}
           onNew={() => void newChat()}
-          onRename={(id, title) => void conversations.rename(id, title)}
-          onDelete={id => void conversations.remove(id)}
+          onRename={(id, title) => void runExclusive(() => conversations.rename(id, title))}
+          onDelete={id => void runExclusive(() => conversations.remove(id))}
         />
       )}
+      {view === 'chats' && error && <div role="alert" className="error">{error}</div>}
 
       {view === 'chat' && missing.length > 0 && (
         <div className="notice" role="status">
@@ -295,6 +311,7 @@ export default function App() {
 
       <section className={'conversation' + (!chat.messages.length && !chat.answer ? ' is-empty' : '')} aria-label="Conversation" onScroll={onScroll} hidden={view !== 'chat'}>
         <MessageList
+          key={conversations.currentId}
           messages={chat.messages}
           answer={chat.answer}
           busy={busy}
@@ -358,7 +375,7 @@ export default function App() {
         onSend={send}
         onStop={stopActiveWork}
         onAttach={files => void attachments.attach(files)}
-        onRemoveFile={name => void attachments.remove(name)}
+        onRemoveFile={name => void runExclusive(() => attachments.remove(name))}
         onClipboard={() => void askClipboard()}
         onExport={() => downloadMarkdown(chat.messages, conversations.title)}
         onNewChat={() => void newChat()}

@@ -54,7 +54,8 @@ function cleanTitle(value: unknown): string {
 function parseMessage(value: unknown): StoredMessage | undefined {
   if (!isRecord(value)) return undefined;
   const { id, role, content, sources, images } = value;
-  if ((role !== 'user' && role !== 'assistant') || typeof content !== 'string' || content.length > maxContent) return undefined;
+  if ((role !== 'user' && role !== 'assistant') || typeof content !== 'string' ||
+      content.length > (role === 'assistant' ? limits.streamCharacters : maxContent)) return undefined;
   const safeId = typeof id === 'string' && id.length <= 100 ? id : randomUUID();
   let safeSources: WebSource[] | undefined;
   if (Array.isArray(sources)) {
@@ -264,7 +265,7 @@ export function loadConversation(id: unknown): Promise<Conversation | null> {
 }
 
 async function deleteUnlocked(index: StoredIndex, id: string) {
-  await rm(conversationPath(id), { force: true }).catch(() => {});
+  await rm(conversationPath(id), { force: true });
   index.conversations = index.conversations.filter(item => item.id !== id);
   if (index.activeId === id) delete index.activeId;
   await writeIndex(index);
@@ -276,11 +277,14 @@ async function deleteUnlocked(index: StoredIndex, id: string) {
  */
 export function saveConversation(input: unknown): Promise<ConversationSummary | null> {
   return withLock(async () => {
-    if (!isRecord(input) || !isConversationId(input.id)) throw new Error('Invalid conversation.');
+    if (!isRecord(input) || input.version !== 2 || !isConversationId(input.id) || !Array.isArray(input.messages)) {
+      throw new Error('Invalid conversation.');
+    }
     const index = await loadIndexUnlocked();
     const now = Date.now();
     const conversation = parseConversation({ ...input, savedAt: now }, now);
     if (!conversation) {
+      if (input.messages.length) throw new Error('Invalid conversation messages.');
       await deleteUnlocked(index, input.id);
       return null;
     }

@@ -1,4 +1,4 @@
-import { useEffect, useState, type ReactNode } from 'react';
+import { useEffect, useRef, useState, type ReactNode } from 'react';
 import { appName } from '../../shared/protocol';
 import { Markdown } from '../Markdown';
 import { api } from '../api';
@@ -67,15 +67,31 @@ export function MessageList({ messages, answer, busy, empty, onRetry, onResend, 
   const [copiedId, setCopiedId] = useState('');
   const [editingId, setEditingId] = useState('');
   const [editText, setEditText] = useState('');
-  const [preview, setPreview] = useState<AttachedImage>();
+  const [previewId, setPreviewId] = useState<string>();
+  const preview = previewId
+    ? messages.flatMap(message => message.images ?? []).find(image => image.id === previewId)
+    : undefined;
+  const copyRequest = useRef({ id: 0, timer: undefined as ReturnType<typeof setTimeout> | undefined });
+
+  useEffect(() => {
+    const request = copyRequest.current;
+    return () => {
+      request.id++;
+      clearTimeout(request.timer);
+    };
+  }, []);
 
   async function copy(id: string, content: string) {
+    const request = copyRequest.current;
+    const copyId = ++request.id;
     try {
       await api.writeClipboard(content);
+      if (copyId !== request.id) return;
+      clearTimeout(request.timer);
       setCopiedId(id);
-      setTimeout(() => setCopiedId(current => (current === id ? '' : current)), 1500);
+      request.timer = setTimeout(() => setCopiedId(''), 1500);
     } catch {
-      onCopyError();
+      if (copyId === request.id) onCopyError();
     }
   }
 
@@ -91,10 +107,12 @@ export function MessageList({ messages, answer, busy, empty, onRetry, onResend, 
   }
 
   function saveEdit(id: string) {
+    if (busy) return;
     const next = editText.trim();
     const hasImages = Boolean(messages.find(message => message.id === id)?.images?.length);
+    if (!next && !hasImages) return;
     cancelEdit();
-    if (next || hasImages) onResend(id, next);
+    onResend(id, next);
   }
 
   return (
@@ -146,7 +164,7 @@ export function MessageList({ messages, answer, busy, empty, onRetry, onResend, 
               </button>
             </div>
           </div>
-          {!!message.images?.length && <MessageImages images={message.images} onOpen={setPreview} />}
+          {!!message.images?.length && <MessageImages images={message.images} onOpen={image => setPreviewId(image.id)} />}
           {message.role === 'user' && editingId === message.id ? (
             <div className="edit-box">
               <textarea
@@ -187,7 +205,9 @@ export function MessageList({ messages, answer, busy, empty, onRetry, onResend, 
               <ol>
                 {message.sources.map(source => (
                   <li key={source.url}>
-                    <a href={source.url} target="_blank" rel="noreferrer noopener" title={source.url}>{source.title}</a>
+                    {/^(https?:\/\/)/i.test(source.url)
+                      ? <a href={source.url} target="_blank" rel="noreferrer noopener" title={source.url}>{source.title}</a>
+                      : source.title}
                   </li>
                 ))}
               </ol>
@@ -198,10 +218,10 @@ export function MessageList({ messages, answer, busy, empty, onRetry, onResend, 
       {answer && (
         <article className="message assistant">
           <strong>{appName}</strong>
-          <Markdown text={answer} />
+          <Markdown text={answer} streaming />
         </article>
       )}
-      {preview?.url && <Lightbox image={preview} onClose={() => setPreview(undefined)} />}
+      {preview?.url && <Lightbox image={preview} onClose={() => setPreviewId(undefined)} />}
     </>
   );
 }

@@ -7,10 +7,12 @@ const newId = () => crypto.randomUUID();
 /** A name that isn't taken yet, such as "My prompt 2". */
 function uniqueName(base: string, prompts: SavedPrompt[]) {
   const taken = new Set(prompts.map(prompt => prompt.name));
-  if (!taken.has(base)) return base.slice(0, promptLimits.name);
+  const shortened = base.slice(0, promptLimits.name);
+  if (!taken.has(shortened)) return shortened;
   for (let index = 2; ; index++) {
-    const name = `${base} ${index}`;
-    if (!taken.has(name)) return name.slice(0, promptLimits.name);
+    const suffix = ` ${index}`;
+    const name = base.slice(0, promptLimits.name - suffix.length) + suffix;
+    if (!taken.has(name)) return name;
   }
 }
 
@@ -43,7 +45,9 @@ export function PromptSettings({
 
   function duplicate() {
     if (!active) return;
-    const copy: SavedPrompt = { ...active, id: newId(), name: uniqueName(active.name + ' (copy)', prompts) };
+    const suffix = ' (copy)';
+    const name = uniqueName(active.name.slice(0, promptLimits.name - suffix.length) + suffix, prompts);
+    const copy: SavedPrompt = { ...active, id: newId(), name };
     onChange([...prompts, copy], copy.id);
   }
 

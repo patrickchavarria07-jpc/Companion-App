@@ -1,10 +1,11 @@
-import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
+import { useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState } from 'react';
 import {
   conversationTitle,
   type Attachment, type Conversation, type ConversationSummary, type HistoryAttachment,
 } from '../../shared/protocol';
 import { api, errorText } from '../api';
 import { toStored } from '../format';
+import { releaseImage } from '../image';
 import type { AttachedImage, ChatMessage } from '../types';
 
 type Current = { id: string; createdAt: number; title: string };
@@ -13,7 +14,7 @@ const fresh = (): Current => ({ id: crypto.randomUUID(), createdAt: Date.now(), 
 
 /** Identifies the saved content so unchanged conversations (e.g. one that was just opened) aren't rewritten. */
 const signatureOf = (conversation: Conversation) =>
-  JSON.stringify([conversation.title, conversation.messages, conversation.attachments.map(item => item.name)]);
+  JSON.stringify([conversation.id, conversation.title, conversation.messages, conversation.attachments]);
 
 function build(current: Current, messages: ChatMessage[], files: Attachment[]): Conversation {
   return {
@@ -43,11 +44,12 @@ function upsert(list: ConversationSummary[], summary: ConversationSummary) {
  */
 export function useConversations(options: {
   messages: ChatMessage[];
+  sending: boolean;
   files: Attachment[];
   replaceMessages: (messages: ChatMessage[]) => void;
   onError: (message: string) => void;
 }) {
-  const { messages, files, replaceMessages, onError } = options;
+  const { messages, sending, files, replaceMessages, onError } = options;
   const [list, setList] = useState<ConversationSummary[]>([]);
   const [current, setCurrent] = useState<Current>(fresh);
   const [hydrated, setHydrated] = useState(false);
@@ -55,37 +57,62 @@ export function useConversations(options: {
 
   const conversation = useMemo(() => build(current, messages, files), [current, messages, files]);
   const latest = useRef(conversation);
-  latest.current = conversation;
-  const savedSignature = useRef(signatureOf(conversation));
+  const savedSignature = useRef('');
+  const writes = useRef(Promise.resolve());
   const filesRef = useRef(files);
   filesRef.current = files;
   const messagesRef = useRef(messages);
   messagesRef.current = messages;
   const replaceRef = useRef(replaceMessages);
   replaceRef.current = replaceMessages;
-  const listRef = useRef(list);
-  listRef.current = list;
+  const savedIds = useRef(new Set<string>());
   /**
-   * Images aren't written to disk, so sent images are kept here (by message id) for the rest of the
-   * session; switching chats and coming back still shows them and keeps them in the model's context.
+   * Images stay in memory while their messages belong to a conversation.
+   * Switching chats preserves their previews and model context.
    */
-  const imageCache = useRef(new Map<string, AttachedImage[]>());
+  const imageCache = useRef(new Map<string, Map<string, AttachedImage[]>>());
+
+  useLayoutEffect(() => {
+    if (sending) return;
+    latest.current = conversation;
+    const previous = imageCache.current.get(current.id);
+    const next = new Map<string, AttachedImage[]>();
+    for (const message of messages) {
+      if (message.images?.some(image => image.payload)) next.set(message.id, message.images);
+    }
+    previous?.forEach((images, id) => {
+      if (!next.has(id)) images.forEach(releaseImage);
+    });
+    if (next.size) imageCache.current.set(current.id, next);
+    else imageCache.current.delete(current.id);
+  }, [conversation, current.id, messages, sending]);
 
   useEffect(() => {
-    for (const message of messages) {
-      if (message.images?.some(image => image.payload)) imageCache.current.set(message.id, message.images);
-    }
-  }, [messages]);
+    const cache = imageCache.current;
+    return () => {
+      const images = new Set([...cache.values()].flatMap(chat => [...chat.values()].flat()));
+      messagesRef.current.forEach(message => message.images?.forEach(image => images.add(image)));
+      images.forEach(releaseImage);
+      cache.clear();
+    };
+  }, []);
 
   const persist = useCallback((next: Conversation) => {
-    const signature = signatureOf(next);
-    if (signature === savedSignature.current) return Promise.resolve();
-    savedSignature.current = signature;
-    // An empty chat that was never saved has nothing to write or delete.
-    if (!next.messages.length && !listRef.current.some(item => item.id === next.id)) return Promise.resolve();
-    return api.saveConversation(next)
-      .then(summary => setList(items => (summary ? upsert(items, summary) : items.filter(item => item.id !== next.id))))
-      .catch(() => { savedSignature.current = ''; });
+    const write = writes.current.then(async () => {
+      if (next !== latest.current) return;
+      const signature = signatureOf(next);
+      if (signature === savedSignature.current) return;
+      // An empty chat that was never saved has nothing to write or delete.
+      if (next.messages.length || savedIds.current.has(next.id)) {
+        const summary = await api.saveConversation(next);
+        if (summary) savedIds.current.add(next.id);
+        else savedIds.current.delete(next.id);
+        setList(items => (summary ? upsert(items, summary) : items.filter(item => item.id !== next.id)));
+      }
+      savedSignature.current = signature;
+    });
+    writes.current = write.catch(() => {});
+    return write;
   }, []);
 
   /** Saves pending changes to the open conversation right away. */
@@ -97,10 +124,11 @@ export function useConversations(options: {
     const restoredMessages = loaded.messages.map(({ images, ...message }): ChatMessage => {
       if (!images?.length) return message;
       // After a restart only the image names remain; the message shows a placeholder for each.
-      const cached = imageCache.current.get(message.id);
+      const cached = imageCache.current.get(loaded.id)?.get(message.id);
       return { ...message, images: cached ?? images.map(image => ({ id: crypto.randomUUID(), ...image })) };
     });
-    savedSignature.current = signatureOf(build(next, restoredMessages, filesRef.current));
+    latest.current = build(next, restoredMessages, filesRef.current);
+    savedSignature.current = signatureOf(latest.current);
     setCurrent(next);
     replaceRef.current(restoredMessages);
     const attached = new Set(filesRef.current.map(file => file.name));
@@ -114,6 +142,7 @@ export function useConversations(options: {
       try {
         const index = await api.conversations();
         if (cancelled) return;
+        savedIds.current = new Set(index.conversations.map(item => item.id));
         setList(index.conversations);
         if (index.activeId) {
           const loaded = await api.loadConversation(index.activeId);
@@ -130,22 +159,23 @@ export function useConversations(options: {
 
   // Autosave (debounced) whenever the open conversation changes, after the initial restore.
   useEffect(() => {
-    if (!hydrated) return;
-    const timer = window.setTimeout(() => void persist(conversation), 400);
+    if (!hydrated || sending) return;
+    const timer = window.setTimeout(() => void persist(conversation).catch(err => onError(errorText(err))), 400);
     return () => window.clearTimeout(timer);
-  }, [conversation, hydrated, persist]);
+  }, [conversation, hydrated, onError, persist, sending]);
 
   // Best-effort flush when the page is being torn down (e.g. before the app quits).
   useEffect(() => {
     if (!hydrated) return;
-    const onHide = () => void flush();
+    const onHide = () => void flush().catch(() => {});
     window.addEventListener('pagehide', onHide);
     return () => window.removeEventListener('pagehide', onHide);
   }, [hydrated, flush]);
 
   function startFresh() {
     const next = fresh();
-    savedSignature.current = signatureOf(build(next, [], filesRef.current));
+    latest.current = build(next, [], filesRef.current);
+    savedSignature.current = signatureOf(latest.current);
     setCurrent(next);
     replaceRef.current([]);
     setRestored([]);
@@ -154,16 +184,19 @@ export function useConversations(options: {
   /** Saves the open conversation and starts an empty one. */
   async function newChat() {
     await flush();
+    await api.setActiveConversation(null);
     startFresh();
-    void api.setActiveConversation(null).catch(() => {});
   }
 
   async function open(id: string) {
     if (id === current.id) return true;
-    await flush();
     try {
+      await flush();
       const loaded = await api.loadConversation(id);
       if (!loaded) {
+        savedIds.current.delete(id);
+        imageCache.current.get(id)?.forEach(images => images.forEach(releaseImage));
+        imageCache.current.delete(id);
         setList(items => items.filter(item => item.id !== id));
         onError('That conversation could not be opened. It may have been deleted.');
         return false;
@@ -178,14 +211,15 @@ export function useConversations(options: {
 
   async function rename(id: string, title: string) {
     // Save pending edits first so the rename can't mark them as already saved.
-    if (id === current.id) await flush();
     try {
+      await flush();
       const summary = await api.renameConversation(id, title);
       if (!summary) return;
       setList(items => items.map(item => (item.id === id ? summary : item)));
       if (id === current.id) {
         const next = { ...current, title: summary.title };
-        savedSignature.current = signatureOf(build(next, messagesRef.current, filesRef.current));
+        latest.current = build(next, messagesRef.current, filesRef.current);
+        savedSignature.current = signatureOf(latest.current);
         setCurrent(next);
       }
     } catch (err) {
@@ -195,8 +229,12 @@ export function useConversations(options: {
 
   async function remove(id: string) {
     try {
+      await flush();
       await api.deleteConversation(id);
+      savedIds.current.delete(id);
       setList(items => items.filter(item => item.id !== id));
+      imageCache.current.get(id)?.forEach(images => images.forEach(releaseImage));
+      imageCache.current.delete(id);
       if (id === current.id) startFresh();
     } catch (err) {
       onError(errorText(err));
@@ -208,6 +246,7 @@ export function useConversations(options: {
   const missing = restored.filter(item => !attachedNames.has(item.name));
 
   return {
+    ready: hydrated,
     list,
     currentId: current.id,
     title: conversation.title,

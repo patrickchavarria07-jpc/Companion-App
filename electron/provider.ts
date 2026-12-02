@@ -238,6 +238,7 @@ function stopProblem(reason: string | undefined): 'truncated' | 'blocked' | unde
 class Reply {
   received = false;
   finished = false;
+  terminal = false;
   stopReason: string | undefined;
   /** Token accounting collected from provider-specific usage fields, when the provider reports any. */
   usage: Usage = {};
@@ -251,8 +252,10 @@ class Reply {
   ) {}
 
   consume(payload: string) {
+    if (this.terminal) return;
     if (payload.trim() === '[DONE]') {
       this.finished = true;
+      this.terminal = true;
       return;
     }
     const parsed: unknown = JSON.parse(payload);
@@ -285,7 +288,10 @@ class Reply {
       }
     } else if (this.format === 'ollama') {
       text = typeof packet.message === 'object' ? packet.message.content : undefined;
-      if (packet.done) reason = packet.done_reason || 'stop';
+      if (packet.done) {
+        reason = packet.done_reason || 'stop';
+        this.terminal = true;
+      }
       const prompt = toCount(packet.prompt_eval_count);
       const completion = toCount(packet.eval_count);
       if (prompt !== undefined) this.usage.promptTokens = prompt;
@@ -346,7 +352,7 @@ class Reply {
   }
 }
 
-async function readBoundedText(response: Response, limit: number): Promise<string> {
+async function readBoundedText(response: Response, limit: number, onChunk: () => void): Promise<string> {
   if (!response.body) return '';
   const reader = response.body.getReader();
   const decoder = new TextDecoder();
@@ -356,6 +362,7 @@ async function readBoundedText(response: Response, limit: number): Promise<strin
     while (bytes < limit) {
       const { value, done } = await reader.read();
       if (done || !value) break;
+      onChunk();
       const slice = value.byteLength > limit - bytes ? value.subarray(0, limit - bytes) : value;
       out += decoder.decode(slice, { stream: true });
       bytes += slice.byteLength;
@@ -369,8 +376,8 @@ async function readBoundedText(response: Response, limit: number): Promise<strin
   return out;
 }
 
-async function readErrorBody(response: Response, key: string): Promise<Error> {
-  const text = await readBoundedText(response, maxErrorBytes);
+async function readErrorBody(response: Response, key: string, onChunk: () => void): Promise<Error> {
+  const text = await readBoundedText(response, maxErrorBytes, onChunk);
   let parsed: unknown;
   try { parsed = JSON.parse(text); } catch { parsed = undefined; }
   const root = Array.isArray(parsed) ? parsed[0] : parsed;
@@ -394,17 +401,13 @@ export async function streamReply(
   const {
     signal, onText, idleTimeoutMs = defaultIdleTimeoutMs, maxOutputCharacters = limits.streamCharacters,
   } = options;
+  signal.throwIfAborted();
   const request = buildRequest(settings, key, messages);
   const idle = new AbortController();
   let timer: ReturnType<typeof setTimeout> | undefined;
   const touch = () => {
     clearTimeout(timer);
     timer = setTimeout(() => idle.abort(), idleTimeoutMs);
-  };
-  const interruption = (): unknown => {
-    if (signal.aborted) return signal.reason;
-    if (idle.signal.aborted) return new ProviderTimeoutError('The model stopped responding. Try again.');
-    return undefined;
   };
   touch();
   try {
@@ -415,7 +418,7 @@ export async function streamReply(
         signal: AbortSignal.any([signal, idle.signal]), redirect: 'error',
       });
     } catch {
-      throw interruption() ?? new Error(request.format === 'ollama'
+      throw new Error(request.format === 'ollama'
         ? 'Could not connect to Ollama at ' + request.url.replace(/\/api\/chat$/, '') + '. Start Ollama and try again.'
         : settings.provider === 'custom'
           ? 'Could not connect to ' + new URL(request.url).origin + '. Check the base URL in Settings and that the server is running.'
@@ -423,7 +426,7 @@ export async function streamReply(
     }
     touch();
     if (!response.ok) {
-      const error = await readErrorBody(response, key);
+      const error = await readErrorBody(response, key, touch);
       throw messages.some(message => message.images?.length) ? withVisionHint(error, response.status) : error;
     }
     if (!response.body) throw new Error('The provider returned an empty response.');
@@ -444,17 +447,18 @@ export async function streamReply(
     const reader = response.body.getReader();
     const decoder = new TextDecoder();
     try {
-      while (true) {
+      while (!reply.terminal) {
         const { value, done } = await reader.read();
+        signal.throwIfAborted();
         if (done) break;
         touch();
         parser.push(decoder.decode(value, { stream: true }));
       }
-      parser.push(decoder.decode());
-      parser.end();
+      if (!reply.terminal) {
+        parser.push(decoder.decode());
+        parser.end();
+      }
     } catch (error) {
-      const interrupted = interruption();
-      if (interrupted) throw interrupted;
       if (error instanceof RangeError) {
         throw new Error('The response exceeded the maximum size limit.', { cause: error });
       }
@@ -467,6 +471,10 @@ export async function streamReply(
     }
     reply.end(mode !== 'json');
     return Object.keys(reply.usage).length ? reply.usage : undefined;
+  } catch (error) {
+    signal.throwIfAborted();
+    if (idle.signal.aborted) throw new ProviderTimeoutError('The model stopped responding. Try again.');
+    throw error;
   } finally {
     clearTimeout(timer);
   }

@@ -3,7 +3,7 @@ import { mkdir, readFile, rename, rm, writeFile } from 'node:fs/promises';
 import { dirname, join } from 'node:path';
 import {
   composeSystemPrompt, defaultPrompt, envKeyName, models, promptLimits, providerNames, providers, usesApiKey,
-  type KeySource, type Provider, type SavedPrompt, type Settings, type SettingsUpdate,
+  type KeySource, type Provider, type SavedPrompt, type Settings,
 } from '../shared/protocol';
 import { isTheme, type Theme } from '../shared/themes';
 import { customEndpoint, ollamaBaseUrl } from './provider';
@@ -152,7 +152,11 @@ async function loadUnlocked(): Promise<Config> {
   if (config) return config;
   // Unreadable settings: keep a copy for recovery, record a UI warning, and start fresh instead of failing forever.
   const backup = file + '.corrupt-' + Date.now();
-  await rename(file, backup).catch(() => {});
+  try {
+    await rename(file, backup);
+  } catch (error) {
+    throw new Error('Could not back up your invalid settings file at ' + file + '. Check its permissions.', { cause: error });
+  }
   resetNoticeForPath = file;
   console.warn('Agila: settings file was invalid and has been reset. The previous file was moved to ' + backup);
   return defaults();
@@ -214,7 +218,7 @@ export function getSettings(requested?: Provider): Promise<Settings> {
   return withLock(async () => formatSettings(await loadUnlocked(), requested));
 }
 
-export function saveSettings(input: SettingsUpdate): Promise<Settings> {
+export function saveSettings(input: unknown): Promise<Settings> {
   return withLock(async () => {
     if (!isRecord(input)) throw new Error('Enter a valid provider, model, system prompt, and API key.');
     const {
@@ -281,8 +285,8 @@ export function saveSettings(input: SettingsUpdate): Promise<Settings> {
     }
 
     const file = settingsPath();
-    if (resetNoticeForPath === file || dismissReset) resetNoticeForPath = undefined;
     await atomicWrite(file, JSON.stringify(config, null, 2));
+    if (resetNoticeForPath === file || dismissReset) resetNoticeForPath = undefined;
     return formatSettings(config);
   });
 }
@@ -297,6 +301,7 @@ function decryptStoredKey(encrypted: string, label: string): string {
 }
 
 export function getKey(provider: Provider): Promise<string> {
+  if (!usesApiKey(provider)) return Promise.resolve('');
   return withLock(async () => {
     const key = (await loadUnlocked()).profiles[provider]?.key;
     if (!key) return envKey(provider);
