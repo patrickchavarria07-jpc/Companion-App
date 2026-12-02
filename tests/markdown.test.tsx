@@ -126,4 +126,23 @@ describe('Markdown', () => {
     expect(escaped).toContain('a &amp; b');
   });
 
+  it('recovers the reported stray-letter closing fence without swallowing the lesson', () => {
+    const text = '```agila-triangle\n\n{"a":"a","b":"b","c":"c","caption":"The final step to find any missing side (c, a, or b) is always the square root."}\n\nي```\n\n**Yes, exactly!** You nailed it.\n\n1. **Choose your path**\n2. Use $a^2+b^2=c^2$.\n3. **Always take the square root**';
+    const html = render(text);
+    expect(html).toContain('<figure class="triangle-diagram">');
+    expect(html).toContain('<figcaption>The final step to find any missing side');
+    expect(html).toContain('<strong>Yes, exactly!</strong>');
+    expect(html).toContain('<ol>');
+    expect(html).toContain('class="katex"');
+    expect(html).not.toContain('<pre>');
+    expect(html).not.toContain('ي```');
+  });
+
+  it('does not repair a malformed closer after invalid diagram data', () => {
+    const html = render('```agila-triangle\n{"a":"a"}\nي```\n\n**Following text**');
+    expect(html).not.toContain('<figure');
+    expect(html).toContain('<pre>');
+    expect(html).not.toContain('<strong>Following text</strong>');
+  });
+
 });
