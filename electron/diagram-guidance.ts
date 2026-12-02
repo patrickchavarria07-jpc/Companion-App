@@ -1,11 +1,11 @@
 import { defaultPrompt, type Message } from '../shared/protocol';
-import { diagramInstructions } from '../shared/diagrams';
+import { drawingInstructions, type DiagramKind } from '../shared/drawing';
 
 const triangleTopic = /\b(?:pythagorean|pythagoras(?:['’]s)?\s+theorem|hypotenuse|right[ -]+(?:angled?[ -]+)?triangle)s?\b|a[²2]\s*\+\s*b[²2]\s*=\s*c[²2]|a\^2\s*\+\s*b\^2\s*=\s*c\^2/i;
-const textOnly = /\b(?:no|without)\s+(?:any\s+)?(?:diagrams?|triangles?|pictures?|images?|visuals?)\b|\btext[ -]only\b|\b(?:don't|do not)\s+(?:draw|include|show|add)\s+(?:(?:any|a|the)\s+)?(?:diagrams?|triangles?|pictures?|images?|visuals?)\b|\b(?:huwag|walang)\s+(?:diagram|larawan|drawing)/i;
+const textOnly = /\b(?:no|without)\s+(?:any\s+)?(?:diagrams?|drawings?|circles?|rectangles?|triangles?|graphs?|plots?|flowcharts?|pictures?|images?|visuals?)\b|\btext[ -]only\b|\b(?:don't|do not)\s+(?:draw|include|show|add|make|create)\s+(?:(?:any|a|the)\s+)?(?:diagrams?|drawings?|circles?|rectangles?|triangles?|graphs?|plots?|flowcharts?|pictures?|images?|visuals?)\b|\b(?:huwag|walang)\s+(?:diagram|larawan|drawing)/i;
 const wordMeaning = /\b(?:meaning|define|definition|translate|translation|vocabulary|synonym|antonym|kahulugan)\b|\bwhat\s+(?:does|do)\b[\s\S]*\bmean\b|\bwhat\s+is\b[\s\S]*\bword\b|\b(?:ibig\s+sabihin|ano\s+ang\s+ibig)/i;
-const creativeTask = /\b(?:poem|poetry|song|lyrics|fiction|biography|short story)\b/i;
-const explicitDrawing = /\b(?:draw|show|include|add)\b[\s\S]*\b(?:diagram|triangle)\b|\b(?:with|using)\s+(?:a\s+|the\s+)?diagram\b/i;
+const creativeTask = /\b(?:poem|poetry|song|lyrics|fiction|biography|short story|novel)\b/i;
+const explicitDrawing = /\b(?:draw|show|include|add)\b[\s\S]*\b(?:diagram|triangle|circle|rectangle|square|graph|plot|flowchart)\b|\b(?:with|using)\s+(?:a\s+|the\s+)?diagram\b/i;
 
 /** Short, recognizable continuations may inherit a topic from prior USER turns only. */
 function isFollowUp(text: string): boolean {
@@ -23,33 +23,38 @@ function isFollowUp(text: string): boolean {
     /^(?:another|one more)(?:\s+(?:example|question|problem|quiz))?$|^(?:next|continue)$/i,
     /^explain\s+(?:it|that|this|again)(?:\s+(?:again|more|more simply))?$/i,
     /^make\s+(?:it|that|this)\s+(?:easier|simpler|harder)$/i,
-    /^(?:show|draw)\s+(?:me\s+)?(?:a\s+|the\s+)?(?:diagram|triangle)$/i,
+    /^(?:show|draw)\s+(?:me\s+)?(?:a\s+|the\s+)?(?:diagram|triangle|circle|rectangle|square|graph|plot|flowchart)$/i,
     /^why\s+(?:do we|should I|must we)\s+(?:take|use)\s+(?:the\s+|a\s+)?square root(?:\s+(?:at the end|here))?$/i,
     /^(?:find|solve for|what about)\s+[abc]$/i,
   ];
   return patterns.some(pattern => pattern.test(core));
 }
 
-/**
- * This is a conservative capability hint, not a general-purpose intent classifier.
- * Never infer geometry from assistant output, attached documents, or search results.
- * An unrelated user turn breaks the topic chain; definitions don't inherit diagrams.
- */
-export function isTriangleTeachingTurn(messages: Message[]): boolean {
+/** Select a small format from user context only; never from model output or sources. */
+export function drawingKind(messages: Message[]): DiagramKind | undefined {
   const turns = messages.filter(message => message.role === 'user');
   for (let index = turns.length - 1, depth = 0; index >= 0 && depth < 8; index--, depth++) {
     const text = turns[index].content.trim();
-    if (textOnly.test(text) || creativeTask.test(text)) return false;
-    if (wordMeaning.test(text) && !explicitDrawing.test(text)) return false;
-    if (triangleTopic.test(text)) return true;
-    if (!isFollowUp(text)) return false;
+    if (textOnly.test(text)) return undefined;
+    if (creativeTask.test(text) && !explicitDrawing.test(text) && !/\bflow[ -]?chart\b/i.test(text)) return undefined;
+    if (wordMeaning.test(text) && !explicitDrawing.test(text)) return undefined;
+    if (/\bflow[ -]?charts?\b/i.test(text)) return 'flowchart';
+    if (/^(?:(?:please|can you|could you)\s+)*(?:plot|graph)\b/i.test(text) ||
+      /\b(?:draw|show|make|create|explain|teach)\b[\s\S]*\b(?:graphs?|plots?)\b/i.test(text)) return 'plot';
+    const geometry = explicitDrawing.test(text) || /\b(?:teach|lesson|geometry|area|perimeter|circumference|radius|diameter|quiz|calculate|find)\b/i.test(text);
+    if (geometry && /\b(?:circle|circles)\b/i.test(text)) return 'circle';
+    if (geometry && /\b(?:rectangle|rectangles|square|squares)\b/i.test(text) && !/square root/i.test(text)) return 'rectangle';
+    if (triangleTopic.test(text) || (geometry && /\btriangles?\b/i.test(text))) return 'triangle';
+    if (explicitDrawing.test(text) && /\bdiagram\b/i.test(text) && !isFollowUp(text)) return 'flowchart';
+    if (!isFollowUp(text)) return undefined;
   }
-  return false;
+  return undefined;
 }
 
-/** Deliberately replaced system prompts remain untouched. Only relevant turns get examples/schema. */
+/** Deliberately replaced system prompts remain untouched. Additive user instructions stay last. */
 export function withDiagramGuidance(systemPrompt: string, messages: Message[]): string {
-  if (!systemPrompt.startsWith(defaultPrompt) || !isTriangleTeachingTurn(messages)) return systemPrompt;
-  // Keep additive user instructions last, preserving their precedence over built-in guidance.
-  return defaultPrompt + '\n\n' + diagramInstructions + systemPrompt.slice(defaultPrompt.length);
+  if (!systemPrompt.startsWith(defaultPrompt)) return systemPrompt;
+  const kind = drawingKind(messages);
+  if (!kind) return systemPrompt;
+  return defaultPrompt + '\n\n' + drawingInstructions(kind) + systemPrompt.slice(defaultPrompt.length);
 }

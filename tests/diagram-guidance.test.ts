@@ -1,7 +1,9 @@
 import { describe, expect, it } from 'vitest';
-import { isTriangleTeachingTurn, withDiagramGuidance } from '../electron/diagram-guidance';
-import { diagramInstructions } from '../shared/diagrams';
+import { drawingKind, withDiagramGuidance } from '../electron/diagram-guidance';
+import { drawingInstructions } from '../shared/drawing';
 import { composeSystemPrompt, defaultPrompt, type Message } from '../shared/protocol';
+
+const diagramInstructions = drawingInstructions('triangle');
 
 const user = (content: string): Message => ({ role: 'user', content });
 const assistant = (content: string): Message => ({ role: 'assistant', content });
@@ -18,7 +20,7 @@ describe('topical triangle guidance', () => {
     'Explain a^2 + b^2 = c^2.',
     'Define hypotenuse with a diagram.',
   ])('enables guidance for a directly relevant geometry request: %s', text => {
-    expect(isTriangleTeachingTurn([user(text)])).toBe(true);
+    expect(Boolean(drawingKind([user(text)]))).toBe(true);
   });
 
   it.each([
@@ -37,8 +39,8 @@ describe('topical triangle guidance', () => {
     'What does "need" mean in this Pythagorean lesson?',
     'Define hypotenuse.',
   ])('does not inject diagrams for unrelated requests or vocabulary: %s', text => {
-    expect(isTriangleTeachingTurn([user(text)])).toBe(false);
-    expect(isTriangleTeachingTurn([lesson, assistant('A triangle example.'), user(text)])).toBe(false);
+    expect(Boolean(drawingKind([user(text)]))).toBe(false);
+    expect(Boolean(drawingKind([lesson, assistant('A triangle example.'), user(text)]))).toBe(false);
   });
 
   it.each([
@@ -56,7 +58,7 @@ describe('topical triangle guidance', () => {
     'Please give me more problems about this.',
     'Give me 3 quiz questions do not show answers',
   ])('keeps clear follow-ups within a user-established geometry lesson: %s', text => {
-    expect(isTriangleTeachingTurn([lesson, assistant('Lesson'), user(text)])).toBe(true);
+    expect(Boolean(drawingKind([lesson, assistant('Lesson'), user(text)]))).toBe(true);
   });
 
   it.each([
@@ -65,30 +67,30 @@ describe('topical triangle guidance', () => {
     'Give me Pythagorean quiz questions, no pictures.',
     'Explain right triangles but do not include a diagram.',
   ])('honors a current opt-out: %s', text => {
-    expect(isTriangleTeachingTurn([user(text)])).toBe(false);
+    expect(Boolean(drawingKind([user(text)]))).toBe(false);
   });
 
   it('does not let assistant-generated geometry establish the topic', () => {
     const messages = [user('What does need mean?'), assistant('Let us connect this to the Pythagorean theorem. ```agila-triangle'), user('Give me another example.')];
-    expect(isTriangleTeachingTurn(messages)).toBe(false);
+    expect(Boolean(drawingKind(messages))).toBe(false);
   });
 
   it('stops inheriting the old lesson after a real topic change', () => {
     const messages = [lesson, assistant('Lesson'), user('What does need mean?'), assistant('Need means require.'), user('Give me 3 examples.')];
-    expect(isTriangleTeachingTurn(messages)).toBe(false);
-    expect(isTriangleTeachingTurn([...messages, user('Return to the Pythagorean theorem.')])).toBe(true);
+    expect(Boolean(drawingKind(messages))).toBe(false);
+    expect(Boolean(drawingKind([...messages, user('Return to the Pythagorean theorem.')]))).toBe(true);
   });
 
   it('supports chained follow-ups and preserves the lesson opt-out', () => {
     const followUps = [user('Give me 3 quiz questions.'), assistant('Questions'), user('One more example.')];
-    expect(isTriangleTeachingTurn([lesson, ...followUps])).toBe(true);
-    expect(isTriangleTeachingTurn([user('Teach the Pythagorean theorem without diagrams.'), ...followUps])).toBe(false);
+    expect(Boolean(drawingKind([lesson, ...followUps]))).toBe(true);
+    expect(Boolean(drawingKind([user('Teach the Pythagorean theorem without diagrams.'), ...followUps]))).toBe(false);
   });
 
   it('requires user geometry context for generic quizzes and diagrams', () => {
-    expect(isTriangleTeachingTurn([user('Give me 3 quiz questions.')])).toBe(false);
-    expect(isTriangleTeachingTurn([user('Show a diagram.')])).toBe(false);
-    expect(isTriangleTeachingTurn([assistant('Pythagorean theorem'), user('Show a diagram.')])).toBe(false);
+    expect(Boolean(drawingKind([user('Give me 3 quiz questions.')]))).toBe(false);
+    expect(Boolean(drawingKind([user('Show a diagram.')]))).toBe(false);
+    expect(Boolean(drawingKind([assistant('Pythagorean theorem'), user('Show a diagram.')]))).toBe(false);
   });
 
   it('adds schema only to relevant built-in turns, preserving additive and replacement prompts', () => {

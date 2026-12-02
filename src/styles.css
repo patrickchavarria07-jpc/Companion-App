@@ -385,3 +385,18 @@ button.msg-image:hover { border-color: var(--accent); }
 .theme-swatches i:nth-child(3) { background: var(--edge); }
 .theme-option strong { margin: 4px 2px 0; font-size: 12px; }
 .theme-description { margin: 0 2px 3px; font-size: 11px; color: var(--muted); }
+
+/* General declarative diagrams share the theme and never load remote assets. */
+.app-diagram { margin: 10px 0; padding: 8px; border: 1px solid var(--edge); border-radius: 10px; background: var(--diagram-bg); text-align: center; }
+.app-diagram svg { display: block; width: 100%; max-width: 480px; height: auto; margin: 0 auto; }
+.app-diagram :is(path, circle, rect, polyline) { fill: none; stroke: var(--accent); stroke-width: 2.5; stroke-linejoin: round; }
+.app-diagram text { fill: var(--text); font: 17px 'Segoe UI', system-ui, sans-serif; }
+.app-diagram .diagram-dot { fill: var(--accent); stroke: none; }
+.app-diagram .plot-frame { stroke: var(--edge); stroke-width: 1; }
+.app-diagram .plot-axis { stroke: var(--muted); stroke-width: 1; }
+.app-diagram .plot-tick { font-size: 13px; }
+.app-diagram .flow-node { fill: var(--diagram-bg); }
+.app-diagram .flow-node-label { font-size: 13px; }
+.app-diagram .flow-edge-label { font-size: 12px; paint-order: stroke; stroke: var(--diagram-bg); stroke-width: 4px; }
+.app-diagram figcaption { font-size: 12px; margin: 0 0 4px; }
+.app-diagram small { color: var(--muted); font-size: 11px; }

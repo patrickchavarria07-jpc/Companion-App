@@ -1,6 +1,9 @@
 import { describe, expect, it } from 'vitest';
-import { diagramInstructions, normalizeTriangleFences, parseTriangleDiagram } from '../shared/diagrams';
+import { normalizeDiagramFences, parseTriangleDiagram } from '../shared/diagrams';
+import { drawingInstructions } from '../shared/drawing';
 import { composeSystemPrompt, defaultPrompt } from '../shared/protocol';
+
+const diagramInstructions = drawingInstructions('triangle');
 
 const valid = { a: '3 cm', b: '4 cm', c: '?', caption: 'Find the hypotenuse.' };
 
@@ -39,13 +42,11 @@ describe('automatic teaching diagram instructions', () => {
     expect(defaultPrompt).not.toContain(diagramInstructions);
     expect(defaultPrompt).not.toContain('agila-triangle');
     expect(defaultPrompt).toContain('stay on its topic');
-    expect(diagramInstructions).toContain('automatically');
-    expect(diagramInstructions).toContain('separate diagram beside each relevant question');
-    expect(diagramInstructions).toContain('Do not calculate or reveal an unknown side');
-    expect(diagramInstructions).toContain('text only or no diagrams');
-    const examples = [...diagramInstructions.matchAll(/```agila-triangle\n([\s\S]*?)\n```/g)];
-    expect(examples).toHaveLength(2);
-    for (const example of examples) expect(parseTriangleDiagram(example[1])).toBeDefined();
+    expect(diagramInstructions.length).toBeLessThan(1200);
+    expect(diagramInstructions).toContain('agila-diagram');
+    expect(diagramInstructions).toContain('leave unknown answers as ?');
+    expect(diagramInstructions).toContain('text-only');
+    expect(diagramInstructions).not.toContain('flowchart');
   });
 
   it('keeps general topicality with additive prompts and respects replacement mode', () => {
@@ -62,12 +63,12 @@ describe('triangle fence recovery', () => {
 
   it.each(['ي', 'x', 'é'])('recovers a single stray letter %s after a valid diagram', letter => {
     const source = '```agila-triangle\n' + json + '\n' + letter + '```\n\n**Lesson**';
-    expect(normalizeTriangleFences(source)).toBe(source.replace(letter + '```', '```'));
+    expect(normalizeDiagramFences(source)).toBe(source.replace(letter + '```', '```'));
   });
 
   it('preserves CRLF, indentation, and a matching longer tilde fence', () => {
     const source = '   ~~~~agila-triangle\r\n' + json + '\r\n   ي~~~~\r\nText';
-    expect(normalizeTriangleFences(source)).toBe(source.replace('ي~~~~', '~~~~'));
+    expect(normalizeDiagramFences(source)).toBe(source.replace('ي~~~~', '~~~~'));
   });
 
   it('leaves valid diagrams and ordinary code unchanged', () => {
@@ -76,25 +77,25 @@ describe('triangle fence recovery', () => {
       '```json\n' + json + '\nي```',
       '````text\n```agila-triangle\n' + json + '\nي```\n````',
       '```agila-triangle\n' + json + '\n',
-    ]) expect(normalizeTriangleFences(source)).toBe(source);
+    ]) expect(normalizeDiagramFences(source)).toBe(source);
   });
 
   it.each(['ي~~~', 'ي``', 'text```', '<script>```', '1```'])('does not guess at mismatched or ambiguous closers: %s', closer => {
     const source = '```agila-triangle\n' + json + '\n' + closer;
-    expect(normalizeTriangleFences(source)).toBe(source);
+    expect(normalizeDiagramFences(source)).toBe(source);
   });
 
   it('does not recover incomplete, unsafe, or oversized diagrams', () => {
     for (const body of ['{"a":', '{"a":"<script>","b":"b","c":"c"}', ' '.repeat(2049) + json]) {
       const source = '```agila-triangle\n' + body + '\nي```';
-      expect(normalizeTriangleFences(source)).toBe(source);
+      expect(normalizeDiagramFences(source)).toBe(source);
     }
   });
 
   it('handles multiple malformed diagrams and is idempotent', () => {
     const source = [1, 2, 3].map(() => '```agila-triangle\n' + json + '\nي```').join('\n\n');
-    const normalized = normalizeTriangleFences(source);
+    const normalized = normalizeDiagramFences(source);
     expect(normalized).not.toContain('ي```');
-    expect(normalizeTriangleFences(normalized)).toBe(normalized);
+    expect(normalizeDiagramFences(normalized)).toBe(normalized);
   });
 });
