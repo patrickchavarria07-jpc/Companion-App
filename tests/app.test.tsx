@@ -195,6 +195,8 @@ describe('App and SettingsView', () => {
 
     const webSearchBtn = [...container.querySelectorAll('button')].find(btn => btn.textContent === 'Web search')!;
     await act(async () => { webSearchBtn.click(); });
+    expect(buddyMock.chat).not.toHaveBeenCalled();
+    await act(async () => { container.querySelector<HTMLButtonElement>('.composer button[type="submit"]')!.click(); });
 
     expect(buddyMock.chat).toHaveBeenCalledOnce();
     const citationLink = container.querySelector('.message.assistant .markdown a[href="https://example.com/1"]');
@@ -278,11 +280,24 @@ describe('App and SettingsView', () => {
     }));
   });
 
-  it('shows the Agila name, tagline, and reply label', async () => {
+  it('fills and focuses the composer from welcome starters without sending', async () => {
+    await renderOpenedApp();
+    for (const [label, draft] of [['Explain', 'Help me understand '], ['Write', 'Help me write '], ['Explore', 'Help me explore ']]) {
+      const button = [...container.querySelectorAll<HTMLButtonElement>('.welcome-starters button')].find(item => item.textContent.startsWith(label))!;
+      await act(async () => button.click());
+      const textarea = container.querySelector<HTMLTextAreaElement>('#chat-message')!;
+      expect(textarea.value).toBe(draft);
+      expect(document.activeElement).toBe(textarea);
+      expect(buddyMock.chat).not.toHaveBeenCalled();
+    }
+  });
+
+  it('shows the Agila identity, simplified welcome, and reply label', async () => {
     await renderOpenedApp();
     expect(container.querySelector('.identity h1')?.textContent).toBe('Agila');
     expect(container.querySelector('.identity h1')?.getAttribute('title')).toBe('Always-on Guide, Insight & Logical Assistant');
-    expect(container.querySelector('.welcome .tagline')?.textContent).toBe('Agila · Always-on Guide, Insight & Logical Assistant');
+    expect(container.querySelector('.welcome h2')?.textContent).toBe('What’s on your mind?');
+    expect(container.querySelector('.welcome .tagline')).toBeNull();
     const textarea = container.querySelector('textarea[aria-label="Your message"]') as HTMLTextAreaElement;
     await act(async () => { setInputValue(textarea, 'Hello'); });
     await act(async () => { [...container.querySelectorAll<HTMLButtonElement>('button')].find(btn => btn.textContent === 'Send')!.click(); });

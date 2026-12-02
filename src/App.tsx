@@ -1,6 +1,6 @@
 import { useCallback, useEffect, useRef, useState, type DragEvent } from 'react';
 import { flushSync } from 'react-dom';
-import { appName, appTagline, type Settings } from '../shared/protocol';
+import { appName, type Settings } from '../shared/protocol';
 import { api, errorText, providerNames } from './api';
 import { Bot } from './Bot';
 import { Composer } from './components/Composer';
@@ -278,17 +278,31 @@ export default function App() {
         </div>
       )}
 
-      <section className="conversation" aria-label="Conversation" onScroll={onScroll} hidden={view !== 'chat'}>
+      <section className={'conversation' + (!chat.messages.length && !chat.answer ? ' is-empty' : '')} aria-label="Conversation" onScroll={onScroll} hidden={view !== 'chat'}>
         <MessageList
           messages={chat.messages}
           answer={chat.answer}
           busy={busy}
           empty={(
             <div className="welcome">
-              <Bot />
-              <p className="tagline">{appName} · {appTagline}</p>
-              <h2>What are you exploring?</h2>
-              <p>Ask a research question, or drop a PDF, image, Markdown, CSV, or text file to discuss it here. You can also paste a screenshot.</p>
+              <div className="welcome-avatar"><Bot /></div>
+              <h2>What’s on your mind?</h2>
+              <p>Ask, write, learn, or share a screenshot.<br />A little help, whatever you’re working on.</p>
+              <div className="welcome-starters" aria-label="Conversation starters">
+                {[
+                  { label: 'Explain', draft: 'Help me understand ' },
+                  { label: 'Write', draft: 'Help me write ' },
+                  { label: 'Explore', draft: 'Help me explore ' },
+                ].map(starter => (
+                  <button
+                    type="button" key={starter.label} disabled={busy}
+                    onClick={() => {
+                      setDraft(starter.draft);
+                      document.getElementById('chat-message')?.focus();
+                    }}
+                  >{starter.label}<span aria-hidden="true">↗</span></button>
+                ))}
+              </div>
               {(attachments.files.length > 0 || attachments.images.length > 0) && (
                 <button
                   className="secondary"
