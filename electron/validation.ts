@@ -123,6 +123,24 @@ export function validateMessages(value: unknown): Message[] {
   return messages;
 }
 
+/**
+ * Validates a chat request's messages like `validateMessages`, but keeps each message's raw
+ * `images` field so image turns survive conversation trimming; the images themselves are
+ * validated separately by `validateMessageImages` once the conversation has been fitted.
+ */
+export function validateConversation(value: unknown): (Message & { images?: unknown })[] {
+  if (!Array.isArray(value) || !value.length) throw invalidRequest();
+  const messages = value.map((item): Message & { images?: unknown } => {
+    if (!isRecord(item)) throw invalidRequest();
+    const { role, content, images } = item;
+    if ((role !== 'user' && role !== 'assistant') || typeof content !== 'string') throw invalidRequest();
+    return { role, content, ...(images !== undefined ? { images } : {}) };
+  });
+  const latest = messages.at(-1)!;
+  if (latest.role !== 'user' || !latest.content.trim()) throw invalidRequest();
+  return messages;
+}
+
 export function isRequestId(value: unknown): value is string {
   return typeof value === 'string' && value.length > 0 && value.length <= 100;
 }

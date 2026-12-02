@@ -2,8 +2,8 @@ import { resolve } from 'node:path';
 import { describe, expect, it } from 'vitest';
 import { AttachmentStore } from '../electron/attachments';
 import {
-  excerptDocument, isExternalUrl, isRequestId, validateAttachmentPath, validateImageName, validateImagePayload,
-  validateMessageImages, validateMessages, withAttachments,
+  excerptDocument, isExternalUrl, isRequestId, validateAttachmentPath, validateConversation, validateImageName,
+  validateImagePayload, validateMessageImages, validateMessages, withAttachments,
 } from '../electron/validation';
 import { fitConversation } from '../shared/protocol';
 
@@ -31,6 +31,35 @@ describe('validateMessages', () => {
     const many = Array.from({ length: 101 }, () => ({ role: 'user', content: 'x' }));
     expect(() => validateMessages(many)).toThrow('too long');
     expect(() => validateMessages([{ role: 'user', content: 'x'.repeat(100_001) }])).toThrow('too long');
+  });
+});
+
+describe('validateConversation', () => {
+  it('returns valid messages and keeps their raw images so they survive trimming', () => {
+    const images = [{ name: 'chart.png', mime: 'image/jpeg', data: new Uint8Array([0xff, 0xd8, 0xff]) }];
+    const input = [
+      { role: 'user', content: 'What is this?', images },
+      { role: 'assistant', content: 'A trend.' },
+      { role: 'user', content: 'And now?' },
+    ];
+    expect(validateConversation(input)).toEqual(input);
+  });
+
+  it.each([
+    ['not an array', 'hello'],
+    ['empty', []],
+    ['null entry', [null]],
+    ['bad role', [{ role: 'system', content: 'x' }]],
+    ['non-string content', [{ role: 'user', content: 5 }]],
+    ['blank latest message', [{ role: 'user', content: '   ' }]],
+    ['last message from assistant', [{ role: 'user', content: 'a' }, { role: 'assistant', content: 'b' }]],
+  ])('rejects malformed input: %s', (_label, input) => {
+    expect(() => validateConversation(input)).toThrow('Invalid chat request');
+  });
+
+  it('accepts conversations over the limits (fitConversation trims them instead)', () => {
+    const many = Array.from({ length: 150 }, () => ({ role: 'user', content: 'x' }));
+    expect(validateConversation(many)).toHaveLength(150);
   });
 });
 

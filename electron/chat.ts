@@ -1,6 +1,6 @@
-import { fitConversation, type Message, type WebSource } from '../shared/protocol';
+import { fitConversation, type WebSource } from '../shared/protocol';
 import type { RequestMessage } from './provider';
-import { isRecord, validateMessageImages, validateMessages, withAttachments } from './validation';
+import { validateConversation, validateMessageImages, validateMessages, withAttachments } from './validation';
 import { buildSearchQuery, searchWeb, type SearchResult } from './web-search';
 
 export type SearchRunner = (query: string, signal: AbortSignal) => Promise<SearchResult[]>;
@@ -27,19 +27,7 @@ export async function prepareChat(options: {
     runSearch = (query, abortSignal) => searchWeb(query, abortSignal, searchKey),
   } = options;
 
-  if (!Array.isArray(input) || !input.length) {
-    validateMessages(input);
-  }
-  const rawMessages = (input as unknown[]).map((item): Message & { images?: unknown } => {
-    if (!isRecord(item) || (item.role !== 'user' && item.role !== 'assistant') || typeof item.content !== 'string') {
-      return validateMessages(input)[0];
-    }
-    return { role: item.role, content: item.content, ...(item.images !== undefined ? { images: item.images } : {}) };
-  });
-  if (rawMessages.at(-1)!.role !== 'user' || !rawMessages.at(-1)!.content.trim()) {
-    validateMessages(rawMessages);
-  }
-
+  const rawMessages = validateConversation(input);
   const { messages: fitted, trimmed } = fitConversation(rawMessages);
   const messages = validateMessages(fitted);
   // Images stay on the user turn they were sent with, so follow-up questions can still refer to them.

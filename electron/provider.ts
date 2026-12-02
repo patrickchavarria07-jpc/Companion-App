@@ -1,4 +1,4 @@
-import { requiresApiKey, type Message, type Settings, type Usage } from '../shared/protocol';
+import { models, requiresApiKey, type Message, type Settings, type Usage } from '../shared/protocol';
 import { createNdjsonParser, createSseParser } from './stream';
 import { isRecord, limits } from './validation';
 
@@ -133,7 +133,9 @@ export function buildRequest(
       url: 'https://generativelanguage.googleapis.com/v1beta/models/' + encodeURIComponent(modelId) + ':streamGenerateContent?alt=sse',
       headers: { 'Content-Type': 'application/json', Accept: 'text/event-stream', 'x-goog-api-key': key },
       body: {
-        ...(modelId === 'gemini-3.5-flash' && {
+        // The default Gemini model reasons before answering; keep its thinking brief so widget replies stay fast.
+        // Compared against `models.gemini` so the two stay in sync.
+        ...(modelId === models.gemini && {
           generationConfig: { thinkingConfig: { thinkingLevel: 'LOW' } },
         }),
         systemInstruction: systemPrompt ? { parts: [{ text: systemPrompt }] } : undefined,
