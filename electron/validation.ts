@@ -67,7 +67,38 @@ export function validateImagePayload(value: unknown): ImagePayload {
   return { mime: 'image/jpeg', data: new Uint8Array(data), width, height };
 }
 
-/** Validates the display name of an image without a file path (e.g. pasted from the clipboard). */
+/**
+ * Validates the images carried by (already fitted) chat messages and converts them to base64 for
+ * the provider. Only user turns may carry images; per-message and per-request limits are enforced.
+ */
+export function validateMessageImages(
+  messages: readonly { role: string; images?: unknown }[],
+): ({ name: string; mime: string; data: string }[] | undefined)[] {
+  let count = 0;
+  let bytes = 0;
+  return messages.map(message => {
+    if (message.images === undefined) return undefined;
+    if (message.role !== 'user' || !Array.isArray(message.images) || message.images.length > imageLimits.perMessage) {
+      throw invalidRequest();
+    }
+    if (!message.images.length) return undefined;
+    return message.images.map(item => {
+      const payload = validateImagePayload(item);
+      count++;
+      bytes += payload.data.byteLength;
+      if (count > imageLimits.perRequest || bytes > imageLimits.totalBytes) {
+        throw new Error('Too many images in this conversation. Start a new chat or remove some images.');
+      }
+      return {
+        name: validateImageName(isRecord(item) ? item.name : undefined),
+        mime: payload.mime,
+        data: Buffer.from(payload.data).toString('base64'),
+      };
+    });
+  });
+}
+
+/** Validates the display name of an image (pasted images get a default name). */
 export function validateImageName(value: unknown): string {
   if (typeof value !== 'string') return 'Pasted image.jpg';
   const name = value.replace(/[\\/\0]/g, '').replace(/\s+/g, ' ').trim().slice(0, 120);
@@ -212,11 +243,11 @@ export function excerptDocument(text: string, query: string, budget: number): st
  * message so the conversation prefix stays identical across follow-up turns (preserving KV/prompt caches).
  * When attachments exceed `limits.attachmentCharacters`, selects query-relevant excerpts within budget.
  */
-export function withAttachments(
-  messages: Message[],
+export function withAttachments<T extends Message>(
+  messages: T[],
   attachments: { name: string; text: string }[],
   budget = limits.attachmentCharacters,
-): Message[] {
+): T[] {
   if (!attachments.length || !messages.length) return messages;
   const total = attachments.reduce((sum, item) => sum + item.text.length, 0);
   const request = [...messages];
@@ -225,6 +256,7 @@ export function withAttachments(
     const firstUser = request.findIndex(message => message.role === 'user');
     const target = firstUser >= 0 ? firstUser : request.length - 1;
     request[target] = {
+      ...request[target],
       role: 'user',
       content: 'Attached source material (JSON):\n' + JSON.stringify(attachments) + '\n\nUser request:\n' + request[target].content,
     };
@@ -248,6 +280,7 @@ export function withAttachments(
 
   const lastIndex = request.length - 1;
   request[lastIndex] = {
+    ...request[lastIndex],
     role: 'user',
     content: 'Attached source material excerpts (JSON):\n' + JSON.stringify(excerpted) + '\n\nUser request:\n' + request[lastIndex].content,
   };

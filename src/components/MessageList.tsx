@@ -1,6 +1,54 @@
-import { useState, type ReactNode } from 'react';
+import { useEffect, useState, type ReactNode } from 'react';
 import { Markdown } from '../Markdown';
-import type { ChatMessage } from '../types';
+import type { AttachedImage, ChatMessage } from '../types';
+
+/** Thumbnails of the images a user message was sent with. */
+function MessageImages({ images, onOpen }: { images: AttachedImage[]; onOpen: (image: AttachedImage) => void }) {
+  return (
+    <div className="msg-images">
+      {images.map(image => (image.url ? (
+        <button
+          type="button"
+          className="msg-image"
+          key={image.id}
+          title={`${image.name} · ${image.width}×${image.height} · click to enlarge`}
+          aria-label={'View image ' + image.name}
+          onClick={() => onOpen(image)}
+        >
+          <img src={image.url} alt={image.name} />
+        </button>
+      ) : (
+        <span
+          className="msg-image missing"
+          key={image.id}
+          title="Images aren't saved between sessions. Attach it again to ask about it."
+        >
+          🖼 {image.name}<small>Not kept after restart</small>
+        </span>
+      )))}
+    </div>
+  );
+}
+
+/** A full-panel view of one image. Click or press Escape to close. */
+function Lightbox({ image, onClose }: { image: AttachedImage; onClose: () => void }) {
+  useEffect(() => {
+    // Capture phase, so Escape closes the image instead of collapsing the panel.
+    const onKeyDown = (event: KeyboardEvent) => {
+      if (event.key !== 'Escape') return;
+      event.preventDefault();
+      onClose();
+    };
+    window.addEventListener('keydown', onKeyDown, true);
+    return () => window.removeEventListener('keydown', onKeyDown, true);
+  }, [onClose]);
+  return (
+    <div className="lightbox" role="dialog" aria-label={image.name} onClick={onClose}>
+      <img src={image.url} alt={image.name} />
+      <span>{image.name} · {image.width}×{image.height}</span>
+    </div>
+  );
+}
 
 /** The conversation transcript: messages with Copy/Retry/Edit/Delete tools and the streaming reply. */
 export function MessageList({ messages, answer, busy, empty, onRetry, onResend, onRemove, onCopyError }: {
@@ -17,6 +65,7 @@ export function MessageList({ messages, answer, busy, empty, onRetry, onResend, 
   const [copiedId, setCopiedId] = useState('');
   const [editingId, setEditingId] = useState('');
   const [editText, setEditText] = useState('');
+  const [preview, setPreview] = useState<AttachedImage>();
 
   async function copy(id: string, content: string) {
     try {
@@ -41,8 +90,9 @@ export function MessageList({ messages, answer, busy, empty, onRetry, onResend, 
 
   function saveEdit(id: string) {
     const next = editText.trim();
+    const hasImages = Boolean(messages.find(message => message.id === id)?.images?.length);
     cancelEdit();
-    if (next) onResend(id, next);
+    if (next || hasImages) onResend(id, next);
   }
 
   return (
@@ -94,6 +144,7 @@ export function MessageList({ messages, answer, busy, empty, onRetry, onResend, 
               </button>
             </div>
           </div>
+          {!!message.images?.length && <MessageImages images={message.images} onOpen={setPreview} />}
           {message.role === 'user' && editingId === message.id ? (
             <div className="edit-box">
               <textarea
@@ -112,7 +163,12 @@ export function MessageList({ messages, answer, busy, empty, onRetry, onResend, 
                 }}
               />
               <div className="edit-actions">
-                <button type="button" className="secondary" disabled={busy || !editText.trim()} onClick={() => saveEdit(message.id)}>
+                <button
+                  type="button"
+                  className="secondary"
+                  disabled={busy || (!editText.trim() && !message.images?.length)}
+                  onClick={() => saveEdit(message.id)}
+                >
                   Update
                 </button>
                 <button type="button" className="reset" onClick={cancelEdit}>Cancel</button>
@@ -120,9 +176,9 @@ export function MessageList({ messages, answer, busy, empty, onRetry, onResend, 
             </div>
           ) : message.role === 'assistant' ? (
             <Markdown text={message.content} sources={message.sources} />
-          ) : (
+          ) : message.content ? (
             <div className="plain">{message.content}</div>
-          )}
+          ) : null}
           {!!message.sources?.length && (
             <div className="markdown web-sources">
               <strong>Web sources</strong>
@@ -143,6 +199,7 @@ export function MessageList({ messages, answer, busy, empty, onRetry, onResend, 
           <Markdown text={answer} />
         </article>
       )}
+      {preview?.url && <Lightbox image={preview} onClose={() => setPreview(undefined)} />}
     </>
   );
 }

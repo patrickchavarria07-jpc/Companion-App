@@ -24,8 +24,12 @@ export const imageLimits = {
   maxSide: 2048,
   /** Maximum encoded size of one image (keeps base64 under common 4 MB provider limits). */
   bytes: 3 * 1024 * 1024,
-  /** Maximum encoded size across all attached images in one request. */
+  /** Maximum encoded size across all images sent in one request. */
   totalBytes: 12 * 1024 * 1024,
+  /** Maximum number of images sent in one request (older images in the conversation are left out first). */
+  perRequest: 10,
+  /** Maximum number of images attached to one message. */
+  perMessage: 10,
 } as const;
 
 /** Whether a file name has a supported image extension. */
@@ -77,18 +81,19 @@ export type SettingsUpdate = {
 };
 
 export type Message = { role: 'assistant' | 'user'; content: string };
-export type Attachment = {
-  name: string;
-  characters: number;
-  excerpted?: boolean;
-  /** Set for images, which are sent to the model as pictures rather than text. */
-  kind?: 'image';
-  width?: number;
-  height?: number;
-};
+export type Attachment = { name: string; characters: number; excerpted?: boolean };
 
-/** A downscaled JPEG produced by the renderer (or from the OS clipboard) for an image attachment. */
+/** A downscaled JPEG produced by the renderer (or from the OS clipboard) for an image in a message. */
 export type ImagePayload = { mime: 'image/jpeg'; data: Uint8Array; width: number; height: number };
+
+/** An image sent as part of a user message. */
+export type MessageImage = ImagePayload & { name: string };
+
+/** A chat turn sent to the main process; user turns may carry the images they were sent with. */
+export type ChatRequestMessage = Message & { images?: MessageImage[] };
+
+/** What is saved on disk about an image in a message (the picture itself stays in memory only). */
+export type StoredImage = { name: string; width: number; height: number };
 export type StreamEvent = { id: string; text: string };
 export type WebSource = { title: string; url: string };
 export type ChatResult = { text: string; error?: string; sources?: WebSource[]; trimmed?: number; usage?: Usage };
@@ -101,7 +106,7 @@ export type Usage = {
 };
 
 /** A document name restored from a previous session (its text is not persisted, only the name). */
-export type HistoryAttachment = { name: string; characters: number; excerpted?: boolean; kind?: 'image' };
+export type HistoryAttachment = { name: string; characters: number; excerpted?: boolean };
 
 /** A single message restored from a previous session. */
 export type StoredMessage = {
@@ -109,6 +114,7 @@ export type StoredMessage = {
   role: 'assistant' | 'user';
   content: string;
   sources?: WebSource[];
+  images?: StoredImage[];
 };
 
 /** One saved conversation (`conversations/c-<id>.json` in userData). */
@@ -143,9 +149,10 @@ export const maxTitleLength = 80;
 export const isConversationId = (value: unknown): value is string =>
   typeof value === 'string' && /^[A-Za-z0-9-]{1,64}$/.test(value);
 
-/** Derives a short conversation title from its first user message. */
-export function conversationTitle(messages: readonly Message[]): string {
-  const first = messages.find(message => message.role === 'user')?.content.replace(/\s+/g, ' ').trim() ?? '';
+/** Derives a short conversation title from its first user message (or the first image it was sent with). */
+export function conversationTitle(messages: readonly (Message & { images?: readonly { name: string }[] })[]): string {
+  const user = messages.find(message => message.role === 'user');
+  const first = user?.content.replace(/\s+/g, ' ').trim() || (user?.images?.length ? 'Image: ' + user.images[0].name : '');
   if (!first) return 'New chat';
   return first.length > 60 ? first.slice(0, 59).trimEnd() + '…' : first;
 }
@@ -183,12 +190,12 @@ export interface Buddy {
   quit(): void;
   settings(provider?: Provider): Promise<Settings>;
   save(settings: SettingsUpdate): Promise<Settings>;
-  /** Attaches a document by path, or an image with its renderer-encoded payload (pasted images have no path). */
-  attach(file: File, image?: ImagePayload): Promise<Attachment>;
-  /** Attaches the image currently on the OS clipboard (e.g. a screenshot), or resolves null if there is none. */
-  attachClipboardImage(): Promise<Attachment | null>;
+  /** Attaches a document (PDF or text) by path. Images travel with messages instead. */
+  attach(file: File): Promise<Attachment>;
+  /** Returns the image currently on the OS clipboard (e.g. a screenshot) as a downscaled JPEG, or null. */
+  clipboardImage(): Promise<ImagePayload | null>;
   remove(name: string): Promise<void>;
-  chat(id: string, messages: Message[], search?: boolean): Promise<ChatResult>;
+  chat(id: string, messages: ChatRequestMessage[], search?: boolean): Promise<ChatResult>;
   cancel(): void;
   /** Lists saved conversations (newest first) and which one was open last. */
   conversations(): Promise<ConversationIndex>;
@@ -208,6 +215,6 @@ export interface Buddy {
   onOpen?(callback: (open: boolean) => void): () => void;
   /** Fired when the global shortcut or tray menu pushes selected/clipboard text into the composer. */
   onSelection(callback: (text: string) => void): () => void;
-  /** Fired when the global shortcut finds an image (not text) on the clipboard, so the renderer can attach it. */
+  /** Fired when the global shortcut finds an image (not text) on the clipboard, so the renderer can add it. */
   onClipboardImage?(callback: () => void): () => void;
 }

@@ -1,5 +1,6 @@
 import { fitJpeg } from '../shared/images';
 import type { ImagePayload } from '../shared/protocol';
+import type { AttachedImage } from './types';
 
 const maxInputBytes = 20 * 1024 * 1024;
 
@@ -34,4 +35,17 @@ export async function encodeImage(file: Blob): Promise<ImagePayload> {
   } finally {
     bitmap.close();
   }
+}
+
+/** Wraps an encoded image for the composer and message list, with an object URL for its thumbnail. */
+export function toAttachedImage(name: string, payload: ImagePayload): AttachedImage {
+  const url = typeof URL.createObjectURL === 'function'
+    ? URL.createObjectURL(new Blob([payload.data as BlobPart], { type: payload.mime }))
+    : undefined;
+  return { id: crypto.randomUUID(), name, width: payload.width, height: payload.height, payload, ...(url ? { url } : {}) };
+}
+
+/** Frees a thumbnail's object URL once its image is discarded. */
+export function releaseImage(image: AttachedImage) {
+  if (image.url && typeof URL.revokeObjectURL === 'function') URL.revokeObjectURL(image.url);
 }

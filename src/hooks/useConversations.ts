@@ -5,7 +5,7 @@ import {
 } from '../../shared/protocol';
 import { api, errorText } from '../api';
 import { toStored } from '../format';
-import type { ChatMessage } from '../types';
+import type { AttachedImage, ChatMessage } from '../types';
 
 type Current = { id: string; createdAt: number; title: string };
 
@@ -27,7 +27,6 @@ function build(current: Current, messages: ChatMessage[], files: Attachment[]): 
       name: file.name,
       characters: file.characters,
       ...(file.excerpted ? { excerpted: true } : {}),
-      ...(file.kind === 'image' ? { kind: 'image' as const } : {}),
     })),
   };
 }
@@ -60,10 +59,23 @@ export function useConversations(options: {
   const savedSignature = useRef(signatureOf(conversation));
   const filesRef = useRef(files);
   filesRef.current = files;
+  const messagesRef = useRef(messages);
+  messagesRef.current = messages;
   const replaceRef = useRef(replaceMessages);
   replaceRef.current = replaceMessages;
   const listRef = useRef(list);
   listRef.current = list;
+  /**
+   * Images aren't written to disk, so sent images are kept here (by message id) for the rest of the
+   * session; switching chats and coming back still shows them and keeps them in the model's context.
+   */
+  const imageCache = useRef(new Map<string, AttachedImage[]>());
+
+  useEffect(() => {
+    for (const message of messages) {
+      if (message.images?.some(image => image.payload)) imageCache.current.set(message.id, message.images);
+    }
+  }, [messages]);
 
   const persist = useCallback((next: Conversation) => {
     const signature = signatureOf(next);
@@ -82,7 +94,12 @@ export function useConversations(options: {
   /** Shows a conversation, treating its current state as already saved. */
   const show = useCallback((loaded: Conversation) => {
     const next: Current = { id: loaded.id, createdAt: loaded.createdAt, title: loaded.title };
-    const restoredMessages = loaded.messages.map((message): ChatMessage => ({ ...message }));
+    const restoredMessages = loaded.messages.map(({ images, ...message }): ChatMessage => {
+      if (!images?.length) return message;
+      // After a restart only the image names remain; the message shows a placeholder for each.
+      const cached = imageCache.current.get(message.id);
+      return { ...message, images: cached ?? images.map(image => ({ id: crypto.randomUUID(), ...image })) };
+    });
     savedSignature.current = signatureOf(build(next, restoredMessages, filesRef.current));
     setCurrent(next);
     replaceRef.current(restoredMessages);
@@ -168,7 +185,7 @@ export function useConversations(options: {
       setList(items => items.map(item => (item.id === id ? summary : item)));
       if (id === current.id) {
         const next = { ...current, title: summary.title };
-        savedSignature.current = signatureOf(build(next, latest.current.messages, filesRef.current));
+        savedSignature.current = signatureOf(build(next, messagesRef.current, filesRef.current));
         setCurrent(next);
       }
     } catch (err) {

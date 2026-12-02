@@ -8,7 +8,7 @@ const policy = (html: string) => html.match(/Content-Security-Policy" content="(
 
 describe('content security policy', () => {
   it('ships a production policy without the dev server or inline scripts', () => {
-    expect(policy(indexHtml)).toBe("default-src 'self'; script-src 'self'; style-src 'self' 'unsafe-inline'; connect-src 'self'; object-src 'none'; base-uri 'none'");
+    expect(policy(indexHtml)).toBe("default-src 'self'; script-src 'self'; style-src 'self' 'unsafe-inline'; connect-src 'self'; img-src 'self' blob:; object-src 'none'; base-uri 'none'");
   });
 
   it('allows the HMR socket and only the exact inline scripts injected in dev', () => {

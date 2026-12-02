@@ -3,7 +3,7 @@ import { describe, expect, it } from 'vitest';
 import { AttachmentStore } from '../electron/attachments';
 import {
   excerptDocument, isExternalUrl, isRequestId, validateAttachmentPath, validateImageName, validateImagePayload,
-  validateMessages, withAttachments,
+  validateMessageImages, validateMessages, withAttachments,
 } from '../electron/validation';
 import { fitConversation } from '../shared/protocol';
 
@@ -169,26 +169,28 @@ describe('image attachments', () => {
     expect(validateImageName(42)).toBe('Pasted image.jpg');
   });
 
-  it('stores images separately from document text, with count, size, and duplicate limits', () => {
-    const store = new AttachmentStore();
-    store.add('notes.txt', 'text', '/a/notes.txt');
-    const payload = validateImagePayload(image());
-    expect(store.addImage('chart.png', payload, '/a/chart.png')).toEqual({ name: 'chart.png', characters: 0, kind: 'image', width: 640, height: 480 });
-    expect(() => store.addImage('chart.png', payload, '/a/chart.png')).toThrow('already attached');
-    expect(store.addImage('chart.png', payload, 'image:abc').name).toBe('chart (2).png');
-    expect(store.list()).toEqual([{ name: 'notes.txt', text: 'text' }]);
-    expect(store.characters).toBe(4);
-    expect(store.images()).toEqual([
-      { name: 'chart.png', mime: 'image/jpeg', width: 640, height: 480, bytes: 100, data: Buffer.from(payload.data).toString('base64') },
-      expect.objectContaining({ name: 'chart (2).png' }),
+  it('keeps images on the user turn they were sent with, within per-message and per-request limits', () => {
+    const named = (name: string, data = jpeg()) => ({ ...image({ data }), name });
+    expect(validateMessageImages([
+      { role: 'user', images: [named('chart.png')] },
+      { role: 'assistant' },
+      { role: 'user', images: [] },
+      { role: 'user', images: [named('../a/b.jpg'), image()] },
+    ])).toEqual([
+      [{ name: 'chart.png', mime: 'image/jpeg', data: Buffer.from(jpeg()).toString('base64') }],
+      undefined,
+      undefined,
+      [expect.objectContaining({ name: '..ab.jpg' }), expect.objectContaining({ name: 'Pasted image.jpg' })],
     ]);
+    expect(() => validateMessageImages([{ role: 'assistant', images: [named('a.jpg')] }])).toThrow('Invalid chat request');
+    expect(() => validateMessageImages([{ role: 'user', images: 'nope' }])).toThrow('Invalid chat request');
+    expect(() => validateMessageImages([{ role: 'user', images: Array.from({ length: 11 }, () => image()) }])).toThrow('Invalid chat request');
+    expect(() => validateMessageImages([{ role: 'user', images: [{ ...image(), mime: 'image/png' }] }])).toThrow('could not be prepared');
 
-    const big = validateImagePayload(image({ data: jpeg(3 * 1024 * 1024) }));
-    store.clear();
-    for (let index = 0; index < 4; index++) store.addImage(index + '.jpg', big, '/big/' + index);
-    expect(() => store.addImage('5.jpg', big, '/big/5')).toThrow('Image limit reached');
-    store.clear();
-    for (let index = 0; index < 10; index++) store.addImage(index + '.jpg', payload, '/small/' + index);
-    expect(() => store.addImage('11.jpg', payload, '/small/11')).toThrow('Attachment limit reached');
+    const many = Array.from({ length: 6 }, () => ({ role: 'user', images: [image(), image()] }));
+    expect(() => validateMessageImages(many)).toThrow('Too many images');
+    const big = Array.from({ length: 5 }, () => ({ role: 'user', images: [image({ data: jpeg(3 * 1024 * 1024) })] }));
+    expect(() => validateMessageImages(big)).toThrow('Too many images');
+    expect(validateMessageImages(big.slice(1))).toHaveLength(4);
   });
 });

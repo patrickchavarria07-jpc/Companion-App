@@ -54,29 +54,31 @@ describe('prepareChat', () => {
     expect(prepared.request.at(-1)?.content).toBe('Final question');
   });
 
-  it('puts attached images on the first user turn and keeps them when adding web results', async () => {
-    const image = { name: 'chart.png', mime: 'image/jpeg', data: 'BASE64', bytes: 6, width: 10, height: 10 };
+  it('keeps each image on the user turn it was sent with, including when adding web results', async () => {
+    const image = (name: string) => ({ name, mime: 'image/jpeg', data: new Uint8Array([0xff, 0xd8, 0xff, 1]), width: 10, height: 10 });
+    const base64 = Buffer.from([0xff, 0xd8, 0xff, 1]).toString('base64');
     const prepared = await prepareChat({
       input: [
-        { role: 'user', content: 'What does this chart show?' },
+        { role: 'user', content: 'What does this chart show?', images: [image('chart.png')] },
         { role: 'assistant', content: 'A trend.' },
-        { role: 'user', content: 'And the peak?' },
+        { role: 'user', content: 'And this one?', images: [image('second.png')] },
+        { role: 'assistant', content: 'A dip.' },
+        { role: 'user', content: 'Compare them' },
       ],
       attachments: [],
-      images: [image],
       systemPrompt: 'Base prompt.',
       search: false,
       signal: new AbortController().signal,
     });
     expect(prepared.request[0]).toEqual({
-      role: 'user', content: 'What does this chart show?', images: [{ name: 'chart.png', mime: 'image/jpeg', data: 'BASE64' }],
+      role: 'user', content: 'What does this chart show?', images: [{ name: 'chart.png', mime: 'image/jpeg', data: base64 }],
     });
-    expect(prepared.request[2]).not.toHaveProperty('images');
+    expect(prepared.request[2].images).toEqual([{ name: 'second.png', mime: 'image/jpeg', data: base64 }]);
+    expect(prepared.request[4]).not.toHaveProperty('images');
 
     const single = await prepareChat({
-      input: [{ role: 'user', content: 'Describe it' }],
+      input: [{ role: 'user', content: 'Describe it', images: [image('chart.png')] }],
       attachments: [{ name: 'notes.txt', text: 'Notes' }],
-      images: [image],
       systemPrompt: 'Base prompt.',
       search: true,
       signal: new AbortController().signal,
@@ -85,5 +87,19 @@ describe('prepareChat', () => {
     expect(single.request[0].images).toHaveLength(1);
     expect(single.request[0].content).toContain('Web search results');
     expect(single.request[0].content).toContain('notes.txt');
+  });
+
+  it('rejects images on assistant turns', async () => {
+    await expect(prepareChat({
+      input: [
+        { role: 'user', content: 'Hi' },
+        { role: 'assistant', content: 'Hello', images: [] },
+        { role: 'user', content: 'Q' },
+      ],
+      attachments: [],
+      systemPrompt: '',
+      search: false,
+      signal: new AbortController().signal,
+    })).rejects.toThrow('Invalid chat request');
   });
 });

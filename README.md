@@ -31,7 +31,7 @@ Documents stay in memory only and remain attached when you switch chats. After a
 
 Select any text anywhere on your desktop and press `Ctrl+Shift+C` (or `Cmd+Shift+C`), or pick **Ask about clipboard** from the tray menu, or click the **⧉** button in the composer. The selected or copied text is dropped into the composer so you can ask Research Buddy about it without leaving your current window. The floating widget is built for exactly this: ask about whatever you just highlighted.
 
-If the clipboard holds an **image** instead of text (for example after `Win+Shift+S`, `Cmd+Ctrl+Shift+4`, or **Copy image** in a browser), the same shortcut, tray item, or **⧉** button attaches it as a picture. You can also paste a screenshot straight into the message box with `Ctrl/Cmd+V`.
+If the clipboard holds an **image** instead of text (for example after `Win+Shift+S`, `Cmd+Ctrl+Shift+4`, or **Copy image** in a browser), the same shortcut, tray item, or **⧉** button adds it to your next message as a picture. You can also paste a screenshot straight into the message box with `Ctrl/Cmd+V`.
 
 ## Images, charts, and screenshots
 
@@ -41,7 +41,11 @@ Drop or attach images (`.png`, `.jpg`, `.jpeg`, `.webp`, `.gif`, `.bmp`), or pas
 - **Ollama**: a vision model such as `llama3.2-vision`, `gemma3`, `qwen2.5vl`, or `llava`. The default `llama3.2` is text-only.
 - **Groq / OpenRouter / OpenAI-compatible**: pick a model whose provider page lists image input (for example `gpt-4o-mini` on OpenAI, or a vision model loaded in LM Studio). Groq's default `openai/gpt-oss-20b` is text-only.
 
-If the model rejects images, the error tells you to switch to a vision model. Each image is decoded in the sandboxed renderer and re-encoded as a JPEG, downscaled to at most 2048 px on the longest side and 3 MB. Re-encoding also strips EXIF metadata such as GPS location. Up to 12 MB of images in total count toward the 10-attachment limit. Like documents, images stay in memory only and are sent with every turn of the conversation, so remove ones you no longer need to save tokens. The first frame of an animated GIF is used.
+Images belong to the **message you send them with**. A dropped, picked, or pasted image appears as a thumbnail above the message box. Remove it with `×`, or press **Send**, with or without a question. Once sent, it moves into your message bubble in the chat, where you can click it to enlarge it, and the message box is clear again. With no question typed, the model is asked to describe the image.
+
+Follow-up questions can still refer to earlier pictures. Each request re-sends the most recent images on the turns they came from, up to 10 images or 12 MB in total. Older ones are left out, and the model is told which. If the model rejects images, the error tells you to switch to a vision model.
+
+Each image is decoded in the sandboxed renderer and re-encoded as a JPEG, downscaled to at most 2048 px on the longest side and 3 MB. Re-encoding also strips EXIF metadata such as GPS location. The first frame of an animated GIF is used. Pictures stay in memory only. Saved chats keep just the image name and size, so after a restart a chat shows a "Not kept after restart" placeholder. Attach the image again to ask about it.
 
 ## Refine replies
 

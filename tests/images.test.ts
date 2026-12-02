@@ -1,6 +1,5 @@
 import { describe, expect, it, vi } from 'vitest';
-import { imageSource } from '../electron/images';
-import { fitJpeg } from '../shared/images';
+import { fitJpeg, selectRecentImages } from '../shared/images';
 import { imageLimits } from '../shared/protocol';
 
 const bytes = (length: number) => new Uint8Array(length).fill(1);
@@ -31,10 +30,25 @@ describe('fitJpeg', () => {
   });
 });
 
-describe('imageSource', () => {
-  it('identifies images by content', () => {
-    expect(imageSource(bytes(5))).toBe(imageSource(bytes(5)));
-    expect(imageSource(bytes(5))).not.toBe(imageSource(bytes(6)));
-    expect(imageSource(bytes(5))).toMatch(/^image:[a-f0-9]{64}$/);
+describe('selectRecentImages', () => {
+  const img = (size: number) => ({ data: bytes(size) });
+
+  it('keeps the newest images within the count limit', () => {
+    const [a, b, c, d] = [img(1), img(1), img(1), img(1)];
+    const kept = selectRecentImages([[a, b], undefined, [c], [d]], { count: 3, bytes: 100 });
+    expect([...kept]).toEqual([d, c, b]);
+  });
+
+  it('stops at the byte limit so older images are left out', () => {
+    const [old, mid, recent] = [img(60), img(30), img(50)];
+    const kept = selectRecentImages([[old], [mid], [recent]], { count: 10, bytes: 100 });
+    expect(kept.has(recent)).toBe(true);
+    expect(kept.has(mid)).toBe(true);
+    expect(kept.has(old)).toBe(false);
+  });
+
+  it('uses the shared limits by default', () => {
+    const images = Array.from({ length: imageLimits.perRequest + 2 }, () => img(10));
+    expect(selectRecentImages([images]).size).toBe(imageLimits.perRequest);
   });
 });

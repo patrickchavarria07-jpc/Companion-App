@@ -113,7 +113,7 @@ export function ollamaContextSize(utf8Bytes: number): number | undefined {
 const imageContextBytes = 1_600 * 3;
 
 export const visionHint = 'This model may not accept images. Choose a vision-capable model in Settings '
-  + '(for example a Gemini model, llama3.2-vision or gemma3 on Ollama, or gpt-4o-mini), or remove the image attachments.';
+  + '(for example a Gemini model, llama3.2-vision or gemma3 on Ollama, or gpt-4o-mini), or start a new chat without images.';
 
 /** Labels images in order so the model can refer to them by name. */
 const imageLabel = (image: ChatImage) => 'Attached image: ' + image.name;
