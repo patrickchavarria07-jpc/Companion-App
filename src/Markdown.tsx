@@ -7,17 +7,23 @@ import 'katex/dist/katex.min.css';
 import type { WebSource } from '../shared/protocol';
 import { normalizeTriangleFences, parseTriangleDiagram, triangleLanguage } from '../shared/diagrams';
 import { TriangleDiagram } from './components/TriangleDiagram';
+import { CodeBlock } from './components/CodeBlock';
 
 /** Only absolute web and mail links become clickable; the main process opens them in the system browser. */
 const isExternal = (href: unknown): href is string => typeof href === 'string' && /^(https?:\/\/|mailto:)/i.test(href);
 
 const components: Components = {
   pre: ({ children }) => {
-    if (isValidElement<ComponentProps<'code'>>(children) &&
-        children.props.className === `language-${triangleLanguage}` &&
-        typeof children.props.children === 'string') {
-      const diagram = parseTriangleDiagram(children.props.children);
-      if (diagram) return <TriangleDiagram diagram={diagram} />;
+    if (isValidElement<ComponentProps<'code'>>(children) && typeof children.props.children === 'string') {
+      const content = children.props.children;
+      const language = children.props.className?.match(/(?:^|\s)language-(\S+)/)?.[1];
+      if (language === triangleLanguage) {
+        const diagram = parseTriangleDiagram(content);
+        if (diagram) return <TriangleDiagram diagram={diagram} />;
+      }
+      // Markdown adds one presentation newline to code nodes. Remove only that one,
+      // never trim indentation, blank lines, or other whitespace from the source.
+      return <CodeBlock text={content.replace(/\n$/, '')} language={language}>{children}</CodeBlock>;
     }
     return <pre>{children}</pre>;
   },
