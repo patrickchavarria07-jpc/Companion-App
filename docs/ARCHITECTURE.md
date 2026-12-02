@@ -8,7 +8,7 @@ Research Buddy is an Electron app with three kinds of processes and one shared t
 │                    │                                        │                             │
 │        utilityProcess.fork (per PDF)               fetch (streaming)                      │
 │                    ▼                                        ▼                             │
-│     pdf-worker.ts → pdf.ts (pdf.js)          Gemini · Groq · OpenRouter · Ollama · Tavily │
+│    pdf-worker.ts → pdf.ts (pdf.js)  Gemini · Groq · OpenRouter · Ollama · Custom · Tavily │
 └──────────────────────────────────────▲───────────────────────────────────────────────────┘
                                        │ IPC (contextBridge, validated in main)
 ┌──────────────── renderer (sandboxed, src/) ─────────────────┐
@@ -25,12 +25,14 @@ Research Buddy is an Electron app with three kinds of processes and one shared t
 | `electron/attachments.ts` | In-memory attachment store: canonical path deduplication, unique names, count and size limits. |
 | `electron/documents.ts` | Reads plain-text research files (`.txt`, `.md`, `.csv`, `.json`, `.bib`, `.tex`, etc. as UTF-8/UTF-16) and hands PDF bytes to a `PdfReader`. |
 | `electron/pdf-process.ts`, `pdf-worker.ts`, `pdf.ts` | Parse PDFs with `pdf.js` (including packed CMaps and span-gap reconstruction) in a short-lived utility process killed on completion, abort, or 60 s timeout. |
-| `electron/provider.ts`, `stream.ts` | Build provider requests, stream bounded SSE/NDJSON replies, unwrap array/object errors, map status codes, and enforce idle timeouts. |
+| `electron/provider.ts`, `stream.ts` | Build provider requests (including any OpenAI-compatible base URL via `customEndpoint`), stream bounded SSE/NDJSON replies, unwrap array/object errors, map status codes, and enforce idle timeouts. |
 | `electron/web-search.ts` | Queries Tavily with bounded excerpts, contextualizing short follow-ups and condensing >400-char prompts. |
 | `electron/settings.ts` | Serialized atomic reads/writes of `settings.json` in userData, encrypting provider and Tavily API keys with `safeStorage` and surfacing recovery notices when corrupt files are reset. |
-| `electron/history.ts` | Serialized atomic read/parse/write of `history.json` in userData, restoring the last conversation on launch. Attachment *text* is intentionally not persisted (it stays in memory only, like the security model assumes); only message text and attachment names survive a restart. |
+| `electron/conversations.ts` | Conversation store in `userData/conversations/`: one `c-<id>.json` per conversation plus an `index.json` of summaries (rebuilt from the files if missing or corrupt). Serialized atomic writes, untrusted-JSON normalization, id validation (ids are file names), and one-time migration of the legacy single `history.json`. Attachment *text* is intentionally not persisted (it stays in memory only, like the security model assumes); only message text and attachment names survive a restart. |
 | `electron/window-state.ts`, `icon.ts` | Computes clamped window/anchor bounds, persists widget position, and renders the RGBA PNG icon. |
-| `src/` | React UI. `main.tsx` is the entry, `App.tsx` the chat panel, `SettingsView.tsx` the settings form, `Markdown.tsx` memoized Markdown + inline citation linker. |
+| `src/App.tsx` | Composes the panel: view switching (chat / chats / settings), the Escape key, quit confirmation, and wiring between hooks and components. |
+| `src/hooks/` | State and side effects: `useChat` (messages, streaming, Send/Retry/Edit through one `runTurn`), `useConversations` (restore on launch, debounced autosave with flush-before-switch, open/rename/delete), `useAttachments` (extraction and cancel), `useActivity` (shared busy lock, status, error), `useAutoScroll`, `useWindowDrag`. |
+| `src/components/` | Presentational pieces: `Widget` (collapsed bot), `Header`, `MessageList` (message tools and inline edit), `Composer` (footer), `ConversationList` (Chats view). `SettingsView.tsx` is the settings form, `Markdown.tsx` memoized Markdown + inline citation linker, and `format.ts` holds pure formatting helpers. |
 | `shared/protocol.ts` | Types, supported extensions, conversation fitting, and constants shared across the IPC boundary. |
 
 ## IPC channels
@@ -49,9 +51,12 @@ All handlers reject calls that don't come from the app window's main frame, and 
 | `buddy:remove` | invoke | attachment name |
 | `buddy:chat` | invoke | `id, Message[], search?` → `ChatResult` (`{ text, error?, sources?, trimmed?, usage? }`) when the reply ends |
 | `buddy:cancel` | send | aborts the active reply stream or in-flight PDF extraction |
-| `buddy:history` | invoke | — → `History \| null`, the conversation saved from the previous session |
-| `buddy:saveHistory` | invoke | `History` → persists the current conversation to `history.json` in userData |
-| `buddy:clearHistory` | invoke | — removes any saved conversation |
+| `buddy:conversations` | invoke | — → `ConversationIndex` (summaries newest first, plus the `activeId` open last) |
+| `buddy:loadConversation` | invoke | `id` → `Conversation \| null`, and marks it as open |
+| `buddy:saveConversation` | invoke | `Conversation` → `ConversationSummary \| null`; stamps `savedAt` and marks it as open; a conversation without messages is deleted instead |
+| `buddy:renameConversation` | invoke | `id, title` → `ConversationSummary \| null` without reordering the list |
+| `buddy:deleteConversation` | invoke | `id` — permanently deletes a conversation |
+| `buddy:setActiveConversation` | invoke | `id \| null` — records the open conversation (null for an unsaved new chat) |
 | `buddy:clipboard` | invoke | — → the OS text selection or clipboard contents, for "ask about this" flows |
 | `buddy:chunk` | main → renderer | `{ id, text }` for each streamed piece of the reply |
 | `buddy:selection` | main → renderer | `text` when the global shortcut or tray menu pushes selected/clipboard text into the composer |
@@ -75,4 +80,4 @@ All handlers reject calls that don't come from the app window's main frame, and 
 
 ## Testing
 
-Logic lives in modules that don't import Electron (`chat.ts`, `provider.ts`, `validation.ts`, `documents.ts`, `pdf.ts`, `web-search.ts`, `window-state.ts`, `icon.ts`), while `settings.ts` and `pdf-process.ts` run against mocked `electron` modules and `src/` runs against `happy-dom` in Vitest (`tests/`).
+Logic lives in modules that don't import Electron (`chat.ts`, `provider.ts`, `validation.ts`, `documents.ts`, `pdf.ts`, `web-search.ts`, `window-state.ts`, `icon.ts`), while `settings.ts`, `conversations.ts`, and `pdf-process.ts` run against mocked `electron` modules and `src/` runs against `happy-dom` in Vitest (`tests/`).

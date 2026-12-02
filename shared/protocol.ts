@@ -3,6 +3,8 @@ export const models = {
   groq: 'openai/gpt-oss-20b',
   openrouter: 'openrouter/free',
   ollama: 'llama3.2',
+  /** Any server that speaks the OpenAI chat-completions API (OpenAI, LM Studio, vLLM, llama.cpp, …). */
+  custom: '',
 };
 
 export type Provider = keyof typeof models;
@@ -23,6 +25,12 @@ export const conversationLimits = {
 /** Environment variable that can supply a fallback API key for a hosted provider. */
 export const envKeyName = (provider: Provider) => provider.toUpperCase() + '_API_KEY';
 
+/** Whether a provider accepts an API key at all (a local Ollama server never needs one). */
+export const usesApiKey = (provider: Provider) => provider !== 'ollama';
+
+/** Whether a provider cannot be used without an API key. Local OpenAI-compatible servers often don't need one. */
+export const requiresApiKey = (provider: Provider) => usesApiKey(provider) && provider !== 'custom';
+
 /** Where an active API key comes from. A saved key takes precedence over the environment. */
 export type KeySource = 'saved' | 'environment' | 'none';
 
@@ -33,6 +41,8 @@ export type Settings = {
   keySource: KeySource;
   searchKeySource: KeySource;
   ollamaHost: string;
+  /** Base URL of the OpenAI-compatible server used by the `custom` provider, e.g. `http://127.0.0.1:1234/v1`. */
+  customBaseUrl: string;
   wasReset?: boolean;
 };
 
@@ -45,6 +55,7 @@ export type SettingsUpdate = {
   tavilyApiKey?: string;
   clearTavilyKey?: boolean;
   ollamaHost?: string;
+  customBaseUrl?: string;
   dismissReset?: boolean;
 };
 
@@ -72,13 +83,44 @@ export type StoredMessage = {
   sources?: WebSource[];
 };
 
-/** The serialized conversation saved between sessions. */
-export type History = {
-  version: 1;
+/** One saved conversation (`conversations/c-<id>.json` in userData). */
+export type Conversation = {
+  version: 2;
+  id: string;
+  title: string;
+  createdAt: number;
   savedAt: number;
   messages: StoredMessage[];
   attachments: HistoryAttachment[];
 };
+
+/** What the conversation list shows without loading every conversation. */
+export type ConversationSummary = {
+  id: string;
+  title: string;
+  createdAt: number;
+  savedAt: number;
+  messageCount: number;
+};
+
+/** Saved conversations, most recently updated first, plus the one that was open last. */
+export type ConversationIndex = {
+  activeId?: string;
+  conversations: ConversationSummary[];
+};
+
+export const maxTitleLength = 80;
+
+/** Conversation ids double as file names, so only UUID-like values are accepted. */
+export const isConversationId = (value: unknown): value is string =>
+  typeof value === 'string' && /^[A-Za-z0-9-]{1,64}$/.test(value);
+
+/** Derives a short conversation title from its first user message. */
+export function conversationTitle(messages: readonly Message[]): string {
+  const first = messages.find(message => message.role === 'user')?.content.replace(/\s+/g, ' ').trim() ?? '';
+  if (!first) return 'New chat';
+  return first.length > 60 ? first.slice(0, 59).trimEnd() + '…' : first;
+}
 
 /**
  * Keeps the most recent messages that fit within the conversation message and character limits,
@@ -117,12 +159,18 @@ export interface Buddy {
   remove(name: string): Promise<void>;
   chat(id: string, messages: Message[], search?: boolean): Promise<ChatResult>;
   cancel(): void;
-  /** Loads the conversation saved from the previous session, if any. */
-  history(): Promise<History | null>;
-  /** Persists the current conversation so it survives quitting the app. */
-  saveHistory(history: History): Promise<void>;
-  /** Removes any saved conversation. */
-  clearHistory(): Promise<void>;
+  /** Lists saved conversations (newest first) and which one was open last. */
+  conversations(): Promise<ConversationIndex>;
+  /** Loads one saved conversation and marks it as the open one, or null if it no longer exists. */
+  loadConversation(id: string): Promise<Conversation | null>;
+  /** Saves a conversation and marks it as the open one. A conversation without messages is deleted instead. */
+  saveConversation(conversation: Conversation): Promise<ConversationSummary | null>;
+  /** Renames a saved conversation without changing its position in the list. */
+  renameConversation(id: string, title: string): Promise<ConversationSummary | null>;
+  /** Permanently deletes a saved conversation. */
+  deleteConversation(id: string): Promise<void>;
+  /** Records which conversation is open (null for a new, unsaved chat) so it reopens on launch. */
+  setActiveConversation(id: string | null): Promise<void>;
   /** Returns the current OS text selection or clipboard contents for "ask about this" flows. */
   clipboard(): Promise<string>;
   onChunk(callback: (chunk: StreamEvent) => void): () => void;

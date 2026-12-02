@@ -1,5 +1,7 @@
 import { useEffect, useState, type FormEvent } from 'react';
-import { envKeyName, models, type KeySource, type Provider, type Settings } from '../shared/protocol';
+import {
+  envKeyName, models, requiresApiKey, usesApiKey, type KeySource, type Provider, type Settings,
+} from '../shared/protocol';
 import { api, errorText, providerNames } from './api';
 
 type ProviderDraft = {
@@ -37,6 +39,7 @@ export function SettingsView({
   const [tavilyKey, setTavilyKey] = useState('');
   const [clearTavilyKey, setClearTavilyKey] = useState(false);
   const [ollamaHost, setOllamaHost] = useState(initial?.ollamaHost ?? '');
+  const [customBaseUrl, setCustomBaseUrl] = useState(initial?.customBaseUrl ?? '');
   const [wasReset, setWasReset] = useState(Boolean(initial?.wasReset));
   const [working, setWorking] = useState(false);
   const [error, setError] = useState('');
@@ -48,6 +51,7 @@ export function SettingsView({
       setDrafts(current => ({ [loaded.provider]: toDraft(loaded), ...current }));
       setSearchKeySource(loaded.searchKeySource);
       setOllamaHost(loaded.ollamaHost);
+      setCustomBaseUrl(loaded.customBaseUrl);
       setWasReset(Boolean(loaded.wasReset));
     }).catch(err => setError(errorText(err)));
   }, [provider]);
@@ -92,6 +96,7 @@ export function SettingsView({
         tavilyApiKey: tavilyKey,
         clearTavilyKey,
         ollamaHost,
+        customBaseUrl,
         dismissReset: true,
       });
       onSave(saved);
@@ -121,18 +126,34 @@ export function SettingsView({
                 ))}
               </select>
             </label>
+            {provider === 'custom' && (
+              <>
+                <label>Base URL
+                  <input
+                    maxLength={500}
+                    value={customBaseUrl}
+                    placeholder="https://api.openai.com/v1"
+                    onChange={event => setCustomBaseUrl(event.target.value)}
+                  />
+                </label>
+                <p className="hint">
+                  Any server with an OpenAI-style <code>/chat/completions</code> endpoint: OpenAI, LM Studio
+                  (http://127.0.0.1:1234/v1), vLLM, llama.cpp, LocalAI, and others. Leave blank to use CUSTOM_BASE_URL.
+                </p>
+              </>
+            )}
             <label>Model
               <input
                 required
                 maxLength={200}
                 value={active.model}
-                placeholder={models[provider]}
+                placeholder={models[provider] || 'For example gpt-4o-mini or the model loaded in your server'}
                 onChange={event => patchActive({ model: event.target.value })}
               />
             </label>
-            {provider !== 'ollama' ? (
+            {usesApiKey(provider) ? (
               <>
-                <label>API key
+                <label>{requiresApiKey(provider) ? 'API key' : 'API key (optional)'}
                   <input
                     type="password"
                     autoComplete="off"
@@ -142,7 +163,7 @@ export function SettingsView({
                       ? 'Key saved · enter to replace'
                       : active.keySource === 'environment'
                         ? 'Using environment key · enter to override'
-                        : 'Enter an API key'}
+                        : requiresApiKey(provider) ? 'Enter an API key' : 'Leave blank if your server needs no key'}
                     onChange={event => patchActive({ apiKey: event.target.value, clearKey: false })}
                   />
                 </label>
@@ -160,7 +181,11 @@ export function SettingsView({
                     Using the key from the {envKeyName(provider)} environment variable. A key saved here takes precedence.
                   </p>
                 )}
-                <p className="hint">Chat and attached text are sent to the selected provider when you send a message.</p>
+                <p className="hint">
+                  {provider === 'custom'
+                    ? 'Chat, attached text, and the API key are sent to the base URL above. Use https for remote servers.'
+                    : 'Chat and attached text are sent to the selected provider when you send a message.'}
+                </p>
               </>
             ) : (
               <>

@@ -1,4 +1,4 @@
-import type { Message, Settings, Usage } from '../shared/protocol';
+import { requiresApiKey, type Message, type Settings, type Usage } from '../shared/protocol';
 import { createNdjsonParser, createSseParser } from './stream';
 import { isRecord, limits } from './validation';
 
@@ -31,7 +31,10 @@ type Packet = {
   done_reason?: string;
 };
 
-export type ProviderSettings = Pick<Settings, 'provider' | 'model' | 'systemPrompt'> & { ollamaHost?: string };
+export type ProviderSettings = Pick<Settings, 'provider' | 'model' | 'systemPrompt'> & {
+  ollamaHost?: string;
+  customBaseUrl?: string;
+};
 export type ProviderRequest = { format: Format; url: string; headers: Record<string, string>; body: unknown };
 export type StreamOptions = {
   signal: AbortSignal;
@@ -59,6 +62,37 @@ export function ollamaBaseUrl(value?: string): string {
   }
 }
 
+const loopbackHosts = new Set(['localhost', '127.0.0.1', '[::1]', '0.0.0.0']);
+
+/**
+ * Resolves the chat-completions endpoint for an OpenAI-compatible server from a base URL such as
+ * `https://api.openai.com/v1`, `http://127.0.0.1:1234/v1`, or a full `…/chat/completions` URL.
+ * A missing scheme defaults to `http://` for loopback addresses and `https://` everywhere else.
+ * Query strings (for example Azure's `api-version`) are kept; credentials in the URL are rejected.
+ */
+export function customEndpoint(value?: string): string {
+  const raw = value?.trim();
+  if (!raw) {
+    throw new Error('Add the base URL of your OpenAI-compatible server in Settings, for example http://127.0.0.1:1234/v1.');
+  }
+  const invalid = () => new Error('The OpenAI-compatible base URL is not valid. Use a value like https://api.openai.com/v1.');
+  let url: URL;
+  try {
+    if (/^[a-z][a-z\d+.-]*:\/\//i.test(raw)) url = new URL(raw);
+    else {
+      const host = raw.split(/[/?#]/, 1)[0].replace(/:\d+$/, '').toLowerCase();
+      url = new URL((loopbackHosts.has(host) ? 'http://' : 'https://') + raw);
+    }
+  } catch {
+    throw invalid();
+  }
+  if ((url.protocol !== 'http:' && url.protocol !== 'https:') || url.username || url.password || !url.hostname) throw invalid();
+  url.hash = '';
+  const path = url.pathname.replace(/\/+$/, '');
+  url.pathname = /\/chat\/completions$/i.test(path) ? path : path + '/chat/completions';
+  return url.toString();
+}
+
 /**
  * Ollama silently truncates prompts that exceed its context window, which would drop attached
  * documents. `utf8Bytes` estimates token load (~3 UTF-8 bytes/token across Latin and CJK scripts).
@@ -75,8 +109,9 @@ export function buildRequest(
   settings: ProviderSettings, key: string, messages: Message[],
   env: Record<string, string | undefined> = process.env,
 ): ProviderRequest {
-  const { provider, model, systemPrompt, ollamaHost } = settings;
-  if (provider !== 'ollama' && !key) throw new Error('Add an API key in Settings before sending a message.');
+  const { provider, model, systemPrompt, ollamaHost, customBaseUrl } = settings;
+  if (requiresApiKey(provider) && !key) throw new Error('Add an API key in Settings before sending a message.');
+  if (!model.trim()) throw new Error('Enter a model ID in Settings before sending a message.');
   const withSystem = systemPrompt ? [{ role: 'system', content: systemPrompt }, ...messages] : messages;
   if (provider === 'gemini') {
     const modelId = model.replace(/^models\//, '');
@@ -107,10 +142,16 @@ export function buildRequest(
       body: { model, stream: true, messages: withSystem, ...(numCtx ? { options: { num_ctx: numCtx } } : {}) },
     };
   }
+  const url = provider === 'custom' ? customEndpoint(customBaseUrl?.trim() || env.CUSTOM_BASE_URL) : endpoints[provider];
   return {
     format: 'openai',
-    url: endpoints[provider],
-    headers: { 'Content-Type': 'application/json', Accept: 'text/event-stream', Authorization: 'Bearer ' + key },
+    url,
+    headers: {
+      'Content-Type': 'application/json',
+      Accept: 'text/event-stream',
+      // Local OpenAI-compatible servers usually run without authentication.
+      ...(key ? { Authorization: 'Bearer ' + key } : {}),
+    },
     body: { model, stream: true, messages: withSystem },
   };
 }
@@ -326,7 +367,9 @@ export async function streamReply(
     } catch {
       throw interruption() ?? new Error(request.format === 'ollama'
         ? 'Could not connect to Ollama at ' + request.url.replace(/\/api\/chat$/, '') + '. Start Ollama and try again.'
-        : 'Could not connect to the provider. Check your connection and try again.');
+        : settings.provider === 'custom'
+          ? 'Could not connect to ' + new URL(request.url).origin + '. Check the base URL in Settings and that the server is running.'
+          : 'Could not connect to the provider. Check your connection and try again.');
     }
     touch();
     if (!response.ok) throw await readErrorBody(response, key);
