@@ -35,6 +35,10 @@ export type ProviderSettings = Pick<Settings, 'provider' | 'model' | 'systemProm
   ollamaHost?: string;
   customBaseUrl?: string;
 };
+/** An attached image as sent to a provider (base64 JPEG). */
+export type ChatImage = { name: string; mime: string; data: string };
+/** A chat message that may carry images (only the first user turn of a request does). */
+export type RequestMessage = Message & { images?: ChatImage[] };
 export type ProviderRequest = { format: Format; url: string; headers: Record<string, string>; body: unknown };
 export type StreamOptions = {
   signal: AbortSignal;
@@ -105,14 +109,23 @@ export function ollamaContextSize(utf8Bytes: number): number | undefined {
   return size;
 }
 
+/** Rough per-image token cost used to size Ollama's context window (vision encoders use ~0.5–2k tokens). */
+const imageContextBytes = 1_600 * 3;
+
+export const visionHint = 'This model may not accept images. Choose a vision-capable model in Settings '
+  + '(for example a Gemini model, llama3.2-vision or gemma3 on Ollama, or gpt-4o-mini), or remove the image attachments.';
+
+/** Labels images in order so the model can refer to them by name. */
+const imageLabel = (image: ChatImage) => 'Attached image: ' + image.name;
+
 export function buildRequest(
-  settings: ProviderSettings, key: string, messages: Message[],
+  settings: ProviderSettings, key: string, messages: RequestMessage[],
   env: Record<string, string | undefined> = process.env,
 ): ProviderRequest {
   const { provider, model, systemPrompt, ollamaHost, customBaseUrl } = settings;
   if (requiresApiKey(provider) && !key) throw new Error('Add an API key in Settings before sending a message.');
   if (!model.trim()) throw new Error('Enter a model ID in Settings before sending a message.');
-  const withSystem = systemPrompt ? [{ role: 'system', content: systemPrompt }, ...messages] : messages;
+  const system = systemPrompt ? [{ role: 'system', content: systemPrompt }] : [];
   if (provider === 'gemini') {
     const modelId = model.replace(/^models\//, '');
     return {
@@ -126,20 +139,30 @@ export function buildRequest(
         systemInstruction: systemPrompt ? { parts: [{ text: systemPrompt }] } : undefined,
         contents: messages.map(message => ({
           role: message.role === 'assistant' ? 'model' : 'user',
-          parts: [{ text: message.content }],
+          parts: [
+            ...(message.images ?? []).flatMap(image => [
+              { text: imageLabel(image) },
+              { inlineData: { mimeType: image.mime, data: image.data } },
+            ]),
+            { text: message.content },
+          ],
         })),
       },
     };
   }
   if (provider === 'ollama') {
     const bytes = [systemPrompt, ...messages.map(message => message.content)]
-      .reduce((total, text) => total + Buffer.byteLength(text, 'utf8'), 0);
+      .reduce((total, text) => total + Buffer.byteLength(text, 'utf8'), 0)
+      + messages.reduce((total, message) => total + (message.images?.length ?? 0) * imageContextBytes, 0);
     const numCtx = ollamaContextSize(bytes);
+    const chat = messages.map(({ role, content, images }) => images?.length
+      ? { role, content: images.map(imageLabel).join('\n') + '\n\n' + content, images: images.map(image => image.data) }
+      : { role, content });
     return {
       format: 'ollama',
       url: ollamaBaseUrl(ollamaHost?.trim() || env.OLLAMA_HOST) + '/api/chat',
       headers: { 'Content-Type': 'application/json', Accept: 'application/x-ndjson' },
-      body: { model, stream: true, messages: withSystem, ...(numCtx ? { options: { num_ctx: numCtx } } : {}) },
+      body: { model, stream: true, messages: [...system, ...chat], ...(numCtx ? { options: { num_ctx: numCtx } } : {}) },
     };
   }
   const url = provider === 'custom' ? customEndpoint(customBaseUrl?.trim() || env.CUSTOM_BASE_URL) : endpoints[provider];
@@ -152,7 +175,25 @@ export function buildRequest(
       // Local OpenAI-compatible servers usually run without authentication.
       ...(key ? { Authorization: 'Bearer ' + key } : {}),
     },
-    body: { model, stream: true, messages: withSystem },
+    body: {
+      model,
+      stream: true,
+      messages: [
+        ...system,
+        ...messages.map(({ role, content, images }) => images?.length
+          ? {
+            role,
+            content: [
+              ...images.flatMap(image => [
+                { type: 'text', text: imageLabel(image) },
+                { type: 'image_url', image_url: { url: 'data:' + image.mime + ';base64,' + image.data } },
+              ]),
+              { type: 'text', text: content },
+            ],
+          }
+          : { role, content }),
+      ],
+    },
   };
 }
 
@@ -338,8 +379,15 @@ async function readErrorBody(response: Response, key: string): Promise<Error> {
   return providerError(response.status, message, key);
 }
 
+/** Adds a "choose a vision model" hint when a request with images is rejected in a way that suggests no image support. */
+function withVisionHint(error: Error, status: number): Error {
+  const looksVisual = /image|vision|multimodal|modalit|image_url|inline_?data/i.test(error.message);
+  if (!looksVisual && ![400, 404, 415, 422].includes(status)) return error;
+  return new Error(visionHint + '\n' + error.message, { cause: error });
+}
+
 export async function streamReply(
-  settings: ProviderSettings, key: string, messages: Message[], options: StreamOptions,
+  settings: ProviderSettings, key: string, messages: RequestMessage[], options: StreamOptions,
 ): Promise<Usage | undefined> {
   const {
     signal, onText, idleTimeoutMs = defaultIdleTimeoutMs, maxOutputCharacters = limits.streamCharacters,
@@ -372,7 +420,10 @@ export async function streamReply(
           : 'Could not connect to the provider. Check your connection and try again.');
     }
     touch();
-    if (!response.ok) throw await readErrorBody(response, key);
+    if (!response.ok) {
+      const error = await readErrorBody(response, key);
+      throw messages.some(message => message.images?.length) ? withVisionHint(error, response.status) : error;
+    }
     if (!response.body) throw new Error('The provider returned an empty response.');
 
     const reply = new Reply(request.format, onText, key, maxOutputCharacters);

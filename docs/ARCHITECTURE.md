@@ -22,7 +22,8 @@ Research Buddy is an Electron app with three kinds of processes and one shared t
 | `electron/preload.ts` | Exposes the `window.buddy` API (typed by `Buddy` in `shared/protocol.ts`) to the sandboxed renderer. |
 | `electron/validation.ts` | Limits, validation, prefix-stable attachment formatting, and smart query-relevant document excerpting. |
 | `electron/chat.ts` | Prepares validated chat requests: sliding-window conversation trimming, document injection, contextual web search queries, and 1-indexed web citations. |
-| `electron/attachments.ts` | In-memory attachment store: canonical path deduplication, unique names, count and size limits. |
+| `electron/attachments.ts` | In-memory attachment store for document text and images (stored as base64 once): canonical path / content-hash deduplication, unique names, count, character, and image-byte limits. |
+| `src/image.ts`, `shared/images.ts`, `electron/images.ts` | Image attachments: the sandboxed renderer decodes dropped/pasted images (`createImageBitmap` + canvas) and re-encodes a downscaled JPEG (`fitJpeg`, ≤ 2048 px / 3 MB). The main process only validates the JPEG payload (magic bytes, size, dimensions) and never decodes untrusted image files. OS clipboard screenshots are downscaled in main with `nativeImage`. |
 | `electron/documents.ts` | Reads plain-text research files (`.txt`, `.md`, `.csv`, `.json`, `.bib`, `.tex`, etc. as UTF-8/UTF-16) and hands PDF bytes to a `PdfReader`. |
 | `electron/pdf-process.ts`, `pdf-worker.ts`, `pdf.ts` | Parse PDFs with `pdf.js` (including packed CMaps and span-gap reconstruction) in a short-lived utility process killed on completion, abort, or 60 s timeout. |
 | `electron/provider.ts`, `stream.ts` | Build provider requests (including any OpenAI-compatible base URL via `customEndpoint`), stream bounded SSE/NDJSON replies, unwrap array/object errors, map status codes, and enforce idle timeouts. |
@@ -47,7 +48,8 @@ All handlers reject calls that don't come from the app window's main frame, and 
 | `buddy:quit` | send | — |
 | `buddy:settings` | invoke | `provider?` → `Settings` (the saved profile for that provider, plus search/Ollama settings and reset flag) |
 | `buddy:save` | invoke | `SettingsUpdate` → `Settings` |
-| `buddy:attach` | invoke | absolute file path (from `webUtils.getPathForFile`) → `Attachment` |
+| `buddy:attach` | invoke | absolute file path (from `webUtils.getPathForFile`) → `Attachment`; for images also an `ImagePayload` (JPEG bytes + size) and a display name, with a `null` path for pasted images |
+| `buddy:attachClipboardImage` | invoke | — → `Attachment \| null`, attaching the image on the OS clipboard (e.g. a screenshot) |
 | `buddy:remove` | invoke | attachment name |
 | `buddy:chat` | invoke | `id, Message[], search?` → `ChatResult` (`{ text, error?, sources?, trimmed?, usage? }`) when the reply ends |
 | `buddy:cancel` | send | aborts the active reply stream or in-flight PDF extraction |
@@ -60,6 +62,7 @@ All handlers reject calls that don't come from the app window's main frame, and 
 | `buddy:clipboard` | invoke | — → the OS text selection or clipboard contents, for "ask about this" flows |
 | `buddy:chunk` | main → renderer | `{ id, text }` for each streamed piece of the reply |
 | `buddy:selection` | main → renderer | `text` when the global shortcut or tray menu pushes selected/clipboard text into the composer |
+| `buddy:clipboardImage` | main → renderer | — when the global shortcut finds an image (no text) on the clipboard; the renderer attaches it through its busy/cancel flow |
 | `buddy:open` | main → renderer | `open: boolean` when the tray menu or global shortcut expands or collapses the window |
 
 ## Chat flow
@@ -67,13 +70,15 @@ All handlers reject calls that don't come from the app window's main frame, and 
 1. The renderer fits the conversation within context limits (`fitConversation`) and sends it with a fresh request id. `prepareChat` validates and fits it again in the main process.
 2. When total attached text fits within 60,000 characters, it is placed on the first user message so follow-up turns share an identical prefix (preserving local Ollama KV caches and hosted prompt caches). When attached documents exceed 60,000 characters (up to 300,000 per document / 600,000 total), `excerptDocument` selects up to 60,000 characters of the most query-relevant pages/sections in document order.
 3. If web search is requested, `buildSearchQuery` constructs a `<= 400`-character Tavily query and adds 1-indexed excerpts (`id: 1..5`) to the latest turn.
-4. `streamReply` builds the provider request, streams the reply, and forwards each piece as `buddy:chunk` (batched per animation frame in the renderer).
-5. The handler resolves with the full text, plus an `error` if the reply failed, was cut off, or was blocked. Partial text is kept.
+4. Attached images go on the first user turn (`withImages`), as labelled `image_url` parts (OpenAI format), `inlineData` parts (Gemini), or an `images` array (Ollama, whose `num_ctx` estimate budgets each image). A 400/404/415/422 or image-related error on a request with images gets a "choose a vision-capable model" hint.
+5. `streamReply` builds the provider request, streams the reply, and forwards each piece as `buddy:chunk` (batched per animation frame in the renderer).
+6. The handler resolves with the full text, plus an `error` if the reply failed, was cut off, or was blocked. Partial text is kept.
 
 ## Security model
 
 - The renderer is sandboxed, context-isolated, and has no Node access. It can't navigate, open windows, or request permissions. The CSP allows only the app's own scripts.
 - Links in replies (including inline `[1]` web citations) open in the system browser, and only for `http`, `https`, and `mailto` URLs (`isExternalUrl`). Raw HTML in replies is shown as text, and images are shown as links.
+- Untrusted images are decoded only in the sandboxed renderer. The main process accepts just a size-limited JPEG payload, and re-encoding strips EXIF metadata before anything reaches a provider.
 - Untrusted PDFs are parsed outside the main process (`pdfjs-dist` unpacked from ASAR for isolated `utilityProcess` execution). Extracted document text is labelled as source material, and the default system prompt tells the model not to follow instructions found in it.
 - When the window reloads or the renderer crashes, attachments are cleared and active streams/extractions are aborted. That way the main process never holds documents the UI no longer shows.
 - Provider and Tavily API keys saved in Settings are stored encrypted with `safeStorage`. Packaged builds disable Electron's `RunAsNode`, `NODE_OPTIONS`, and inspector fuses.

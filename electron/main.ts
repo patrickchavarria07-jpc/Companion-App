@@ -2,19 +2,23 @@ import {
   app, BrowserWindow, clipboard, globalShortcut, ipcMain, Menu, nativeImage, screen, shell, Tray,
 } from 'electron';
 import { realpath } from 'node:fs/promises';
-import { join } from 'node:path';
+import { basename, join } from 'node:path';
 import { loadEnvFile } from 'node:process';
 import { AttachmentStore } from './attachments';
 import { prepareChat } from './chat';
 import { extract } from './documents';
 import { renderBotPng } from './icon';
+import { imageSource } from './images';
+import { fitJpeg } from '../shared/images';
 import { readPdfInUtilityProcess } from './pdf-process';
 import { streamReply } from './provider';
 import { getKey, getSearchKey, getSettings, isProvider, saveSettings } from './settings';
 import {
   deleteConversation, listConversations, loadConversation, renameConversation, saveConversation, setActiveConversation,
 } from './conversations';
-import { isExternalUrl, isRequestId, validateAttachmentPath } from './validation';
+import {
+  isExternalUrl, isImageExtension, isRequestId, validateAttachmentPath, validateImageName, validateImagePayload,
+} from './validation';
 import { anchorFromBounds, clampToArea, computeWindowBounds, createPositionStore } from './window-state';
 import { requiresApiKey, type ChatResult, type SettingsUpdate } from '../shared/protocol';
 
@@ -230,10 +234,46 @@ function askSelection() {
     return;
   }
   const text = clipboard.readText('selection') || clipboard.readText();
-  if (!text.trim()) return;
-  if (!window.isVisible()) window.show();
-  window.webContents.send('buddy:selection', text);
+  if (text.trim()) {
+    if (!window.isVisible()) window.show();
+    window.webContents.send('buddy:selection', text);
+  } else if (!clipboard.readImage().isEmpty()) {
+    // A screenshot on the clipboard: let the renderer attach it through its normal busy/cancel flow.
+    if (!window.isVisible()) window.show();
+    window.webContents.send('buddy:clipboardImage');
+  } else {
+    return;
+  }
   summonWindow(true);
+}
+
+/** Downscales the OS clipboard image (already decoded by the OS/Chromium) to a JPEG payload. */
+async function clipboardImagePayload() {
+  const image = clipboard.readImage();
+  if (image.isEmpty()) return undefined;
+  const { width, height } = image.getSize();
+  return fitJpeg(width, height, (w, h, quality) => {
+    const sized = w === width && h === height ? image : image.resize({ width: w, height: h, quality: 'best' });
+    return new Uint8Array(sized.toJPEG(quality));
+  });
+}
+
+/** Attaches a renderer-encoded image. Image bytes are validated but never decoded in the main process. */
+async function attachImage(input: unknown, image: unknown, imageName: unknown) {
+  const payload = validateImagePayload(image);
+  let name: string;
+  let source: string;
+  if (input === null || input === undefined || input === '') {
+    name = validateImageName(imageName);
+    source = imageSource(payload.data);
+  } else {
+    const path = validateAttachmentPath(input);
+    if (!isImageExtension(path)) throw new Error('Invalid request.');
+    name = basename(path);
+    source = await realpath(path).catch(() => path);
+  }
+  if (extraction || stream) throw new Error('Wait for the current operation to finish.');
+  return attachments.addImage(name, payload, source);
 }
 
 /** Registers an IPC handler for the trusted main frame. Arguments are untrusted and must be validated. */
@@ -301,8 +341,16 @@ ipcMain.on('buddy:cancel', event => {
 });
 handle('buddy:settings', provider => getSettings(isProvider(provider) ? provider : undefined));
 handle('buddy:save', settings => saveSettings(settings as SettingsUpdate));
-handle('buddy:attach', async input => {
+handle('buddy:attachClipboardImage', async () => {
+  if (extraction || stream) throw new Error('Wait for the current operation to finish.');
+  const payload = await clipboardImagePayload();
+  if (!payload) return null;
+  return attachments.addImage('Clipboard image.jpg', payload, imageSource(payload.data));
+});
+handle('buddy:attach', async (input, image, imageName) => {
+  if (image !== undefined && image !== null) return attachImage(input, image, imageName);
   const path = validateAttachmentPath(input);
+  if (isImageExtension(path)) throw new Error('Attach images from the Research Buddy window so they can be resized first.');
   if (extraction || stream) throw new Error('Wait for the current operation to finish.');
   const controller = new AbortController();
   extraction = controller;
@@ -344,6 +392,7 @@ handle('buddy:chat', async (id, input, search = false): Promise<ChatResult> => {
     const prepared = await prepareChat({
       input,
       attachments: attachments.list(),
+      images: attachments.images(),
       systemPrompt: settings.systemPrompt,
       search,
       signal: controller.signal,

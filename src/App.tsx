@@ -1,4 +1,4 @@
-import { useCallback, useEffect, useState, type DragEvent } from 'react';
+import { useCallback, useEffect, useRef, useState, type DragEvent } from 'react';
 import { flushSync } from 'react-dom';
 import type { Settings } from '../shared/protocol';
 import { api, errorText, providerNames } from './api';
@@ -66,6 +66,8 @@ export default function App() {
     }
   }, [resume, setError]);
   const drag = useWindowDrag(() => void expand(true));
+  // The clipboard-image shortcut listener is registered once, so it calls the latest handler through a ref.
+  const attachClipboardImageRef = useRef<() => Promise<boolean>>(async () => false);
 
   useEffect(() => {
     void api.settings().then(loaded => {
@@ -83,9 +85,11 @@ export default function App() {
       setDraft(text);
       void api.expand(true);
     });
+    const offImage = api.onClipboardImage?.(() => void attachClipboardImageRef.current());
     return () => {
       offOpen?.();
       offSelection();
+      offImage?.();
     };
   }, [resume, setError]);
 
@@ -114,21 +118,30 @@ export default function App() {
     if (restore !== undefined) setDraft(restore);
   }
 
-  /** Fills the composer with the current clipboard/selection text so you can ask about it. */
+  /** Fills the composer with the clipboard/selection text, or attaches a copied screenshot, so you can ask about it. */
   async function askClipboard() {
     if (activity.pending.current) return;
     try {
       const text = await api.clipboard();
-      if (!text.trim()) {
-        setError('The clipboard is empty. Copy some text first, then try again.');
+      if (text.trim()) {
+        await expand(true);
+        setDraft(text);
         return;
       }
-      await expand(true);
-      setDraft(text);
+      if (!await attachClipboardImage()) {
+        setError('The clipboard is empty. Copy some text or take a screenshot first, then try again.');
+      }
     } catch (err) {
       setError(errorText(err));
     }
   }
+
+  async function attachClipboardImage() {
+    await expand(true);
+    setView('chat');
+    return attachments.attachClipboardImage();
+  }
+  useEffect(() => { attachClipboardImageRef.current = attachClipboardImage; });
 
   function resetTurnState() {
     setError('');
@@ -178,7 +191,7 @@ export default function App() {
   if (!open) return (
     <Widget
       className={'widget' + dropState}
-      title={over && busy ? busyDropMessage : 'Click to open • Drag to move • Drop a PDF or text file'}
+      title={over && busy ? busyDropMessage : 'Click to open • Drag to move • Drop a PDF, image, or text file'}
       dropHandlers={dropHandlers}
       botHandlers={drag.bot}
     />
@@ -250,7 +263,7 @@ export default function App() {
       {view === 'chat' && missing.length > 0 && (
         <div className="notice" role="status">
           <span title={missing.map(item => item.name).join('\n')}>
-            Restored this conversation. Re-attach {missing.length} document(s) to keep discussing them: {missing.map(item => item.name).join(', ')}
+            Restored this conversation. Re-attach {missing.length} {missing.every(item => item.kind === 'image') ? 'image' : 'document'}(s) to keep discussing them: {missing.map(item => item.name).join(', ')}
           </span>
           <button type="button" onClick={conversations.dismissMissing}>Dismiss</button>
         </div>
@@ -265,12 +278,14 @@ export default function App() {
             <div className="welcome">
               <Bot />
               <h2>What are you exploring?</h2>
-              <p>Ask a research question or drop a PDF, Markdown, CSV, or text file to discuss it here.</p>
+              <p>Ask a research question, or drop a PDF, image, Markdown, CSV, or text file to discuss it here. You can also paste a screenshot.</p>
               {attachments.files.length > 0 && (
                 <button
                   className="secondary"
                   disabled={busy}
-                  onClick={() => void runAndRestore(chat.send('Summarize the attached documents and highlight the main findings.'))}
+                  onClick={() => void runAndRestore(chat.send(attachments.files.every(file => file.kind === 'image')
+                    ? 'Describe the attached images and point out anything notable, including any text, data, or charts.'
+                    : 'Summarize the attached files and highlight the main findings.'))}
                 >
                   Summarize attachments
                 </button>

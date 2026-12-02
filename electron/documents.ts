@@ -1,6 +1,6 @@
 import { open } from 'node:fs/promises';
 import { basename } from 'node:path';
-import { isSupportedExtension, isTextExtension, limits } from './validation';
+import { isImageExtension, isSupportedExtension, isTextExtension, limits } from './validation';
 
 /** Extracts text from PDF bytes. In the app this runs in an isolated utility process. */
 export type PdfReader = (bytes: Uint8Array) => Promise<string>;
@@ -12,7 +12,7 @@ export async function extract(
 ): Promise<{ name: string; text: string }> {
   signal?.throwIfAborted();
   const name = basename(filePath);
-  if (!isSupportedExtension(name)) {
+  if (!isSupportedExtension(name) || isImageExtension(name)) {
     throw new Error('Drop a PDF or supported text file (.txt, .md, .csv, .json, .bib, .tex).');
   }
   const file = await open(filePath, 'r').catch(() => { throw new Error('Could not open that file.'); });

@@ -1,6 +1,6 @@
 import { afterEach, describe, expect, it, vi } from 'vitest';
 import {
-  buildRequest, customEndpoint, ollamaBaseUrl, ollamaContextSize, providerError, ProviderTimeoutError, streamReply,
+  buildRequest, customEndpoint, ollamaBaseUrl, visionHint, ollamaContextSize, providerError, ProviderTimeoutError, streamReply,
 } from '../electron/provider';
 import type { Message, Provider } from '../shared/protocol';
 
@@ -111,6 +111,66 @@ describe('buildRequest', () => {
 
   it('requires a key for hosted providers', () => {
     expect(() => buildRequest(settings('groq'), '', messages)).toThrow('Add an API key');
+  });
+});
+
+describe('image attachments', () => {
+  const image = { name: 'chart.png', mime: 'image/jpeg', data: 'QUJD' };
+  const withImage = [{ role: 'user' as const, content: 'What does it show?', images: [image] }];
+
+  it('sends labelled image parts in OpenAI format', () => {
+    const request = buildRequest(settings('groq'), key, withImage);
+    expect(request.body).toMatchObject({
+      messages: [
+        { role: 'system', content: 'Be helpful' },
+        {
+          role: 'user',
+          content: [
+            { type: 'text', text: 'Attached image: chart.png' },
+            { type: 'image_url', image_url: { url: 'data:image/jpeg;base64,QUJD' } },
+            { type: 'text', text: 'What does it show?' },
+          ],
+        },
+      ],
+    });
+  });
+
+  it('sends inline data to Gemini', () => {
+    const request = buildRequest(settings('gemini'), key, withImage);
+    expect(request.body).toMatchObject({
+      contents: [{
+        role: 'user',
+        parts: [
+          { text: 'Attached image: chart.png' },
+          { inlineData: { mimeType: 'image/jpeg', data: 'QUJD' } },
+          { text: 'What does it show?' },
+        ],
+      }],
+    });
+  });
+
+  it('sends an images array to Ollama and budgets context for each image', () => {
+    const request = buildRequest(settings('ollama'), '', withImage, {});
+    expect(request.body).toMatchObject({
+      messages: [
+        { role: 'system' },
+        { role: 'user', content: 'Attached image: chart.png\n\nWhat does it show?', images: ['QUJD'] },
+      ],
+    });
+    const many = buildRequest(settings('ollama'), '', [{ ...withImage[0], images: [image, image] }], {});
+    expect(many.body).toMatchObject({ options: { num_ctx: 8192 } });
+  });
+
+  it('suggests a vision model when a request with images is rejected', async () => {
+    mockFetch(new Response(JSON.stringify({ error: { message: 'messages[1].content must be a string' } }), { status: 400 }));
+    await expect(streamReply(settings('groq'), key, withImage, { signal: new AbortController().signal, onText: () => {} }))
+      .rejects.toThrow(visionHint);
+    mockFetch(new Response(JSON.stringify({ error: { message: 'messages[1].content must be a string' } }), { status: 400 }));
+    await expect(streamReply(settings('groq'), key, messages, { signal: new AbortController().signal, onText: () => {} }))
+      .rejects.not.toThrow(visionHint);
+    mockFetch(new Response(JSON.stringify({ error: { message: 'Rate limited' } }), { status: 429 }));
+    await expect(streamReply(settings('groq'), key, withImage, { signal: new AbortController().signal, onText: () => {} }))
+      .rejects.not.toThrow(visionHint);
   });
 });
 

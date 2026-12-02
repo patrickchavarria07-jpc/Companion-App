@@ -2,7 +2,8 @@ import { resolve } from 'node:path';
 import { describe, expect, it } from 'vitest';
 import { AttachmentStore } from '../electron/attachments';
 import {
-  excerptDocument, isExternalUrl, isRequestId, validateAttachmentPath, validateMessages, withAttachments,
+  excerptDocument, isExternalUrl, isRequestId, validateAttachmentPath, validateImageName, validateImagePayload,
+  validateMessages, withAttachments,
 } from '../electron/validation';
 import { fitConversation } from '../shared/protocol';
 
@@ -70,7 +71,7 @@ describe('request helpers', () => {
     expect(() => validateAttachmentPath('paper.pdf')).toThrow('saved on this computer');
     expect(() => validateAttachmentPath(42)).toThrow('saved on this computer');
     expect(() => validateAttachmentPath(resolve('a\0.txt'))).toThrow('saved on this computer');
-    expect(() => validateAttachmentPath(resolve('notes.docx'))).toThrow('Drop a PDF or supported text file');
+    expect(() => validateAttachmentPath(resolve('notes.docx'))).toThrow('Drop a PDF, image');
   });
 
   it('allows only web and mail links to open externally', () => {
@@ -138,5 +139,56 @@ describe('AttachmentStore', () => {
     expect(store.add('README', 'x', '/a/README').name).toBe('README');
     expect(store.add('README', 'y', '/b/README').name).toBe('README (2)');
     expect(store.list().map(item => item.name)).toEqual(['notes.txt', 'notes (3).txt', 'notes (2).txt', 'README', 'README (2)']);
+  });
+});
+
+const jpeg = (length = 100) => {
+  const data = new Uint8Array(length);
+  data.set([0xff, 0xd8, 0xff, 0xe0]);
+  return data;
+};
+const image = (overrides: Record<string, unknown> = {}) => ({ mime: 'image/jpeg', data: jpeg(), width: 640, height: 480, ...overrides });
+
+describe('image attachments', () => {
+  it('accepts image paths and validates renderer-encoded JPEG payloads', () => {
+    expect(validateAttachmentPath(resolve('/photos/chart.PNG'))).toBe(resolve('/photos/chart.PNG'));
+    expect(validateImagePayload(image())).toMatchObject({ mime: 'image/jpeg', width: 640, height: 480 });
+    expect(() => validateImagePayload(image({ mime: 'image/png' }))).toThrow('could not be prepared');
+    expect(() => validateImagePayload(image({ data: 'not bytes' }))).toThrow('could not be prepared');
+    expect(() => validateImagePayload(image({ data: new Uint8Array([0x89, 0x50, 0x4e, 0x47, 0, 0]) }))).toThrow('could not be prepared');
+    expect(() => validateImagePayload(image({ width: 5000 }))).toThrow('could not be prepared');
+    expect(() => validateImagePayload(image({ height: 1.5 }))).toThrow('could not be prepared');
+    expect(() => validateImagePayload(image({ data: jpeg(3 * 1024 * 1024 + 1) }))).toThrow('too large');
+    expect(() => validateImagePayload(null)).toThrow('could not be prepared');
+  });
+
+  it('cleans names of pasted images', () => {
+    expect(validateImageName('  Pasted   image.jpg ')).toBe('Pasted image.jpg');
+    expect(validateImageName('../../evil/name.jpg')).toBe('....evilname.jpg');
+    expect(validateImageName('')).toBe('Pasted image.jpg');
+    expect(validateImageName(42)).toBe('Pasted image.jpg');
+  });
+
+  it('stores images separately from document text, with count, size, and duplicate limits', () => {
+    const store = new AttachmentStore();
+    store.add('notes.txt', 'text', '/a/notes.txt');
+    const payload = validateImagePayload(image());
+    expect(store.addImage('chart.png', payload, '/a/chart.png')).toEqual({ name: 'chart.png', characters: 0, kind: 'image', width: 640, height: 480 });
+    expect(() => store.addImage('chart.png', payload, '/a/chart.png')).toThrow('already attached');
+    expect(store.addImage('chart.png', payload, 'image:abc').name).toBe('chart (2).png');
+    expect(store.list()).toEqual([{ name: 'notes.txt', text: 'text' }]);
+    expect(store.characters).toBe(4);
+    expect(store.images()).toEqual([
+      { name: 'chart.png', mime: 'image/jpeg', width: 640, height: 480, bytes: 100, data: Buffer.from(payload.data).toString('base64') },
+      expect.objectContaining({ name: 'chart (2).png' }),
+    ]);
+
+    const big = validateImagePayload(image({ data: jpeg(3 * 1024 * 1024) }));
+    store.clear();
+    for (let index = 0; index < 4; index++) store.addImage(index + '.jpg', big, '/big/' + index);
+    expect(() => store.addImage('5.jpg', big, '/big/5')).toThrow('Image limit reached');
+    store.clear();
+    for (let index = 0; index < 10; index++) store.addImage(index + '.jpg', payload, '/small/' + index);
+    expect(() => store.addImage('11.jpg', payload, '/small/11')).toThrow('Attachment limit reached');
   });
 });

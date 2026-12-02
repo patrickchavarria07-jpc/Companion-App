@@ -53,4 +53,37 @@ describe('prepareChat', () => {
     expect(prepared.request[0].role).toBe('user');
     expect(prepared.request.at(-1)?.content).toBe('Final question');
   });
+
+  it('puts attached images on the first user turn and keeps them when adding web results', async () => {
+    const image = { name: 'chart.png', mime: 'image/jpeg', data: 'BASE64', bytes: 6, width: 10, height: 10 };
+    const prepared = await prepareChat({
+      input: [
+        { role: 'user', content: 'What does this chart show?' },
+        { role: 'assistant', content: 'A trend.' },
+        { role: 'user', content: 'And the peak?' },
+      ],
+      attachments: [],
+      images: [image],
+      systemPrompt: 'Base prompt.',
+      search: false,
+      signal: new AbortController().signal,
+    });
+    expect(prepared.request[0]).toEqual({
+      role: 'user', content: 'What does this chart show?', images: [{ name: 'chart.png', mime: 'image/jpeg', data: 'BASE64' }],
+    });
+    expect(prepared.request[2]).not.toHaveProperty('images');
+
+    const single = await prepareChat({
+      input: [{ role: 'user', content: 'Describe it' }],
+      attachments: [{ name: 'notes.txt', text: 'Notes' }],
+      images: [image],
+      systemPrompt: 'Base prompt.',
+      search: true,
+      signal: new AbortController().signal,
+      runSearch: async () => [{ title: 'T', url: 'https://example.com', excerpt: 'E' }],
+    });
+    expect(single.request[0].images).toHaveLength(1);
+    expect(single.request[0].content).toContain('Web search results');
+    expect(single.request[0].content).toContain('notes.txt');
+  });
 });

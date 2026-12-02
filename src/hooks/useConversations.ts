@@ -27,6 +27,7 @@ function build(current: Current, messages: ChatMessage[], files: Attachment[]): 
       name: file.name,
       characters: file.characters,
       ...(file.excerpted ? { excerpted: true } : {}),
+      ...(file.kind === 'image' ? { kind: 'image' as const } : {}),
     })),
   };
 }

@@ -3,6 +3,9 @@ import { supportedExtensions, type Attachment, type KeySource } from '../../shar
 
 const acceptTypes = supportedExtensions.join(',');
 
+/** Clipboard images arrive as `image.png`; give them a recognizable name. */
+const pastedName = (file: File) => (!file.name || /^image\.\w+$/i.test(file.name) ? 'Pasted image.jpg' : file.name);
+
 /** The panel footer: attachment chips, error and status lines, the message box, and chat actions. */
 export function Composer(props: {
   hidden: boolean;
@@ -39,9 +42,13 @@ export function Composer(props: {
       {!!files.length && (
         <div className="attachments" aria-label="Attached documents">
           {files.map(file => (
-            <div className="attachment" key={file.name}>
-              <span title={file.characters.toLocaleString() + ' characters' + (file.excerpted ? ' · relevant excerpts selected per question' : '')}>
-                {file.name}{file.excerpted ? ' (excerpts)' : ''}
+            <div className={'attachment' + (file.kind === 'image' ? ' image' : '')} key={file.name}>
+              <span
+                title={file.kind === 'image'
+                  ? `Image · ${file.width}×${file.height} · sent to the model as a picture`
+                  : file.characters.toLocaleString() + ' characters' + (file.excerpted ? ' · relevant excerpts selected per question' : '')}
+              >
+                {file.kind === 'image' ? '🖼 ' : ''}{file.name}{file.excerpted ? ' (excerpts)' : ''}
               </span>
               <button disabled={busy} aria-label={'Remove ' + file.name} onClick={() => onRemoveFile(file.name)}>×</button>
             </div>
@@ -66,8 +73,8 @@ export function Composer(props: {
           type="button"
           className="icon"
           disabled={busy}
-          title="Ask about copied text (global shortcut Ctrl/Cmd+Shift+C)"
-          aria-label="Ask about copied text"
+          title="Ask about copied text or a screenshot (global shortcut Ctrl/Cmd+Shift+C)"
+          aria-label="Ask about copied text or screenshot"
           onClick={onClipboard}
         >
           ⧉
@@ -76,8 +83,8 @@ export function Composer(props: {
           type="button"
           className="icon"
           disabled={busy}
-          title="Attach PDF or text file"
-          aria-label="Attach PDF or text file"
+          title="Attach a PDF, image, or text file"
+          aria-label="Attach PDF, image, or text file"
           onClick={() => picker.current?.click()}
         >
           ＋
@@ -89,6 +96,13 @@ export function Composer(props: {
           value={draft}
           readOnly={sending}
           onChange={event => onDraft(event.target.value)}
+          onPaste={event => {
+            const images = Array.from(event.clipboardData.files).filter(file => file.type.startsWith('image/'));
+            if (!images.length) return;
+            // Pasting a screenshot attaches it; text that came along with it is still pasted.
+            if (!event.clipboardData.getData('text/plain')) event.preventDefault();
+            onAttach(images.map(file => new File([file], pastedName(file), { type: file.type })));
+          }}
           onKeyDown={event => {
             if (event.key === 'Enter' && !event.shiftKey && !event.nativeEvent.isComposing) {
               event.preventDefault();

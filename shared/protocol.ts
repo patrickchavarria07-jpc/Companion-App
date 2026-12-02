@@ -15,7 +15,24 @@ export const defaultPrompt = 'You are a research assistant. Give clear, evidence
 export const textExtensions = [
   '.txt', '.md', '.markdown', '.csv', '.tsv', '.json', '.bib', '.tex', '.yaml', '.yml', '.log',
 ] as const;
-export const supportedExtensions = ['.pdf', ...textExtensions] as const;
+/** Images are decoded and re-encoded as JPEG in the sandboxed renderer, then sent to vision-capable models. */
+export const imageExtensions = ['.png', '.jpg', '.jpeg', '.webp', '.gif', '.bmp'] as const;
+export const supportedExtensions = ['.pdf', ...textExtensions, ...imageExtensions] as const;
+
+export const imageLimits = {
+  /** Longest side, in pixels, after downscaling. */
+  maxSide: 2048,
+  /** Maximum encoded size of one image (keeps base64 under common 4 MB provider limits). */
+  bytes: 3 * 1024 * 1024,
+  /** Maximum encoded size across all attached images in one request. */
+  totalBytes: 12 * 1024 * 1024,
+} as const;
+
+/** Whether a file name has a supported image extension. */
+export const isImageName = (name: string) => {
+  const lower = name.toLowerCase();
+  return imageExtensions.some(extension => lower.endsWith(extension));
+};
 
 export const conversationLimits = {
   messages: 100,
@@ -60,7 +77,18 @@ export type SettingsUpdate = {
 };
 
 export type Message = { role: 'assistant' | 'user'; content: string };
-export type Attachment = { name: string; characters: number; excerpted?: boolean };
+export type Attachment = {
+  name: string;
+  characters: number;
+  excerpted?: boolean;
+  /** Set for images, which are sent to the model as pictures rather than text. */
+  kind?: 'image';
+  width?: number;
+  height?: number;
+};
+
+/** A downscaled JPEG produced by the renderer (or from the OS clipboard) for an image attachment. */
+export type ImagePayload = { mime: 'image/jpeg'; data: Uint8Array; width: number; height: number };
 export type StreamEvent = { id: string; text: string };
 export type WebSource = { title: string; url: string };
 export type ChatResult = { text: string; error?: string; sources?: WebSource[]; trimmed?: number; usage?: Usage };
@@ -73,7 +101,7 @@ export type Usage = {
 };
 
 /** A document name restored from a previous session (its text is not persisted, only the name). */
-export type HistoryAttachment = { name: string; characters: number; excerpted?: boolean };
+export type HistoryAttachment = { name: string; characters: number; excerpted?: boolean; kind?: 'image' };
 
 /** A single message restored from a previous session. */
 export type StoredMessage = {
@@ -155,7 +183,10 @@ export interface Buddy {
   quit(): void;
   settings(provider?: Provider): Promise<Settings>;
   save(settings: SettingsUpdate): Promise<Settings>;
-  attach(file: File): Promise<Attachment>;
+  /** Attaches a document by path, or an image with its renderer-encoded payload (pasted images have no path). */
+  attach(file: File, image?: ImagePayload): Promise<Attachment>;
+  /** Attaches the image currently on the OS clipboard (e.g. a screenshot), or resolves null if there is none. */
+  attachClipboardImage(): Promise<Attachment | null>;
   remove(name: string): Promise<void>;
   chat(id: string, messages: Message[], search?: boolean): Promise<ChatResult>;
   cancel(): void;
@@ -177,4 +208,6 @@ export interface Buddy {
   onOpen?(callback: (open: boolean) => void): () => void;
   /** Fired when the global shortcut or tray menu pushes selected/clipboard text into the composer. */
   onSelection(callback: (text: string) => void): () => void;
+  /** Fired when the global shortcut finds an image (not text) on the clipboard, so the renderer can attach it. */
+  onClipboardImage?(callback: () => void): () => void;
 }
