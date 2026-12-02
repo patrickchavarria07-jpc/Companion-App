@@ -35,8 +35,10 @@ describe('triangle diagram format', () => {
 });
 
 describe('automatic teaching diagram instructions', () => {
-  it('teaches the built-in model prompt to include lesson and per-question quiz diagrams', () => {
-    expect(defaultPrompt).toContain(diagramInstructions);
+  it('keeps diagram examples out of the global prompt and provides valid topical guidance', () => {
+    expect(defaultPrompt).not.toContain(diagramInstructions);
+    expect(defaultPrompt).not.toContain('agila-triangle');
+    expect(defaultPrompt).toContain('stay on its topic');
     expect(diagramInstructions).toContain('automatically');
     expect(diagramInstructions).toContain('separate diagram beside each relevant question');
     expect(diagramInstructions).toContain('Do not calculate or reveal an unknown side');
@@ -46,9 +48,10 @@ describe('automatic teaching diagram instructions', () => {
     for (const example of examples) expect(parseTriangleDiagram(example[1])).toBeDefined();
   });
 
-  it('keeps diagram guidance with additional custom instructions and respects replacement mode', () => {
+  it('keeps general topicality with additive prompts and respects replacement mode', () => {
     const prompt = { id: 'p', name: 'Teacher', text: 'Teach in Tagalog', replace: false };
-    expect(composeSystemPrompt(prompt)).toContain(diagramInstructions);
+    expect(composeSystemPrompt(prompt)).toContain(defaultPrompt);
+    expect(composeSystemPrompt(prompt)).not.toContain(diagramInstructions);
     expect(composeSystemPrompt({ ...prompt, replace: true })).toBe(prompt.text);
   });
 });
