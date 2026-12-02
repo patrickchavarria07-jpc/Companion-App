@@ -24,6 +24,7 @@ const buddy: Buddy = {
   deleteConversation: id => ipcRenderer.invoke('buddy:deleteConversation', id),
   setActiveConversation: id => ipcRenderer.invoke('buddy:setActiveConversation', id),
   clipboard: () => ipcRenderer.invoke('buddy:clipboard'),
+  writeClipboard: text => ipcRenderer.invoke('buddy:writeClipboard', text),
   onChunk: callback => {
     const listener = (_event: Electron.IpcRendererEvent, chunk: StreamEvent) => callback(chunk);
     ipcRenderer.on('buddy:chunk', listener);

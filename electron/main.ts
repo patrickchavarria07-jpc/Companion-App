@@ -279,6 +279,10 @@ handle('buddy:renameConversation', (id, title) => renameConversation(id, title))
 handle('buddy:deleteConversation', id => deleteConversation(id));
 handle('buddy:setActiveConversation', id => setActiveConversation(id));
 handle('buddy:clipboard', () => clipboard.readText('selection') || clipboard.readText());
+handle('buddy:writeClipboard', text => {
+  if (typeof text !== 'string') throw new Error('Invalid clipboard text.');
+  clipboard.writeText(text);
+});
 ipcMain.on('buddy:drag', (event, phase: unknown) => {
   if (!trusted(event) || !window) return;
   if (phase === 'end') {

@@ -252,6 +252,8 @@ export interface Buddy {
   setActiveConversation(id: string | null): Promise<void>;
   /** Returns the current OS text selection or clipboard contents for "ask about this" flows. */
   clipboard(): Promise<string>;
+  /** Writes message text to the native clipboard without browser clipboard permissions. */
+  writeClipboard(text: string): Promise<void>;
   onChunk(callback: (chunk: StreamEvent) => void): () => void;
   onOpen?(callback: (open: boolean) => void): () => void;
   /** Fired when the global shortcut or tray menu pushes selected/clipboard text into the composer. */
