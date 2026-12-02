@@ -33,6 +33,17 @@ The welcome screen offers **Explain**, **Write**, and **Explore** starters. They
 
 Token usage (when the provider reports it) is shown in the status line after each reply.
 
+## Themes
+
+Open **Settings → Theme** to choose:
+
+- **Default** — the original navy-and-mint design and robot icon.
+- **Agila Eagle** — the supplied eagle artwork with matching dark brown, gold, and cream colors across chat, composer, Settings, code blocks, and diagrams.
+
+Selecting a card previews the theme immediately. Click **Save settings** to keep it across restarts. **Cancel**, leaving Settings, or collapsing the panel discards an unsaved preview. The saved theme also changes the floating companion, header/welcome icon, and runtime window/tray icons where supported by the OS. The installer and desktop shortcut branding remain unchanged.
+
+Theme choice is global and independent of provider or custom system prompt. Existing installations start with Default; no API key, model change, or image-generation service is needed. The eagle asset is bundled locally, so themes also work offline.
+
 ## Multiple chats
 
 Every conversation is **saved automatically** (debounced, to `conversations/` in the OS userData directory) and the one you had open comes back when you relaunch. **New chat** starts a fresh conversation and keeps the previous one. Open **Chats** (`☰` in the header) to see all saved conversations, newest first. From there you can search them by title, switch between them, rename one, or delete it (you're asked to confirm). New chats are titled from your first question.
