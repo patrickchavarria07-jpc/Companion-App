@@ -45,4 +45,42 @@ describe('Markdown', () => {
     expect(html).toContain('<code>arr[1]</code>');
     expect(html).toContain('[9].');
   });
+
+  it('renders the reported Pythagorean answer and inline variables as math', () => {
+    const html = render('The formula: $$a^2 + b^2 = c^2$$\n\n- **$a$ and $b$** represent the legs.\n- **$c$** represents the hypotenuse.');
+    expect(html.match(/class="katex"/g)).toHaveLength(4);
+    expect(html).toContain('<math');
+    expect(html).toContain('<msup>');
+    expect(html).not.toContain('$');
+    expect(html).not.toContain('<code');
+  });
+
+  it('renders multiline display math', () => {
+    const html = render('$$\na^2 + b^2 = c^2\n$$');
+    expect(html).toContain('class="katex-display"');
+    expect(html).toContain('display="block"');
+  });
+
+  it('preserves literal dollar signs in code, escaped text, and unfinished math', () => {
+    const html = render('`$a$`\n\n```text\n$$a^2$$\n```\n\nCosts \\$5 and \\$10. An unfinished $a^2');
+    expect(html).toContain('<code>$a$</code>');
+    expect(html).toContain('$$a^2$$');
+    expect(html).toContain('Costs $5 and $10. An unfinished $a^2');
+    expect(html).not.toContain('class="katex"');
+  });
+
+  it('keeps citations outside math clickable without linking indices inside equations', () => {
+    const html = render('$a[1]^2$ follows [1].', [{ title: 'Study', url: 'https://example.com/1' }]);
+    expect(html).toContain('class="katex"');
+    expect(html.match(/<a href=/g)).toHaveLength(1);
+    expect(html).toContain('>[1]</a>');
+  });
+
+  it('handles invalid TeX without crashing and rejects trusted TeX extensions', () => {
+    expect(render('$\\notARealCommand{x}$')).toContain('notARealCommand');
+    const html = render('$\\href{https://example.com}{click}$ $\\includegraphics{https://example.com/tracker.png}$');
+    expect(html).not.toContain('<a ');
+    expect(html).not.toContain('<img');
+  });
+
 });
