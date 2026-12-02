@@ -1,8 +1,19 @@
-import { useRef } from 'react';
+import { useRef, useState } from 'react';
 import { supportedExtensions, type Attachment, type KeySource } from '../../shared/protocol';
 import type { AttachedImage } from '../types';
 
 const acceptTypes = supportedExtensions.join(',');
+
+function ToolIcon({ name }: { name: 'attach' | 'clipboard' | 'search' | 'send' }) {
+  return (
+    <svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="1.7" strokeLinecap="round" strokeLinejoin="round" aria-hidden="true">
+      {name === 'attach' && <path d="M12 5v14M5 12h14" />}
+      {name === 'clipboard' && <><rect x="8" y="8" width="12" height="12" rx="2" /><path d="M16 8V4H4v12h4" /></>}
+      {name === 'search' && <><circle cx="12" cy="12" r="9" /><ellipse cx="12" cy="12" rx="4" ry="9" /><path d="M3 12h18" /></>}
+      {name === 'send' && <path d="M12 19V5m-6 6 6-6 6 6" />}
+    </svg>
+  );
+}
 
 /** Clipboard images arrive as `image.png`; give them a recognizable name. */
 const pastedName = (file: File) => (!file.name || /^image\.\w+$/i.test(file.name) ? 'Pasted image.jpg' : file.name);
@@ -40,6 +51,12 @@ export function Composer(props: {
   const canSend = Boolean(draft.trim()) || images.length > 0;
   const picker = useRef<HTMLInputElement>(null);
   const noSearchKey = searchKeySource === 'none';
+  const [searchEnabled, setSearchEnabled] = useState(false);
+  const useSearch = searchEnabled && !noSearchKey;
+
+  function submit() {
+    if (!busy && canSend) onSend(draft, useSearch);
+  }
 
   return (
     <footer hidden={hidden}>
@@ -71,7 +88,7 @@ export function Composer(props: {
       )}
       {error && <div role="alert" className="error">{error}</div>}
       <div className="status" role="status">{status}</div>
-      <form className="composer" onSubmit={event => { event.preventDefault(); if (canSend) onSend(draft, false); }}>
+      <form className={'composer' + (useSearch ? ' search-enabled' : '')} onSubmit={event => { event.preventDefault(); submit(); }}>
         <input
           type="file"
           hidden
@@ -83,30 +100,12 @@ export function Composer(props: {
             event.currentTarget.value = '';
           }}
         />
-        <button
-          type="button"
-          className="icon"
-          disabled={busy}
-          title="Ask about copied text or a screenshot (global shortcut Ctrl/Cmd+Shift+C)"
-          aria-label="Ask about copied text or screenshot"
-          onClick={onClipboard}
-        >
-          ⧉
-        </button>
-        <button
-          type="button"
-          className="icon"
-          disabled={busy}
-          title="Attach a PDF, image, or text file"
-          aria-label="Attach PDF, image, or text file"
-          onClick={() => picker.current?.click()}
-        >
-          ＋
-        </button>
         <textarea
+          id="chat-message"
           aria-label="Your message"
+          aria-describedby="composer-help"
           rows={2}
-          placeholder={images.length ? 'Ask about the image… (or just press Send)' : 'Ask a question…'}
+          placeholder={images.length ? 'Ask about the image… (or just press Send)' : 'Message Agila…'}
           value={draft}
           readOnly={sending}
           onChange={event => onDraft(event.target.value)}
@@ -120,34 +119,46 @@ export function Composer(props: {
           onKeyDown={event => {
             if (event.key === 'Enter' && !event.shiftKey && !event.nativeEvent.isComposing) {
               event.preventDefault();
-              if (canSend) onSend(draft, false);
+              submit();
             }
           }}
         />
-        {sending || attaching ? (
-          <button type="button" className="primary" onClick={onStop}>{attaching ? 'Cancel' : 'Stop'}</button>
-        ) : (
-          <button className="primary" disabled={busy || !canSend}>Send</button>
-        )}
+        <div className="composer-toolbar">
+          <div className="composer-tools">
+            <button
+              type="button" className="icon" disabled={busy}
+              title="Attach a PDF, image, or text file" aria-label="Attach PDF, image, or text file"
+              onClick={() => picker.current?.click()}
+            ><ToolIcon name="attach" /></button>
+            <button
+              type="button" className="icon" disabled={busy}
+              title="Ask about copied text or a screenshot (Ctrl/Cmd+Shift+C)" aria-label="Ask about copied text or screenshot"
+              onClick={onClipboard}
+            ><ToolIcon name="clipboard" /></button>
+            <span className="tool-divider" aria-hidden="true" />
+            <button
+              type="button" className="search-toggle" disabled={busy || noSearchKey}
+              aria-pressed={useSearch} aria-describedby="web-search-provider"
+              title={noSearchKey ? 'Add a Tavily API key in Settings to use Web search' : useSearch
+                ? 'Web search is on · Powered by Tavily. Click to turn off.'
+                : 'Search the web with Tavily. Turn on, then send your message.'}
+              onClick={() => setSearchEnabled(current => !current)}
+            ><ToolIcon name="search" /><span>Web search</span><span className="search-dot" aria-hidden="true" /></button>
+          </div>
+          {sending || attaching ? (
+            <button type="button" className="primary stop" onClick={onStop}>{attaching ? 'Cancel' : 'Stop'}</button>
+          ) : (
+            <button type="submit" className="primary send" disabled={busy || !canSend} title="Send message (Enter)">
+              <ToolIcon name="send" />Send
+            </button>
+          )}
+        </div>
       </form>
-      <div className="chat-actions">
-        <button
-          type="button"
-          className="secondary"
-          disabled={busy || !draft.trim()}
-          title={noSearchKey
-            ? 'Add a Tavily API key in Settings to use Web search'
-            : draft.trim().length > 400
-              ? 'Long questions are condensed to a 400-character search query'
-              : 'Search the web with Tavily'}
-          aria-describedby="web-search-provider"
-          onClick={() => onSend(draft, true)}
-        >
-          Web search
-        </button>
-        <span className="search-provider" id="web-search-provider">
-          {noSearchKey ? 'Add Tavily key in Settings' : 'Powered by Tavily'}
-        </span>
+      <span className="sr-only" id="web-search-provider">
+        {noSearchKey ? 'Add a Tavily key in Settings to enable Web search.' : 'Powered by Tavily. When enabled, Send and Enter search the web.'}
+      </span>
+      <div className="composer-meta">
+        <span id="composer-help">Enter to send · Shift+Enter for a new line</span>
         <div className="spacer" />
         {hasMessages && (
           <>

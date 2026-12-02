@@ -29,6 +29,8 @@ Diagrams are schematic, **not to scale**, with a right-angle marker, accessible 
 
 Automatic inclusion depends on the selected model following the instructions; old replies are not regenerated. Prompts using **Replace the built-in prompt** do not receive this teaching guidance—use **Built-in only**, add instructions instead of replacing, or include the diagram format in your replacement prompt.
 
+The welcome screen offers **Explain**, **Write**, and **Explore** starters. They fill and focus the message box without sending anything. The full-width composer grows with your message and keeps Attach, clipboard, Web search, and Send together. **Enter** sends; **Shift+Enter** adds a new line. Send becomes **Stop** during a reply or **Cancel** during attachment processing.
+
 Token usage (when the provider reports it) is shown in the status line after each reply.
 
 ## Multiple chats
@@ -97,7 +99,7 @@ PDFs need a readable text layer. Run OCR separately for scanned PDFs, then attac
 
 Get a [Tavily API key](https://app.tavily.com/) and save it under **Web search API key (Tavily)** in **Settings** (or set `TAVILY_API_KEY` in `.env` / your environment).
 
-Type a question and click **Web search**. Short follow-up questions automatically include topic context from your previous turn, and questions longer than 400 characters are condensed into a 400-character search query while sending your full prompt to the chat model. The selected chat model receives 1-indexed excerpts from up to five results alongside your chat context. Inline citations like `[1]` and the **Web sources** list below the reply open directly in your browser. **Send** and Enter use regular chat. Each search uses one basic Tavily search credit.
+Turn on **Web search** in the composer toolbar, then type a question and click **Send** or press **Enter**. The mint highlight and dot indicate that search is on; clicking the toggle does not send a message. Short follow-up questions automatically include topic context from your previous turn, and questions longer than 400 characters are condensed into a 400-character search query while sending your full prompt to the chat model. The selected chat model receives 1-indexed excerpts from up to five results alongside your chat context. Inline citations like `[1]` and the **Web sources** list below the reply open directly in your browser. The toggle stays on for subsequent messages and chat switches while the panel remains open. Switch it off for regular chat; collapsing and reopening the panel resets it to off. With it off, **Send** and Enter use regular chat. A Tavily key is required to enable the toggle; hover it for details. Each search uses one basic Tavily search credit.
 
 ## Develop
 
