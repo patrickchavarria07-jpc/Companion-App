@@ -75,7 +75,7 @@ button:focus-visible, input:focus-visible, textarea:focus-visible, select:focus-
   font-size: 13px; line-height: 1.55; overflow-wrap: anywhere;
 }
 .message.user { margin: 0 0 10px 22px; background: #253940; }
-.message strong { display: block; font-size: 11px; color: var(--accent); margin-bottom: 3px; }
+.message > strong, .message-head strong, .web-sources > strong { display: block; font-size: 11px; color: var(--accent); margin-bottom: 3px; }
 .message-head { display: flex; align-items: center; justify-content: space-between; gap: 8px; margin-bottom: 3px; }
 .message-head strong { margin-bottom: 0; }
 .message-tools { display: flex; align-items: center; gap: 4px; opacity: .72; }
@@ -100,6 +100,9 @@ button:focus-visible, input:focus-visible, textarea:focus-visible, select:focus-
 .markdown blockquote { border-left: 3px solid var(--edge); padding-left: 10px; color: var(--muted); }
 .markdown table { border-collapse: collapse; display: block; overflow: auto; }
 .markdown th, .markdown td { border: 1px solid var(--edge); padding: 3px 6px; text-align: left; }
+/* Display equations scroll inside the bubble instead of widening the conversation. */
+.markdown .katex-display { max-width: 100%; overflow-x: auto; overflow-y: hidden; padding: 2px 0; }
+.markdown .katex { overflow-wrap: normal; }
 .markdown hr { border: 0; border-top: 1px solid var(--edge); }
 footer { position: relative; padding: 9px 12px 12px; border-top: 1px solid var(--edge); flex: none; }
 .jump {

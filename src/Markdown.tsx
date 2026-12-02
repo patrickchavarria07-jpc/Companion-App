@@ -1,6 +1,9 @@
-import { memo, useMemo } from 'react';
+import { memo, useMemo, type ComponentProps } from 'react';
 import ReactMarkdown, { type Components } from 'react-markdown';
 import remarkGfm from 'remark-gfm';
+import remarkMath from 'remark-math';
+import rehypeKatex from 'rehype-katex';
+import 'katex/dist/katex.min.css';
 import type { WebSource } from '../shared/protocol';
 
 /** Only absolute web and mail links become clickable; the main process opens them in the system browser. */
@@ -82,19 +85,21 @@ function walkAst(node: MdNode, sources: WebSource[]) {
   }
 }
 
-const basePlugins = [remarkGfm];
+const basePlugins = [remarkGfm, remarkMath];
+// Keep model-supplied TeX untrusted: no HTML extensions, external links, or remote assets.
+const mathPlugins = [[rehypeKatex, { trust: false, maxSize: 20, maxExpand: 1000 }]] satisfies NonNullable<ComponentProps<typeof ReactMarkdown>['rehypePlugins']>;
 
 /** Renders model output as Markdown. Raw HTML is shown as text, never rendered. */
 export const Markdown = memo(function Markdown({ text, sources }: { text: string; sources?: WebSource[] }) {
   const plugins = useMemo(() => {
     if (!sources?.length) return basePlugins;
     const linkCitations = () => (tree: MdNode) => walkAst(tree, sources);
-    return [remarkGfm, linkCitations];
+    return [...basePlugins, linkCitations];
   }, [sources]);
 
   return (
     <div className="markdown">
-      <ReactMarkdown remarkPlugins={plugins} components={components}>{text}</ReactMarkdown>
+      <ReactMarkdown remarkPlugins={plugins} rehypePlugins={mathPlugins} components={components}>{text}</ReactMarkdown>
     </div>
   );
 });
