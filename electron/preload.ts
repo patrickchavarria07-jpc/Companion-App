@@ -1,5 +1,5 @@
 import { contextBridge, ipcRenderer, webUtils } from 'electron';
-import type { Buddy, StreamEvent } from '../shared/protocol';
+import type { Buddy, CaptureChannels, StreamEvent } from '../shared/protocol';
 
 const buddy: Buddy = {
   expand: open => ipcRenderer.invoke('buddy:expand', open),
@@ -14,6 +14,13 @@ const buddy: Buddy = {
     return ipcRenderer.invoke('buddy:attach', path);
   },
   clipboardImage: () => ipcRenderer.invoke('buddy:clipboardImage'),
+  captureRegion: () => ipcRenderer.invoke('buddy:captureRegion' satisfies keyof CaptureChannels),
+  onCaptureImage: callback => {
+    const channel = 'buddy:captureImage' satisfies keyof CaptureChannels;
+    const listener = (_event: Electron.IpcRendererEvent, ...args: CaptureChannels[typeof channel]['args']) => callback(...args);
+    ipcRenderer.on(channel, listener);
+    return () => ipcRenderer.removeListener(channel, listener);
+  },
   remove: name => ipcRenderer.invoke('buddy:remove', name),
   chat: (id, messages, search) => ipcRenderer.invoke('buddy:chat', id, messages, search),
   cancel: () => ipcRenderer.send('buddy:cancel'),

@@ -4,11 +4,12 @@ import type { AttachedImage } from '../types';
 
 const acceptTypes = supportedExtensions.join(',');
 
-function ToolIcon({ name }: { name: 'attach' | 'clipboard' | 'search' | 'send' }) {
+function ToolIcon({ name }: { name: 'attach' | 'clipboard' | 'capture' | 'search' | 'send' }) {
   return (
     <svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="1.7" strokeLinecap="round" strokeLinejoin="round" aria-hidden="true">
       {name === 'attach' && <path d="M12 5v14M5 12h14" />}
       {name === 'clipboard' && <><rect x="8" y="8" width="12" height="12" rx="2" /><path d="M16 8V4H4v12h4" /></>}
+      {name === 'capture' && <><circle cx="12" cy="12" r="6" /><path d="M12 3v6m0 6v6M3 12h6m6 0h6" /></>}
       {name === 'search' && <><circle cx="12" cy="12" r="9" /><ellipse cx="12" cy="12" rx="4" ry="9" /><path d="M3 12h18" /></>}
       {name === 'send' && <path d="M12 19V5m-6 6 6-6 6 6" />}
     </svg>
@@ -41,12 +42,13 @@ export function Composer(props: {
   onRemoveFile: (name: string) => void;
   onRemoveImage: (id: string) => void;
   onClipboard: () => void;
+  onCapture: () => void;
   onExport: () => void;
   onNewChat: () => void;
 }) {
   const {
     hidden, draft, onDraft, files, images, busy, sending, attaching, error, status, showJump, searchKeySource, hasMessages,
-    onJump, onSend, onStop, onAttach, onRemoveFile, onRemoveImage, onClipboard, onExport, onNewChat,
+    onJump, onSend, onStop, onAttach, onRemoveFile, onRemoveImage, onClipboard, onCapture, onExport, onNewChat,
   } = props;
   const canSend = Boolean(draft.trim()) || images.length > 0;
   const picker = useRef<HTMLInputElement>(null);
@@ -135,6 +137,11 @@ export function Composer(props: {
               title="Ask about copied text or a screenshot (Ctrl/Cmd+Shift+C)" aria-label="Ask about copied text or screenshot"
               onClick={onClipboard}
             ><ToolIcon name="clipboard" /></button>
+            <button
+              type="button" className="icon" disabled={busy}
+              title="Eagle Eye: Capture region (Ctrl/Cmd+Shift+E)" aria-label="Eagle Eye: Capture region"
+              onClick={onCapture}
+            ><ToolIcon name="capture" /></button>
             <span className="tool-divider" aria-hidden="true" />
             <button
               type="button" className="search-toggle" disabled={busy || noSearchKey}

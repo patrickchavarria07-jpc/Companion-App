@@ -18,7 +18,7 @@ beforeEach(() => {
     sending: false, attaching: false, error: '', status: '', showJump: false,
     searchKeySource: 'saved', hasMessages: false,
     onDraft: vi.fn(), onJump: vi.fn(), onSend: vi.fn(), onStop: vi.fn(), onAttach: vi.fn(),
-    onRemoveFile: vi.fn(), onRemoveImage: vi.fn(), onClipboard: vi.fn(), onExport: vi.fn(), onNewChat: vi.fn(),
+    onRemoveFile: vi.fn(), onRemoveImage: vi.fn(), onClipboard: vi.fn(), onCapture: vi.fn(), onExport: vi.fn(), onNewChat: vi.fn(),
   };
 });
 afterEach(async () => {
@@ -39,7 +39,7 @@ async function enter(init: KeyboardEventInit = {}) {
 }
 
 describe('unified composer', () => {
-  it('groups input, attachment, clipboard, search and Send inside one form', async () => {
+  it('groups input, attachment, clipboard, Eagle Eye, search and Send inside one form', async () => {
     await render();
     const form = container.querySelector('form')!;
     expect(form.contains(input())).toBe(true);
@@ -47,6 +47,9 @@ describe('unified composer', () => {
     const clipboard = form.querySelector<HTMLButtonElement>('button[aria-label="Ask about copied text or screenshot"]')!;
     await act(async () => clipboard.click());
     expect(props.onClipboard).toHaveBeenCalledOnce();
+    const capture = form.querySelector<HTMLButtonElement>('button[aria-label="Eagle Eye: Capture region"]')!;
+    await act(async () => capture.click());
+    expect(props.onCapture).toHaveBeenCalledOnce();
     expect(form.contains(search())).toBe(true);
     expect(form.contains(send())).toBe(true);
   });

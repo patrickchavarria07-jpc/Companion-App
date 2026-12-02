@@ -3,6 +3,7 @@ import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import type { Conversation } from '../shared/protocol';
+import { limits } from '../electron/validation';
 
 const state = vi.hoisted(() => ({ dir: '' }));
 vi.mock('electron', () => ({ app: { getPath: () => state.dir } }));
@@ -181,7 +182,7 @@ describe('parseConversation', () => {
       messages: [
         { id: 5, role: 'user', content: 'ok' },
         { role: 'wizard', content: 'bad role' },
-        { role: 'assistant', content: 'a'.repeat(200_000) },
+        { role: 'assistant', content: 'a'.repeat(limits.streamCharacters + 1) },
         { id: 'a', role: 'assistant', content: 'good', sources: [{ title: 'T', url: 'https://e.com' }, { title: 'bad' }] },
       ],
       attachments: [{ name: 'x.pdf' }, { name: 'y'.repeat(999), characters: 10 }, 'junk', { name: 'z.pdf', characters: 5 }],

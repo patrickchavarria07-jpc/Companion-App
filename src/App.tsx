@@ -82,6 +82,7 @@ export default function App() {
   const drag = useWindowDrag(() => void expand(true));
   // The clipboard-image shortcut listener is registered once, so it calls the latest handler through a ref.
   const clipboardImageRef = useRef<() => void>(() => {});
+  const captureImageRef = useRef<(png: Uint8Array) => void>(() => {});
 
   useEffect(() => {
     void api.settings().then(loaded => {
@@ -102,10 +103,12 @@ export default function App() {
       void expand(true);
     });
     const offImage = api.onClipboardImage?.(() => clipboardImageRef.current());
+    const offCapture = api.onCaptureImage(png => captureImageRef.current(png));
     return () => {
       offOpen?.();
       offSelection();
       offImage?.();
+      offCapture();
     };
   }, [expand, resume, setError]);
 
@@ -172,6 +175,17 @@ export default function App() {
     });
   }
   useEffect(() => { clipboardImageRef.current = () => askClipboard(true); });
+  useEffect(() => {
+    captureImageRef.current = png => {
+      flushSync(() => {
+        setConfirmQuit(false);
+        setOpen(true);
+        setView('chat');
+      });
+      document.getElementById('chat-message')?.focus();
+      void attachments.attachScreenshot(png);
+    };
+  });
 
   function resetTurnState() {
     setError('');
@@ -375,6 +389,7 @@ export default function App() {
         onSend={send}
         onStop={stopActiveWork}
         onAttach={files => void attachments.attach(files)}
+        onCapture={() => void api.captureRegion().catch(err => setError(errorText(err)))}
         onRemoveFile={name => void runExclusive(() => attachments.remove(name))}
         onClipboard={() => void askClipboard()}
         onExport={() => downloadMarkdown(chat.messages, conversations.title)}

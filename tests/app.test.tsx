@@ -64,6 +64,7 @@ let chunkListeners: ((chunk: StreamEvent) => void)[] = [];
 let openListeners: ((open: boolean) => void)[] = [];
 let selectionListeners: ((text: string) => void)[] = [];
 let clipboardImageListeners: (() => void)[] = [];
+let captureImageListeners: ((png: Uint8Array) => void)[] = [];
 
 const buddyMock: Buddy = {
   expand: vi.fn(async () => {}),
@@ -83,6 +84,11 @@ const buddyMock: Buddy = {
   })),
   attach: vi.fn(async (file: File) => ({ name: file.name, characters: 120 })),
   clipboardImage: vi.fn(async () => ({ ...imagePayload, width: 1280, height: 720 })),
+  captureRegion: vi.fn(async () => {}),
+  onCaptureImage: callback => {
+    captureImageListeners.push(callback);
+    return () => { captureImageListeners = captureImageListeners.filter(item => item !== callback); };
+  },
   remove: vi.fn(async () => {}),
   chat: vi.fn(async () => ({ text: 'Final answer [1]', sources: [{ title: 'Source One', url: 'https://example.com/1' }] })),
   cancel: vi.fn(),
@@ -123,6 +129,7 @@ beforeEach(() => {
   openListeners = [];
   selectionListeners = [];
   clipboardImageListeners = [];
+  captureImageListeners = [];
   vi.clearAllMocks();
   vi.mocked(buddyMock.settings).mockImplementation(async (provider?: Provider) => makeSettings(provider ?? 'gemini'));
   vi.mocked(buddyMock.loadConversation).mockImplementation(async () => null);
@@ -161,6 +168,19 @@ function setInputValue(element: HTMLInputElement | HTMLTextAreaElement | HTMLSel
 }
 
 describe('App and SettingsView', () => {
+  it('opens and focuses the composer for a snip, then lets the user remove it', async () => {
+    await act(async () => root.render(<App />));
+    expect(container.querySelector('textarea')).toBeNull();
+
+    const png = new Uint8Array([0x89, 0x50, 0x4e, 0x47]);
+    await act(async () => { captureImageListeners.forEach(callback => callback(png)); });
+    expect(document.activeElement).toBe(container.querySelector('textarea'));
+    expect(container.querySelector('.pending-images img')?.getAttribute('src')).toMatch(/^blob:/);
+    const remove = container.querySelector<HTMLButtonElement>('button[aria-label="Remove image Eagle Eye screenshot.png"]')!;
+    await act(async () => remove.click());
+    expect(container.querySelector('.pending-images')).toBeNull();
+  });
+
   it('copies the exact reply through the native clipboard bridge and confirms success', async () => {
     const content = '**Pythagorean theorem**\n\n$a^2 + b^2 = c^2$';
     vi.mocked(buddyMock.conversations).mockResolvedValueOnce({ conversations: [], activeId: 'copy-test' });

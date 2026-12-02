@@ -41,7 +41,7 @@ export function useAttachments(activity: Activity, onStart: () => Promise<void> 
     setImages(next);
   }
 
-  async function attach(selected: File[]) {
+  async function attach(selected: File[], source: 'file' | 'capture' = 'file') {
     if (!selected.length) return;
     const { pending, setBusy, setError, setStatus } = activity;
     if (pending.current) {
@@ -66,7 +66,7 @@ export function useAttachments(activity: Activity, onStart: () => Promise<void> 
               continue;
             }
             setStatus('Preparing image ' + file.name + '…');
-            const payload = await encodeImage(file);
+            const payload = source === 'capture' ? await encodeImage(file, 'capture') : await encodeImage(file);
             if (cancelled.current) break;
             const image = toAttachedImage(file.name, payload);
             addedImages = true;
@@ -93,8 +93,13 @@ export function useAttachments(activity: Activity, onStart: () => Promise<void> 
       setBusy(false);
       setStatus(wasCancelled
         ? 'Attachment cancelled.'
-        : addedImages ? imageReadyStatus : '');
+        : addedImages ? (source === 'capture' ? screenshotReadyStatus : imageReadyStatus) : '');
     }
+  }
+
+  function attachScreenshot(png: Uint8Array) {
+    const file = new File([png as BlobPart], 'Eagle Eye screenshot.png', { type: 'image/png' });
+    return attach([file], 'capture');
   }
 
   /** Adds the image on the OS clipboard (e.g. a screenshot) to the next message. Resolves false if there isn't one. */
@@ -164,6 +169,6 @@ export function useAttachments(activity: Activity, onStart: () => Promise<void> 
 
   return {
     files, images, attaching,
-    attach, addClipboardImage, remove, removeImage, clearImages, restoreImages, cancel,
+    attach, attachScreenshot, addClipboardImage, remove, removeImage, clearImages, restoreImages, cancel,
   };
 }

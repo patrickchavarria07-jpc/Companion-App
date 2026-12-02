@@ -8,8 +8,9 @@ const maxInputBytes = 20 * 1024 * 1024;
  * Decodes an image in the sandboxed renderer and re-encodes it as a downscaled JPEG (which also
  * strips EXIF metadata such as GPS location). Transparent areas are flattened onto white.
  */
-export async function encodeImage(file: Blob): Promise<ImagePayload> {
-  if (file.size > maxInputBytes) throw new Error('Choose an image under 20 MB.');
+export async function encodeImage(file: Blob, source: 'file' | 'capture' = 'file'): Promise<ImagePayload> {
+  // The capture window's crop is already bounded by the display and validated in main.
+  if (source === 'file' && file.size > maxInputBytes) throw new Error('Choose an image under 20 MB.');
   let bitmap: ImageBitmap;
   try {
     bitmap = await createImageBitmap(file);

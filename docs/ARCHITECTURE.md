@@ -20,6 +20,7 @@ Agila (Always-on Guide, Insight & Logical Assistant, formerly Research Buddy) is
 |---|---|
 | `electron/main.ts` | Creates the frameless always-on-top window, system tray, and global summon shortcut; positions and drags the window across displays; registers IPC handlers; owns attachments and active stream/extraction controllers. |
 | `electron/preload.ts` | Exposes the `window.buddy` API (typed by `Buddy` in `shared/protocol.ts`) to the sandboxed renderer. |
+| `electron/capture.ts`, `electron/capture-preload.ts`, `src/capture.ts` | Eagle Eye freezes the display under the cursor and opens a sandboxed selection window with its own bridge. The selected PNG passes through main to the composer, which encodes it through the shared JPEG pipeline. |
 | `electron/validation.ts` | Limits, validation, prefix-stable attachment formatting, and smart query-relevant document excerpting. |
 | `electron/chat.ts` | Prepares validated chat requests: sliding-window conversation trimming, document injection, contextual web search queries, and 1-indexed web citations. |
 | `electron/attachments.ts` | In-memory attachment store for document text: canonical path deduplication, unique names, count and character limits. |
@@ -39,7 +40,7 @@ Agila (Always-on Guide, Insight & Logical Assistant, formerly Research Buddy) is
 
 ## IPC channels
 
-All handlers reject calls that don't come from the app window's main frame, and treat every argument as untrusted.
+Handlers accept calls only from the relevant window's main frame and treat every argument as untrusted. The chat and capture windows have separate IPC permissions.
 
 | Channel | Kind | Arguments → result |
 |---|---|---|
@@ -51,6 +52,9 @@ All handlers reject calls that don't come from the app window's main frame, and 
 | `buddy:save` | invoke | `SettingsUpdate` → `Settings` |
 | `buddy:attach` | invoke | absolute document path (from `webUtils.getPathForFile`) → `Attachment`. Images never go through here; they travel with the chat message |
 | `buddy:clipboardImage` | invoke | — → `ImagePayload \| null`: the image on the OS clipboard (e.g. a screenshot), downscaled to a JPEG for the renderer to add to the next message |
+| `buddy:captureRegion` | invoke | — starts Eagle Eye from the composer |
+| `buddy:captureFrame`, `buddy:captureReady`, `buddy:captureFinish` | overlay → main | Fetches the frozen PNG, signals that the overlay is ready to show, and submits validated crop bounds with PNG bytes or cancels |
+| `buddy:captureImage` | main → renderer | PNG crop bytes for the composer to encode and attach |
 | `buddy:remove` | invoke | attachment name |
 | `buddy:chat` | invoke | `id, Message[], search?` → `ChatResult` (`{ text, error?, sources?, trimmed?, usage? }`) when the reply ends |
 | `buddy:cancel` | send | aborts the active reply stream or in-flight PDF extraction |
@@ -79,7 +83,7 @@ All handlers reject calls that don't come from the app window's main frame, and 
 
 - The renderer is sandboxed, context-isolated, and has no Node access. It can't navigate, open windows, or request permissions. The CSP allows only the app's own scripts.
 - Links in replies (including inline `[1]` web citations) open in the system browser, and only for `http`, `https`, and `mailto` URLs (`isExternalUrl`). Raw HTML in replies is shown as text, and images are shown as links.
-- Untrusted images are decoded only in the sandboxed renderer. The main process accepts just a size-limited JPEG payload, and re-encoding strips EXIF metadata before anything reaches a provider. The CSP allows `img-src 'self' blob:` for local thumbnails only, so remote images in replies are still never loaded. Saved conversations store image names and sizes, never pixels.
+- Untrusted images are decoded only in sandboxed renderers. Eagle Eye validates the crop bounds and PNG header in main before delivering the bytes to the composer. Chat requests accept size-limited JPEGs, and re-encoding strips EXIF metadata before anything reaches a provider. The CSP allows `img-src 'self' blob:` for local thumbnails and the frozen screen frame. Saved conversations store image names and sizes, never pixels.
 - Untrusted PDFs are parsed outside the main process (`pdfjs-dist` unpacked from ASAR for isolated `utilityProcess` execution). Extracted document text is labelled as source material, and the default system prompt tells the model not to follow instructions found in it.
 - When the window reloads or the renderer crashes, attachments are cleared and active streams/extractions are aborted. That way the main process never holds documents the UI no longer shows.
 - Provider and Tavily API keys saved in Settings are stored encrypted with `safeStorage`. Packaged builds disable Electron's `RunAsNode`, `NODE_OPTIONS`, and inspector fuses.

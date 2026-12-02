@@ -1,10 +1,12 @@
 import {
-  app, BrowserWindow, clipboard, globalShortcut, ipcMain, Menu, screen, shell, Tray,
+  app, BrowserWindow, clipboard, dialog, globalShortcut, ipcMain, Menu, screen, shell, Tray,
 } from 'electron';
 import { realpath } from 'node:fs/promises';
 import { join } from 'node:path';
 import { loadEnvFile } from 'node:process';
+import { setTimeout as delay } from 'node:timers/promises';
 import { AttachmentStore } from './attachments';
+import { captureDisplay } from './capture';
 import { prepareChat } from './chat';
 import { extract } from './documents';
 import type { Theme } from '../shared/themes';
@@ -20,7 +22,7 @@ import {
 import { isExternalUrl, isImageExtension, isRequestId, validateAttachmentPath } from './validation';
 import { anchorFromBounds, clampToArea, computeWindowBounds, createPositionStore } from './window-state';
 import {
-  appName, appTagline, previousAppName, requiresApiKey, type ChatResult,
+  appName, appTagline, previousAppName, requiresApiKey, type CaptureChannels, type ChatResult,
 } from '../shared/protocol';
 
 const development = !app.isPackaged && process.argv.includes('--dev');
@@ -40,6 +42,7 @@ const compact = { width: 104, height: 104 };
 const panelSize = { width: 460, height: 650 };
 const summonShortcut = 'CommandOrControl+Shift+Space';
 const selectionShortcut = 'CommandOrControl+Shift+C';
+const captureShortcut = 'CommandOrControl+Shift+E';
 
 let window: BrowserWindow | null = null;
 let tray: Tray | null = null;
@@ -50,6 +53,7 @@ let expanded = false;
 let anchor = { x: 0, y: 0 };
 let stream: AbortController | undefined;
 let extraction: AbortController | undefined;
+let capture: AbortController | undefined;
 let dragging: { x: number; y: number; bounds: Electron.Rectangle } | undefined;
 const attachments = new AttachmentStore();
 /** Incremented whenever the renderer starts over, so in-flight work for the old page is discarded. */
@@ -111,8 +115,14 @@ function updateTrayMenu() {
       click: () => askSelection(),
     },
     {
+      label: 'Eagle Eye (Capture region)',
+      accelerator: captureShortcut,
+      click: () => void startCapture(),
+    },
+    {
       label: visible ? 'Hide Widget' : 'Show Widget',
       click: () => {
+        if (capture) return;
         if (!window || window.isDestroyed()) {
           void ensureWindow();
           return;
@@ -127,8 +137,9 @@ function updateTrayMenu() {
 }
 
 async function summonWindow(forceOpen = false) {
+  if (capture) return;
   await ensureWindow();
-  if (quitting || !window || window.isDestroyed()) return;
+  if (capture || quitting || !window || window.isDestroyed()) return;
   if (!window.isVisible()) {
     window.show();
     setExpanded(true, true);
@@ -207,7 +218,7 @@ async function createWindow() {
     if (!created.isDestroyed()) created.destroy();
   });
   window.webContents.session.setPermissionRequestHandler((_contents, _permission, reply) => reply(false));
-  window.once('ready-to-show', () => { if (!quitting) created.show(); });
+  window.once('ready-to-show', () => { if (!quitting && !capture) created.show(); });
   window.on('show', updateTrayMenu);
   window.on('hide', () => {
     dragging = undefined;
@@ -258,11 +269,12 @@ function trusted(event: Electron.IpcMainEvent | Electron.IpcMainInvokeEvent) {
  * just selected anywhere on the desktop.
  */
 async function askSelection() {
+  if (capture) return;
   const text = clipboard.readText('selection') || clipboard.readText();
   const hasText = Boolean(text.trim());
   if (!hasText && clipboard.readImage().isEmpty()) return;
   await ensureWindow();
-  if (quitting || !window || window.isDestroyed()) return;
+  if (capture || quitting || !window || window.isDestroyed()) return;
   if (hasText) {
     window.webContents.send('buddy:selection', text);
   } else {
@@ -270,6 +282,63 @@ async function askSelection() {
     window.webContents.send('buddy:clipboardImage');
   }
   await summonWindow(true);
+}
+
+async function startCapture() {
+  if (capture || quitting) return;
+  const display = screen.getDisplayNearestPoint(screen.getCursorScreenPoint());
+  const controller = new AbortController();
+  capture = controller;
+  let target: BrowserWindow | null = null;
+  let wasVisible = false;
+  let wasFocused = false;
+  let delivered = false;
+  let failure: string | undefined;
+  const cancel = () => controller.abort();
+  const onDisplayRemoved = (_event: Electron.Event, removed: Electron.Display) => {
+    if (removed.id === display.id) cancel();
+  };
+  const onDisplayChanged = (_event: Electron.Event, changed: Electron.Display, metrics: string[]) => {
+    if (changed.id === display.id && metrics.some(metric => ['bounds', 'scaleFactor', 'rotation'].includes(metric))) cancel();
+  };
+  screen.on('display-removed', onDisplayRemoved);
+  screen.on('display-metrics-changed', onDisplayChanged);
+  try {
+    await ensureWindow();
+    if (controller.signal.aborted || quitting || !window || window.isDestroyed()) return;
+    target = window;
+    wasVisible = target.isVisible();
+    wasFocused = target.isFocused();
+    target.once('closed', cancel);
+    target.webContents.once('did-start-loading', cancel);
+    if (wasVisible) target.hide();
+    // Give the desktop compositor time to remove the widget and dismiss the tray menu.
+    await delay(60, undefined, { signal: controller.signal });
+    const png = await captureDisplay(display, currentTheme, development, controller.signal);
+    if (!png || controller.signal.aborted || target.isDestroyed()) return;
+    setExpanded(true);
+    const channel = 'buddy:captureImage' satisfies keyof CaptureChannels;
+    const args: CaptureChannels[typeof channel]['args'] = [png];
+    target.show();
+    target.focus();
+    target.webContents.send(channel, ...args);
+    delivered = true;
+  } catch (error) {
+    if (!controller.signal.aborted) failure = error instanceof Error ? error.message : 'The screen could not be captured.';
+  } finally {
+    screen.removeListener('display-removed', onDisplayRemoved);
+    screen.removeListener('display-metrics-changed', onDisplayChanged);
+    capture = undefined;
+    if (target && !target.isDestroyed()) {
+      target.removeListener('closed', cancel);
+      target.webContents.removeListener('did-start-loading', cancel);
+      if (!delivered && !quitting && wasVisible) {
+        if (wasFocused) target.show();
+        else target.showInactive();
+      }
+    }
+    if (failure && !quitting) dialog.showErrorBox('Eagle Eye', failure);
+  }
 }
 
 /** Downscales the OS clipboard image (already decoded by the OS/Chromium) to a JPEG payload. */
@@ -357,6 +426,10 @@ handle('buddy:save', async settings => {
   return saved;
 });
 handle('buddy:clipboardImage', async () => (await clipboardImagePayload()) ?? null);
+handle('buddy:captureRegion' satisfies keyof CaptureChannels, (...args) => {
+  if (args.length) throw new Error('Invalid request.');
+  return startCapture();
+});
 handle('buddy:attach', async input => {
   const path = validateAttachmentPath(input);
   if (isImageExtension(path)) throw new Error('Attach images from the ' + appName + ' window so they can be resized first.');
@@ -450,11 +523,12 @@ else {
     screen.on('display-metrics-changed', keepWindowOnScreen);
     try { globalShortcut.register(summonShortcut, () => summonWindow()); } catch { /* shortcut in use */ }
     try { globalShortcut.register(selectionShortcut, () => askSelection()); } catch { /* shortcut in use */ }
+    try { globalShortcut.register(captureShortcut, () => void startCapture()); } catch { /* shortcut in use */ }
     refreshThemeIcons();
     await ensureWindow();
   });
   app.on('activate', () => summonWindow(true));
-  app.on('before-quit', () => { quitting = true; });
+  app.on('before-quit', () => { quitting = true; capture?.abort(); });
   app.on('will-quit', () => globalShortcut.unregisterAll());
   app.on('window-all-closed', () => { if (!tray) app.quit(); });
 }

@@ -133,6 +133,26 @@ export type Attachment = { name: string; characters: number; excerpted?: boolean
 /** A downscaled JPEG produced by the renderer (or from the OS clipboard) for an image in a message. */
 export type ImagePayload = { mime: 'image/jpeg'; data: Uint8Array; width: number; height: number };
 
+export type CaptureSize = { width: number; height: number };
+export type CaptureRegion = CaptureSize & { x: number; y: number };
+export type CaptureFrame = { png: Uint8Array; size: CaptureSize; theme: Theme };
+export type CaptureSelection = { region: CaptureRegion; png: Uint8Array };
+
+/** Only the capture window gets this version of window.buddy. */
+export interface CaptureOverlayBridge {
+  frame(): Promise<CaptureFrame>;
+  ready(): void;
+  finish(selection: CaptureSelection | null): void;
+}
+
+export type CaptureChannels = {
+  'buddy:captureRegion': { args: []; result: void };
+  'buddy:captureImage': { args: [png: Uint8Array] };
+  'buddy:captureFrame': { args: []; result: CaptureFrame };
+  'buddy:captureReady': { args: [] };
+  'buddy:captureFinish': { args: [selection: CaptureSelection | null] };
+};
+
 /** An image sent as part of a user message. */
 export type MessageImage = ImagePayload & { name: string };
 
@@ -241,6 +261,8 @@ export interface Buddy {
   attach(file: File): Promise<Attachment>;
   /** Returns the image currently on the OS clipboard (e.g. a screenshot) as a downscaled JPEG, or null. */
   clipboardImage(): Promise<ImagePayload | null>;
+  captureRegion(): Promise<void>;
+  onCaptureImage(callback: (png: Uint8Array) => void): () => void;
   remove(name: string): Promise<void>;
   chat(id: string, messages: ChatRequestMessage[], search?: boolean): Promise<ChatResult>;
   cancel(): void;
