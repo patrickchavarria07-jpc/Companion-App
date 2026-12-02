@@ -10,7 +10,13 @@ import {
 (globalThis as Record<string, unknown>).IS_REACT_ACT_ENVIRONMENT = true;
 
 const imagePayload = vi.hoisted(() => ({ mime: 'image/jpeg' as const, data: new Uint8Array([0xff, 0xd8, 0xff]), width: 1600, height: 900 }));
-vi.mock('../src/image', () => ({ encodeImage: vi.fn(async () => imagePayload) }));
+vi.mock('../src/image', async importOriginal => ({
+  ...await importOriginal<typeof import('../src/image')>(),
+  encodeImage: vi.fn(async () => imagePayload),
+}));
+let blobUrls = 0;
+URL.createObjectURL = vi.fn(() => 'blob:thumb-' + ++blobUrls);
+URL.revokeObjectURL = vi.fn();
 
 function makeSettings(provider: Provider = 'gemini', overrides: Partial<Settings> = {}): Settings {
   return {
@@ -70,10 +76,8 @@ const buddyMock: Buddy = {
     ollamaHost: update.ollamaHost ?? '',
     customBaseUrl: update.customBaseUrl ?? '',
   })),
-  attach: vi.fn(async (file: File, image?: { width: number; height: number }) => (image
-    ? { name: file.name, characters: 0, kind: 'image' as const, width: image.width, height: image.height }
-    : { name: file.name, characters: 120 })),
-  attachClipboardImage: vi.fn(async () => ({ name: 'Clipboard image.jpg', characters: 0, kind: 'image' as const, width: 1280, height: 720 })),
+  attach: vi.fn(async (file: File) => ({ name: file.name, characters: 120 })),
+  clipboardImage: vi.fn(async () => ({ ...imagePayload, width: 1280, height: 720 })),
   remove: vi.fn(async () => {}),
   chat: vi.fn(async () => ({ text: 'Final answer [1]', sources: [{ title: 'Source One', url: 'https://example.com/1' }] })),
   cancel: vi.fn(),
@@ -433,7 +437,7 @@ describe('App and SettingsView', () => {
     expect(container.querySelector('.identity span')?.textContent).toBe('OpenAI-compatible · qwen2.5-7b-instruct');
   });
 
-  it('downscales dropped images in the renderer and attaches them as pictures', async () => {
+  it('downscales dropped images in the renderer and shows them above the composer until sent', async () => {
     const { encodeImage } = await import('../src/image');
     await renderOpenedApp();
     const photo = new File(['png-bytes'], 'chart.png', { type: 'image/png' });
@@ -444,14 +448,22 @@ describe('App and SettingsView', () => {
     await flush();
 
     expect(encodeImage).toHaveBeenCalledWith(photo);
-    expect(buddyMock.attach).toHaveBeenCalledWith(photo, imagePayload);
+    // Only documents go to the main process; images wait in the renderer for the next message.
+    expect(buddyMock.attach).toHaveBeenCalledOnce();
     expect(buddyMock.attach).toHaveBeenCalledWith(notes);
-    const chips = [...container.querySelectorAll('.attachment span')];
-    expect(chips.map(chip => chip.textContent)).toEqual(['🖼 chart.png', 'notes.txt']);
-    expect(chips[0].getAttribute('title')).toContain('1600×900');
+    expect([...container.querySelectorAll('.attachment span')].map(chip => chip.textContent)).toEqual(['📄 notes.txt']);
+    const pending = container.querySelector('.pending-image')!;
+    expect(pending.getAttribute('title')).toContain('chart.png · 1600×900');
+    expect(pending.querySelector('img')?.getAttribute('src')).toMatch(/^blob:thumb-/);
+    expect(container.querySelector('.status')?.textContent).toContain('Image ready');
+
+    // Removing the image frees its thumbnail.
+    await act(async () => { (container.querySelector('button[aria-label="Remove image chart.png"]') as HTMLButtonElement).click(); });
+    expect(container.querySelector('.pending-image')).toBeNull();
+    expect(URL.revokeObjectURL).toHaveBeenCalled();
   });
 
-  it('attaches a pasted screenshot from the composer', async () => {
+  it('moves a pasted screenshot into the sent message and keeps it for follow-up questions', async () => {
     await renderOpenedApp();
     const textarea = container.querySelector('textarea[aria-label="Your message"]') as HTMLTextAreaElement;
     const shot = new File(['png'], 'image.png', { type: 'image/png' });
@@ -461,32 +473,109 @@ describe('App and SettingsView', () => {
     await flush();
 
     expect(paste.defaultPrevented).toBe(true);
-    const [file, image] = vi.mocked(buddyMock.attach).mock.calls[0];
-    expect(file.name).toBe('Pasted image.jpg');
-    expect(image).toEqual(imagePayload);
-    expect(container.querySelector('.attachment.image')?.textContent).toContain('Pasted image.jpg');
-    // With only images attached, the welcome shortcut asks for a description.
-    const summarize = [...container.querySelectorAll('button')].find(btn => btn.textContent === 'Summarize attachments')!;
-    await act(async () => { summarize.click(); });
-    const payload = vi.mocked(buddyMock.chat).mock.calls[0][1];
-    expect(payload.at(-1)?.content).toContain('Describe the attached images');
+    expect(buddyMock.attach).not.toHaveBeenCalled();
+    expect(container.querySelector('.pending-image')?.getAttribute('title')).toContain('Pasted image.jpg');
+
+    // Send works with only an image; the composer clears and the picture appears in the message.
+    const sendBtn = () => [...container.querySelectorAll<HTMLButtonElement>('button')].find(btn => btn.textContent === 'Send')!;
+    expect(sendBtn().disabled).toBe(false);
+    await act(async () => { sendBtn().click(); });
+    await flush();
+    expect(container.querySelector('.pending-image')).toBeNull();
+    const thumb = container.querySelector('.message.user .msg-image img');
+    expect(thumb?.getAttribute('src')).toMatch(/^blob:thumb-/);
+    expect(container.querySelector('.message.user .plain')).toBeNull();
+    const first = vi.mocked(buddyMock.chat).mock.calls[0][1];
+    expect(first).toEqual([{ role: 'user', content: 'Describe the attached image(s).', images: [{ ...imagePayload, name: 'Pasted image.jpg' }] }]);
+
+    // A follow-up still sends the earlier picture on the turn it belongs to.
+    await act(async () => { setInputValue(textarea, 'What is the peak value?'); });
+    await act(async () => { sendBtn().click(); });
+    await flush();
+    const followUp = vi.mocked(buddyMock.chat).mock.calls[1][1];
+    expect(followUp[0].images).toHaveLength(1);
+    expect(followUp.at(-1)).toEqual({ role: 'user', content: 'What is the peak value?' });
+    expect(container.querySelector('.pending-image')).toBeNull();
+
+    // Clicking the thumbnail enlarges it; Escape closes the preview.
+    await act(async () => { (container.querySelector('button[aria-label="View image Pasted image.jpg"]') as HTMLButtonElement).click(); });
+    expect(container.querySelector('.lightbox img')).toBeTruthy();
+    await act(async () => { window.dispatchEvent(new KeyboardEvent('keydown', { key: 'Escape' })); });
+    expect(container.querySelector('.lightbox')).toBeNull();
+
+    // Only image names are saved to disk.
+    await act(async () => { await new Promise(resolve => setTimeout(resolve, 500)); });
+    const saved = vi.mocked(buddyMock.saveConversation).mock.calls.at(-1)![0];
+    expect(saved.messages[0]).toEqual(expect.objectContaining({ content: '', images: [{ name: 'Pasted image.jpg', width: 1600, height: 900 }] }));
+    expect(saved.title).toBe('Image: Pasted image.jpg');
   });
 
-  it('attaches a clipboard screenshot from the clipboard button and the global shortcut', async () => {
+  it('puts the image back in the composer when sending fails', async () => {
+    vi.mocked(buddyMock.chat).mockRejectedValueOnce(new Error('Model does not support images'));
     await renderOpenedApp();
     const clipboardBtn = container.querySelector('button[aria-label="Ask about copied text or screenshot"]') as HTMLButtonElement;
     await act(async () => { clipboardBtn.click(); });
     await flush();
-    expect(buddyMock.attachClipboardImage).toHaveBeenCalledOnce();
-    expect(container.querySelector('.attachment.image')?.textContent).toContain('Clipboard image.jpg');
-    expect(container.querySelector('.status')?.textContent).toContain('Attached Clipboard image.jpg');
+    const textarea = container.querySelector('textarea[aria-label="Your message"]') as HTMLTextAreaElement;
+    await act(async () => { setInputValue(textarea, 'What is this?'); });
+    await act(async () => { [...container.querySelectorAll<HTMLButtonElement>('button')].find(btn => btn.textContent === 'Send')!.click(); });
+    await flush();
 
-    vi.mocked(buddyMock.attachClipboardImage).mockResolvedValueOnce(null);
+    expect(container.querySelector('[role="alert"]')?.textContent).toContain('Model does not support images');
+    expect(container.querySelector('.message.user')).toBeNull();
+    expect(textarea.value).toBe('What is this?');
+    expect(container.querySelector('.pending-image')?.getAttribute('title')).toContain('Clipboard image.jpg');
+  });
+
+  it('shows a placeholder for images in chats restored after a restart', async () => {
+    const previous = savedConversation('c1', '', 'It shows a chart.', {
+      messages: [
+        { id: 'u', role: 'user', content: '', images: [{ name: 'chart.png', width: 800, height: 600 }] },
+        { id: 'a', role: 'assistant', content: 'It shows a chart.' },
+      ],
+    });
+    vi.mocked(buddyMock.conversations).mockResolvedValueOnce({ activeId: 'c1', conversations: [summaryOf(previous)] });
+    vi.mocked(buddyMock.loadConversation).mockResolvedValueOnce(previous);
+    await renderOpenedApp();
+    await flush();
+    const placeholder = container.querySelector('.message.user .msg-image.missing');
+    expect(placeholder?.textContent).toContain('chart.png');
+    expect(placeholder?.textContent).toContain('Not kept after restart');
+
+    // Follow-ups tell the model the picture is no longer available.
+    const textarea = container.querySelector('textarea[aria-label="Your message"]') as HTMLTextAreaElement;
+    await act(async () => { setInputValue(textarea, 'And the trend?'); });
+    await act(async () => { [...container.querySelectorAll<HTMLButtonElement>('button')].find(btn => btn.textContent === 'Send')!.click(); });
+    await flush();
+    const payload = vi.mocked(buddyMock.chat).mock.calls[0][1];
+    expect(payload[0]).toEqual({
+      role: 'user', content: 'Describe the attached image(s).\n\n[Image(s) not included in this request: chart.png]',
+    });
+  });
+
+  it('adds a clipboard screenshot from the clipboard button and the global shortcut', async () => {
+    await renderOpenedApp();
+    const clipboardBtn = container.querySelector('button[aria-label="Ask about copied text or screenshot"]') as HTMLButtonElement;
+    await act(async () => { clipboardBtn.click(); });
+    await flush();
+    expect(buddyMock.clipboardImage).toHaveBeenCalledOnce();
+    expect(container.querySelector('.pending-image')?.getAttribute('title')).toContain('Clipboard image.jpg · 1280×720');
+    expect(container.querySelector('.status')?.textContent).toContain('Screenshot added');
+
+    // With only images waiting, the welcome shortcut asks for a description.
+    const summarize = [...container.querySelectorAll('button')].find(btn => btn.textContent === 'Summarize attachments')!;
+    await act(async () => { summarize.click(); });
+    await flush();
+    const payload = vi.mocked(buddyMock.chat).mock.calls[0][1];
+    expect(payload.at(-1)?.content).toContain('Describe the attached images');
+    expect(payload.at(-1)?.images).toHaveLength(1);
+
+    vi.mocked(buddyMock.clipboardImage).mockResolvedValueOnce(null);
     await act(async () => { clipboardImageListeners.forEach(fn => fn()); });
     await flush();
-    expect(buddyMock.attachClipboardImage).toHaveBeenCalledTimes(2);
+    expect(buddyMock.clipboardImage).toHaveBeenCalledTimes(2);
 
-    vi.mocked(buddyMock.attachClipboardImage).mockResolvedValueOnce(null);
+    vi.mocked(buddyMock.clipboardImage).mockResolvedValueOnce(null);
     await act(async () => { clipboardBtn.click(); });
     await flush();
     expect(container.querySelector('[role="alert"]')?.textContent).toContain('take a screenshot');

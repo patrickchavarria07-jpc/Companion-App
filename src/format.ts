@@ -17,13 +17,18 @@ export function toStored(message: ChatMessage): StoredMessage {
     role: message.role,
     content: message.content,
     ...(message.sources?.length ? { sources: message.sources } : {}),
+    ...(message.images?.length
+      ? { images: message.images.map(({ name, width, height }) => ({ name, width, height })) }
+      : {}),
   };
 }
 
 export function formatMarkdownExport(messages: ChatMessage[], title = 'Research Buddy Conversation'): string {
   const lines = ['# ' + title, ''];
   for (const message of messages) {
-    lines.push(message.role === 'user' ? '## You' : '## Buddy', '', message.content);
+    lines.push(message.role === 'user' ? '## You' : '## Buddy', '');
+    message.images?.forEach(image => lines.push(`*[Image: ${image.name}]*`, ''));
+    lines.push(message.content);
     if (message.sources?.length) {
       lines.push('', '### Web sources');
       message.sources.forEach((source, idx) => lines.push(`${idx + 1}. [${source.title}](${source.url})`));

@@ -12,7 +12,7 @@ import { downloadMarkdown, formatTokens } from './format';
 import { useActivity } from './hooks/useActivity';
 import { busyDropMessage, useAttachments } from './hooks/useAttachments';
 import { useAutoScroll } from './hooks/useAutoScroll';
-import { useChat } from './hooks/useChat';
+import { useChat, type Restore } from './hooks/useChat';
 import { useConversations } from './hooks/useConversations';
 import { useWindowDrag } from './hooks/useWindowDrag';
 import { SettingsView } from './SettingsView';
@@ -29,10 +29,12 @@ export default function App() {
   const activity = useActivity();
   const { busy, status, error, setError, setStatus } = activity;
   const { bottom, atBottom, stick, resume, jumpToLatest, onScroll } = useAutoScroll();
-  const chat = useChat(activity, settings, () => {
+  const chat = useChat(activity, settings, sentImages => {
     resume();
     setConfirmQuit(false);
     setDraft('');
+    // Images waiting in the composer now belong to the sent message.
+    if (sentImages) attachments.clearImages();
   });
   const attachments = useAttachments(activity, async () => {
     await expand(true);
@@ -67,7 +69,7 @@ export default function App() {
   }, [resume, setError]);
   const drag = useWindowDrag(() => void expand(true));
   // The clipboard-image shortcut listener is registered once, so it calls the latest handler through a ref.
-  const attachClipboardImageRef = useRef<() => Promise<boolean>>(async () => false);
+  const clipboardImageRef = useRef<() => Promise<boolean>>(async () => false);
 
   useEffect(() => {
     void api.settings().then(loaded => {
@@ -85,7 +87,7 @@ export default function App() {
       setDraft(text);
       void api.expand(true);
     });
-    const offImage = api.onClipboardImage?.(() => void attachClipboardImageRef.current());
+    const offImage = api.onClipboardImage?.(() => void clipboardImageRef.current());
     return () => {
       offOpen?.();
       offSelection();
@@ -112,10 +114,17 @@ export default function App() {
     api.cancel();
   }
 
-  /** Runs a chat turn and puts the question back in the composer if it produced no reply. */
-  async function runAndRestore(turn: Promise<string | undefined>) {
+  /** Runs a chat turn and puts the question (and its images) back in the composer if it produced no reply. */
+  async function runAndRestore(turn: Promise<Restore | undefined>) {
     const restore = await turn;
-    if (restore !== undefined) setDraft(restore);
+    if (!restore) return;
+    setDraft(restore.text);
+    if (restore.images) attachments.restoreImages(restore.images);
+  }
+
+  /** Sends the composer text together with the images waiting above it. */
+  function send(text: string, search = false) {
+    void runAndRestore(chat.send(text, search, attachments.images));
   }
 
   /** Fills the composer with the clipboard/selection text, or attaches a copied screenshot, so you can ask about it. */
@@ -128,7 +137,7 @@ export default function App() {
         setDraft(text);
         return;
       }
-      if (!await attachClipboardImage()) {
+      if (!await addClipboardImage()) {
         setError('The clipboard is empty. Copy some text or take a screenshot first, then try again.');
       }
     } catch (err) {
@@ -136,12 +145,12 @@ export default function App() {
     }
   }
 
-  async function attachClipboardImage() {
+  async function addClipboardImage() {
     await expand(true);
     setView('chat');
-    return attachments.attachClipboardImage();
+    return attachments.addClipboardImage();
   }
-  useEffect(() => { attachClipboardImageRef.current = attachClipboardImage; });
+  useEffect(() => { clipboardImageRef.current = addClipboardImage; });
 
   function resetTurnState() {
     setError('');
@@ -263,7 +272,7 @@ export default function App() {
       {view === 'chat' && missing.length > 0 && (
         <div className="notice" role="status">
           <span title={missing.map(item => item.name).join('\n')}>
-            Restored this conversation. Re-attach {missing.length} {missing.every(item => item.kind === 'image') ? 'image' : 'document'}(s) to keep discussing them: {missing.map(item => item.name).join(', ')}
+            Restored this conversation. Re-attach {missing.length} document(s) to keep discussing them: {missing.map(item => item.name).join(', ')}
           </span>
           <button type="button" onClick={conversations.dismissMissing}>Dismiss</button>
         </div>
@@ -279,13 +288,13 @@ export default function App() {
               <Bot />
               <h2>What are you exploring?</h2>
               <p>Ask a research question, or drop a PDF, image, Markdown, CSV, or text file to discuss it here. You can also paste a screenshot.</p>
-              {attachments.files.length > 0 && (
+              {(attachments.files.length > 0 || attachments.images.length > 0) && (
                 <button
                   className="secondary"
                   disabled={busy}
-                  onClick={() => void runAndRestore(chat.send(attachments.files.every(file => file.kind === 'image')
-                    ? 'Describe the attached images and point out anything notable, including any text, data, or charts.'
-                    : 'Summarize the attached files and highlight the main findings.'))}
+                  onClick={() => send(attachments.files.length
+                    ? 'Summarize the attached files and highlight the main findings.'
+                    : 'Describe the attached images and point out anything notable, including any text, data, or charts.')}
                 >
                   Summarize attachments
                 </button>
@@ -305,6 +314,8 @@ export default function App() {
         draft={draft}
         onDraft={setDraft}
         files={attachments.files}
+        images={attachments.images}
+        onRemoveImage={attachments.removeImage}
         busy={busy}
         sending={chat.sending}
         attaching={attachments.attaching}
@@ -314,7 +325,7 @@ export default function App() {
         searchKeySource={settings?.searchKeySource}
         hasMessages={chat.messages.length > 0}
         onJump={jumpToLatest}
-        onSend={(text, search) => void runAndRestore(chat.send(text, search))}
+        onSend={send}
         onStop={stopActiveWork}
         onAttach={files => void attachments.attach(files)}
         onRemoveFile={name => void attachments.remove(name)}

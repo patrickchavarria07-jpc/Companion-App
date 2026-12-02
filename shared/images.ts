@@ -22,3 +22,25 @@ export async function fitJpeg(width: number, height: number, encode: JpegEncoder
   }
   return undefined;
 }
+
+/**
+ * Chooses which images of a conversation to send: the most recent ones, newest first, within the
+ * per-request count and byte limits. Returns the set of included images; the caller notes the rest.
+ */
+export function selectRecentImages<T extends { data: Uint8Array }>(
+  imagesByMessage: readonly (readonly T[] | undefined)[],
+  limits: { count: number; bytes: number } = { count: imageLimits.perRequest, bytes: imageLimits.totalBytes },
+): Set<T> {
+  const included = new Set<T>();
+  let bytes = 0;
+  for (let index = imagesByMessage.length - 1; index >= 0; index--) {
+    const images = imagesByMessage[index] ?? [];
+    for (let position = images.length - 1; position >= 0; position--) {
+      const image = images[position];
+      if (included.size >= limits.count || bytes + image.data.byteLength > limits.bytes) return included;
+      included.add(image);
+      bytes += image.data.byteLength;
+    }
+  }
+  return included;
+}

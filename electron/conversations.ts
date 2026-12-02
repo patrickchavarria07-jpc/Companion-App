@@ -4,8 +4,9 @@ import { randomUUID } from 'node:crypto';
 import { join } from 'node:path';
 import { isRecord, limits } from './validation';
 import {
-  conversationTitle, isConversationId, maxTitleLength,
-  type Conversation, type ConversationIndex, type ConversationSummary, type HistoryAttachment, type StoredMessage, type WebSource,
+  conversationTitle, imageLimits, isConversationId, maxTitleLength,
+  type Conversation, type ConversationIndex, type ConversationSummary, type HistoryAttachment,
+  type StoredImage, type StoredMessage, type WebSource,
 } from '../shared/protocol';
 
 /**
@@ -52,7 +53,7 @@ function cleanTitle(value: unknown): string {
 
 function parseMessage(value: unknown): StoredMessage | undefined {
   if (!isRecord(value)) return undefined;
-  const { id, role, content, sources } = value;
+  const { id, role, content, sources, images } = value;
   if ((role !== 'user' && role !== 'assistant') || typeof content !== 'string' || content.length > maxContent) return undefined;
   const safeId = typeof id === 'string' && id.length <= 100 ? id : randomUUID();
   let safeSources: WebSource[] | undefined;
@@ -66,20 +67,30 @@ function parseMessage(value: unknown): StoredMessage | undefined {
     }
     if (!safeSources.length) safeSources = undefined;
   }
-  return { id: safeId, role, content, ...(safeSources ? { sources: safeSources } : {}) };
+  const safeImages = role === 'user' ? parseImages(images) : undefined;
+  return {
+    id: safeId, role, content, ...(safeSources ? { sources: safeSources } : {}), ...(safeImages ? { images: safeImages } : {}),
+  };
+}
+
+/** Image metadata saved with a user message (the picture itself is never written to disk). */
+function parseImages(value: unknown): StoredImage[] | undefined {
+  if (!Array.isArray(value)) return undefined;
+  const side = (n: unknown) => (typeof n === 'number' && Number.isInteger(n) && n >= 1 && n <= imageLimits.maxSide ? n : 1);
+  const images = value
+    .filter((item): item is Record<string, unknown> => isRecord(item) && typeof item.name === 'string' && Boolean(item.name.trim()))
+    .slice(0, imageLimits.perMessage)
+    .map(item => ({ name: String(item.name).trim().slice(0, maxName), width: side(item.width), height: side(item.height) }));
+  return images.length ? images : undefined;
 }
 
 function parseAttachment(value: unknown): HistoryAttachment | undefined {
   if (!isRecord(value)) return undefined;
   const { name, characters, excerpted, kind } = value;
-  if (typeof name !== 'string' || !name.trim() || name.length > maxName) return undefined;
+  // Images used to be listed as attachments; they now live on the message they were sent with.
+  if (kind === 'image' || typeof name !== 'string' || !name.trim() || name.length > maxName) return undefined;
   const chars = typeof characters === 'number' && Number.isFinite(characters) && characters >= 0 ? Math.floor(characters) : 0;
-  return {
-    name: name.trim(),
-    characters: chars,
-    ...(excerpted === true ? { excerpted: true } : {}),
-    ...(kind === 'image' ? { kind: 'image' as const } : {}),
-  };
+  return { name: name.trim(), characters: chars, ...(excerpted === true ? { excerpted: true } : {}) };
 }
 
 function parseContent(value: Record<string, unknown>) {

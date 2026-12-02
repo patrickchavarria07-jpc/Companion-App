@@ -195,6 +195,28 @@ describe('parseConversation', () => {
     expect(parsed?.attachments).toEqual([{ name: 'x.pdf', characters: 0 }, { name: 'z.pdf', characters: 5 }]);
   });
 
+  it('keeps image names and sizes on user messages, never the picture itself', () => {
+    const parsed = parseConversation({
+      ...conversation(id1),
+      messages: [
+        {
+          id: 'u1', role: 'user', content: '',
+          images: [{ name: ' chart.png ', width: 640, height: 480, data: 'BASE64' }, { name: '' }, 'junk', { name: 'b.jpg', width: -3 }],
+        },
+        { id: 'a1', role: 'assistant', content: 'A chart.', images: [{ name: 'x.png', width: 1, height: 1 }] },
+        { id: 'u2', role: 'user', content: 'More?', images: [] },
+      ],
+      attachments: [{ name: 'shot.jpg', characters: 0, kind: 'image', width: 10, height: 10 }, { name: 'paper.pdf', characters: 9 }],
+    });
+    expect(parsed?.messages).toEqual([
+      { id: 'u1', role: 'user', content: '', images: [{ name: 'chart.png', width: 640, height: 480 }, { name: 'b.jpg', width: 1, height: 1 }] },
+      { id: 'a1', role: 'assistant', content: 'A chart.' },
+      { id: 'u2', role: 'user', content: 'More?' },
+    ]);
+    // Images attached the old way (as session attachments) are dropped.
+    expect(parsed?.attachments).toEqual([{ name: 'paper.pdf', characters: 9 }]);
+  });
+
   it('keeps at most the last 100 messages', () => {
     const messages = Array.from({ length: 120 }, (_, i) => ({ id: 'm' + i, role: i % 2 === 0 ? 'user' : 'assistant', content: 'm' + i }));
     const parsed = parseConversation({ ...conversation(id1), messages });

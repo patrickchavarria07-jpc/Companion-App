@@ -1,16 +1,46 @@
 import { useEffect, useRef, useState } from 'react';
-import { fitConversation, type Message, type Settings, type Usage, type WebSource } from '../../shared/protocol';
+import { selectRecentImages } from '../../shared/images';
+import {
+  fitConversation, type ChatRequestMessage, type ImagePayload, type Settings, type Usage, type WebSource,
+} from '../../shared/protocol';
 import { api, errorText, providerNames } from '../api';
-import type { ChatMessage } from '../types';
+import type { AttachedImage, ChatMessage } from '../types';
 import type { Activity } from './useActivity';
 
 type ActiveRequest = { id: string; text: string; stopped: boolean };
+
+/** What to put back in the composer when a turn produced no reply. */
+export type Restore = { text: string; images?: AttachedImage[] };
+
+/** Sent in place of an empty question when a message is only images. */
+export const imageOnlyPrompt = 'Describe the attached image(s).';
+
+/**
+ * Builds the request payload. Images stay on the user turn they were sent with, so follow-up
+ * questions can still refer to them; only the most recent ones within the per-request limits are
+ * sent, and turns whose images were left out (or weren't kept after a restart) say so in text.
+ */
+export function toRequest(messages: ChatMessage[]): ChatRequestMessage[] {
+  const payloads = messages.map(message => message.images?.flatMap(image => (image.payload ? [image.payload] : [])));
+  const included = selectRecentImages<ImagePayload>(payloads);
+  return messages.map(({ role, content, images = [] }) => {
+    const sent = images.filter(image => image.payload && included.has(image.payload));
+    const left = images.filter(image => !sent.includes(image));
+    let text = content || (images.length ? imageOnlyPrompt : '');
+    if (left.length) text += `\n\n[Image(s) not included in this request: ${left.map(image => image.name).join(', ')}]`;
+    return {
+      role,
+      content: text,
+      ...(sent.length ? { images: sent.map(image => ({ ...image.payload!, name: image.name })) } : {}),
+    };
+  });
+}
 
 /**
  * Owns the message list and the streaming reply. Send, Retry, and Edit-and-resend all go through
  * `runTurn`, so every entry point fits context, streams, and recovers from errors identically.
  */
-export function useChat(activity: Activity, settings: Settings | undefined, onTurnStart: () => void) {
+export function useChat(activity: Activity, settings: Settings | undefined, onTurnStart: (sentImages: boolean) => void) {
   const [messages, setMessages] = useState<ChatMessage[]>([]);
   const [answer, setAnswer] = useState('');
   const [sending, setSending] = useState(false);
@@ -43,21 +73,21 @@ export function useChat(activity: Activity, settings: Settings | undefined, onTu
     };
   }, [setStatus]);
 
-  /** Returns the text to put back in the composer when a turn produced no reply, or undefined. */
-  async function runTurn(conversation: ChatMessage[], search: boolean): Promise<string | undefined> {
+  /** Returns what to put back in the composer when a turn produced no reply, or undefined. */
+  async function runTurn(conversation: ChatMessage[], search: boolean, isNew = false): Promise<Restore | undefined> {
     const { pending, setBusy, setError } = activity;
-    const latest = conversation.at(-1)?.content.trim() ?? '';
-    if (!latest || pending.current) return undefined;
+    const last = conversation.at(-1);
+    if ((!last?.content.trim() && !last?.images?.length) || pending.current) return undefined;
     if (search && settings?.searchKeySource === 'none') {
       setError('Add a Tavily API key in Settings before using Web search.');
       return undefined;
     }
 
-    let payload: Message[];
+    let payload: ChatRequestMessage[];
     let trimmedTurns: number;
     try {
       const fitted = fitConversation(conversation);
-      payload = fitted.messages.map(({ role, content }) => ({ role, content }));
+      payload = toRequest(fitted.messages);
       trimmedTurns = fitted.trimmed;
     } catch (err) {
       setError(errorText(err));
@@ -68,7 +98,7 @@ export function useChat(activity: Activity, settings: Settings | undefined, onTu
     const previous = messages;
     const active: ActiveRequest = { id: crypto.randomUUID(), text: '', stopped: false };
     request.current = active;
-    onTurnStart();
+    onTurnStart(isNew && Boolean(last.images?.length));
     setMessages(conversation);
     setAnswer('');
     setError('');
@@ -79,7 +109,7 @@ export function useChat(activity: Activity, settings: Settings | undefined, onTu
     setSending(true);
     let failed = false;
     let sources: WebSource[] | undefined;
-    let restoreDraft: string | undefined;
+    let restore: Restore | undefined;
     try {
       const result = await api.chat(active.id, payload, search);
       active.text = result.text;
@@ -99,7 +129,7 @@ export function useChat(activity: Activity, settings: Settings | undefined, onTu
         setMessages([...conversation, { id: crypto.randomUUID(), role: 'assistant', content: active.text, sources }]);
       } else if (failed || active.stopped) {
         setMessages(previous);
-        restoreDraft = conversation.at(-1)?.content ?? '';
+        restore = { text: last.content, ...(isNew && last.images?.length ? { images: last.images } : {}) };
       }
       request.current = null;
       pending.current = false;
@@ -113,14 +143,17 @@ export function useChat(activity: Activity, settings: Settings | undefined, onTu
           ? `Older messages (${trimmedTurns}) were omitted to fit the context limit.`
           : '');
     }
-    return restoreDraft;
+    return restore;
   }
 
-  function send(text: string, search = false) {
+  /** Sends a new message with any images waiting in the composer. */
+  function send(text: string, search = false, images: AttachedImage[] = []) {
     const trimmed = text.trim();
-    if (!trimmed || activity.pending.current) return Promise.resolve(undefined);
-    const user: ChatMessage = { id: crypto.randomUUID(), role: 'user', content: trimmed, search };
-    return runTurn([...messages, user], search);
+    if ((!trimmed && !images.length) || activity.pending.current) return Promise.resolve(undefined);
+    const user: ChatMessage = {
+      id: crypto.randomUUID(), role: 'user', content: trimmed, search, ...(images.length ? { images } : {}),
+    };
+    return runTurn([...messages, user], search, true);
   }
 
   /** Re-runs the user turn that produced the given assistant reply, discarding later messages. */
@@ -135,7 +168,9 @@ export function useChat(activity: Activity, settings: Settings | undefined, onTu
   function resend(id: string, text: string) {
     const next = text.trim();
     const index = messages.findIndex(message => message.id === id);
-    if (!next || index < 0 || messages[index].role !== 'user') return Promise.resolve(undefined);
+    if (index < 0 || messages[index].role !== 'user' || (!next && !messages[index].images?.length)) {
+      return Promise.resolve(undefined);
+    }
     const edited: ChatMessage = { ...messages[index], content: next };
     return runTurn([...messages.slice(0, index), edited], Boolean(messages[index].search));
   }

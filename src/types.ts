@@ -1,7 +1,13 @@
-import type { Message, WebSource } from '../shared/protocol';
+import type { ImagePayload, Message, WebSource } from '../shared/protocol';
+
+/**
+ * An image in the composer or in a sent message. `payload` and `url` (an object URL for the
+ * thumbnail) exist only in memory; after a restart a saved message keeps just the name and size.
+ */
+export type AttachedImage = { id: string; name: string; width: number; height: number; payload?: ImagePayload; url?: string };
 
 /** A message as rendered in the panel. `search` remembers whether the turn used web search (for Retry/Edit). */
-export type ChatMessage = Message & { id: string; sources?: WebSource[]; search?: boolean };
+export type ChatMessage = Message & { id: string; sources?: WebSource[]; search?: boolean; images?: AttachedImage[] };
 
 /** Which screen fills the panel body. The conversation stays mounted (hidden) behind the others. */
 export type View = 'chat' | 'settings' | 'chats';
