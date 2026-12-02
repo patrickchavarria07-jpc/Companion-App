@@ -22,6 +22,8 @@ function makeSettings(provider: Provider = 'gemini', overrides: Partial<Settings
   return {
     provider,
     model: models[provider],
+    prompts: [],
+    activePromptId: null,
     systemPrompt: defaultPrompt,
     keySource: provider === 'ollama' ? 'none' : 'saved',
     searchKeySource: 'saved',
@@ -70,7 +72,8 @@ const buddyMock: Buddy = {
   settings: vi.fn(async (provider?: Provider) => makeSettings(provider ?? 'gemini')),
   save: vi.fn(async update => makeSettings(update.provider, {
     model: update.model,
-    systemPrompt: update.systemPrompt || defaultPrompt,
+    prompts: update.prompts ?? [],
+    activePromptId: update.activePromptId ?? null,
     keySource: update.clearKey ? 'none' : 'saved',
     searchKeySource: update.clearTavilyKey ? 'none' : (update.tavilyApiKey ? 'saved' : 'saved'),
     ollamaHost: update.ollamaHost ?? '',
@@ -243,6 +246,57 @@ describe('App and SettingsView', () => {
       model: 'gemini-custom-pro',
       tavilyApiKey: 'tvly-new-secret',
       ollamaHost: 'gpu-box:11434',
+    }));
+  });
+
+  it('keeps the built-in prompt visible and saves your own prompts on top of it', async () => {
+    vi.mocked(buddyMock.settings).mockImplementation(async (provider?: Provider) => makeSettings(provider ?? 'gemini', {
+      prompts: [{ id: 'old', name: 'Pirate', text: 'Talk like a pirate.', replace: true }],
+    }));
+    await renderOpenedApp();
+    await act(async () => { (container.querySelector('button[aria-label="Settings"]') as HTMLButtonElement).click(); });
+    await flush();
+
+    const group = () => container.querySelector('[role="group"][aria-label="System prompt"]')!;
+    const picker = () => group().querySelector('select') as HTMLSelectElement;
+    const button = (text: string) => [...group().querySelectorAll<HTMLButtonElement>('button')].find(btn => btn.textContent === text);
+    expect([...picker().options].map(option => option.textContent)).toEqual(['Built-in only', 'Pirate']);
+    expect(group().querySelector('.builtin-prompt')?.textContent).toContain(defaultPrompt);
+    expect(group().textContent).toContain('Only the built-in prompt is sent');
+
+    // New adds instructions after the built-in prompt; the preview shows both.
+    await act(async () => { button('New')!.click(); });
+    expect(picker().selectedOptions[0].textContent).toBe('My prompt');
+    await act(async () => { setInputValue(group().querySelector('textarea')!, 'Answer in Tagalog.'); });
+    const name = group().querySelector('input:not([type])') as HTMLInputElement;
+    await act(async () => { setInputValue(name, 'Tagalog'); });
+    const preview = group().querySelector('.prompt-preview pre')!.textContent!;
+    expect(preview.startsWith(defaultPrompt)).toBe(true);
+    expect(preview.endsWith('Answer in Tagalog.')).toBe(true);
+    expect(group().querySelector('.builtin-prompt summary')?.textContent).toContain('always sent');
+
+    // Duplicate, then switch the copy to replace mode, which warns that the built-in rules are dropped.
+    await act(async () => { button('Duplicate')!.click(); });
+    expect(picker().selectedOptions[0].textContent).toBe('Tagalog (copy)');
+    const replace = [...group().querySelectorAll<HTMLInputElement>('input[type="checkbox"]')][0];
+    await act(async () => { replace.click(); });
+    expect(group().querySelector('.hint.warn')?.textContent).toContain('source material');
+    expect(group().querySelector('.prompt-preview pre')!.textContent).toBe('Answer in Tagalog.');
+
+    // Delete removes the selected prompt and falls back to the built-in one.
+    await act(async () => { button('Delete')!.click(); });
+    expect(picker().value).toBe('');
+    const tagalogId = [...picker().options].find(option => option.textContent === 'Tagalog')!.value;
+    await act(async () => { setInputValue(picker(), tagalogId); });
+
+    const form = container.querySelector('.settings form') as HTMLFormElement;
+    await act(async () => { form.dispatchEvent(new Event('submit', { bubbles: true, cancelable: true })); });
+    expect(buddyMock.save).toHaveBeenCalledWith(expect.objectContaining({
+      prompts: [
+        { id: 'old', name: 'Pirate', text: 'Talk like a pirate.', replace: true },
+        { id: tagalogId, name: 'Tagalog', text: 'Answer in Tagalog.', replace: false },
+      ],
+      activePromptId: tagalogId,
     }));
   });
 
