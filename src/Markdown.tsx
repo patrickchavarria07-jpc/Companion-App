@@ -5,7 +5,9 @@ import remarkMath from 'remark-math';
 import rehypeKatex from 'rehype-katex';
 import 'katex/dist/katex.min.css';
 import type { WebSource } from '../shared/protocol';
-import { normalizeTriangleFences, parseTriangleDiagram, triangleLanguage } from '../shared/diagrams';
+import { normalizeDiagramFences, parseTriangleDiagram, triangleLanguage } from '../shared/diagrams';
+import { drawingLanguage, parseDrawing } from '../shared/drawing';
+import { Drawing } from './components/Drawing';
 import { TriangleDiagram } from './components/TriangleDiagram';
 import { CodeBlock } from './components/CodeBlock';
 
@@ -20,6 +22,10 @@ const components: Components = {
       if (language === triangleLanguage) {
         const diagram = parseTriangleDiagram(content);
         if (diagram) return <TriangleDiagram diagram={diagram} />;
+      }
+      if (language === drawingLanguage) {
+        const diagram = parseDrawing(content);
+        if (diagram) return <Drawing diagram={diagram} />;
       }
       // Markdown adds one presentation newline to code nodes. Remove only that one,
       // never trim indentation, blank lines, or other whitespace from the source.
@@ -116,7 +122,7 @@ export const Markdown = memo(function Markdown({ text, sources }: { text: string
 
   return (
     <div className="markdown">
-      <ReactMarkdown remarkPlugins={plugins} rehypePlugins={mathPlugins} components={components}>{normalizeTriangleFences(text)}</ReactMarkdown>
+      <ReactMarkdown remarkPlugins={plugins} rehypePlugins={mathPlugins} components={components}>{normalizeDiagramFences(text)}</ReactMarkdown>
     </div>
   );
 });

@@ -390,7 +390,7 @@ describe('App and SettingsView', () => {
     const button = (text: string) => [...group().querySelectorAll<HTMLButtonElement>('button')].find(btn => btn.textContent === text);
     expect([...picker().options].map(option => option.textContent)).toEqual(['Built-in only', 'Pirate']);
     expect(group().querySelector('.builtin-prompt')?.textContent).toContain(defaultPrompt);
-    expect(group().textContent).toContain('Only the built-in prompt is sent');
+    expect(group().textContent).toContain('The built-in prompt is used. Relevant requests may also receive a compact drawing format.');
 
     // New adds instructions after the built-in prompt; the preview shows both.
     await act(async () => { button('New')!.click(); });

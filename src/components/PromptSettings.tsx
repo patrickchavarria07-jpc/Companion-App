@@ -124,12 +124,12 @@ export function PromptSettings({
           <details className="prompt-preview">
             <summary>Preview base system prompt</summary>
             <pre>{composeSystemPrompt(active)}</pre>
-            <p className="hint">Relevant geometry turns can add diagram-format guidance when using the built-in prompt. Web search adds citation guidance. These additions do not change your saved prompt.</p>
+            <p className="hint">Relevant drawing requests or geometry turns can add a compact diagram format when using the built-in prompt. Web search adds citation guidance. These additions do not change your saved prompt.</p>
           </details>
         </>
       ) : (
         <p className="hint">
-          Only the built-in prompt is sent. Click <strong>New</strong> to add your own instructions on top of it, and
+          The built-in prompt is used. Relevant requests may also receive a compact drawing format. Click <strong>New</strong> to add your own instructions on top of it, and
           save as many prompts as you like to switch between them.
         </p>
       )}
