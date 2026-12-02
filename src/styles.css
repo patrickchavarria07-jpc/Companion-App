@@ -212,3 +212,12 @@ button.msg-image:hover { border-color: var(--accent); }
 }
 .prompt-preview pre { white-space: pre-wrap; overflow-wrap: anywhere; font: inherit; max-height: 180px; overflow: auto; }
 .settings .hint.warn { color: #f2c27b; }
+
+/* Model-provided labels, app-owned SVG: responsive within narrow chat bubbles. */
+.triangle-diagram { margin: 10px 0; padding: 8px; border: 1px solid var(--edge); border-radius: 10px; background: #172636; text-align: center; }
+.triangle-diagram svg { display: block; width: 100%; max-width: 420px; height: auto; margin: 0 auto; overflow: visible; }
+.triangle-diagram path { fill: none; stroke: var(--accent); stroke-width: 3; stroke-linejoin: round; }
+.triangle-diagram .triangle-angle { stroke-width: 2; }
+.triangle-diagram text { fill: #ecf0fb; font: 16px 'Segoe UI', system-ui, sans-serif; }
+.triangle-diagram figcaption { font-size: 12px; margin: 0 0 4px; }
+.triangle-diagram small { color: var(--muted); font-size: 11px; }

@@ -1,15 +1,26 @@
-import { memo, useMemo, type ComponentProps } from 'react';
+import { isValidElement, memo, useMemo, type ComponentProps } from 'react';
 import ReactMarkdown, { type Components } from 'react-markdown';
 import remarkGfm from 'remark-gfm';
 import remarkMath from 'remark-math';
 import rehypeKatex from 'rehype-katex';
 import 'katex/dist/katex.min.css';
 import type { WebSource } from '../shared/protocol';
+import { parseTriangleDiagram, triangleLanguage } from '../shared/diagrams';
+import { TriangleDiagram } from './components/TriangleDiagram';
 
 /** Only absolute web and mail links become clickable; the main process opens them in the system browser. */
 const isExternal = (href: unknown): href is string => typeof href === 'string' && /^(https?:\/\/|mailto:)/i.test(href);
 
 const components: Components = {
+  pre: ({ children }) => {
+    if (isValidElement<ComponentProps<'code'>>(children) &&
+        children.props.className === `language-${triangleLanguage}` &&
+        typeof children.props.children === 'string') {
+      const diagram = parseTriangleDiagram(children.props.children);
+      if (diagram) return <TriangleDiagram diagram={diagram} />;
+    }
+    return <pre>{children}</pre>;
+  },
   a: ({ href, title, children }) => isExternal(href)
     ? <a href={href} target="_blank" rel="noreferrer noopener" title={title || href}>{children}</a>
     : <span>{children}</span>,
