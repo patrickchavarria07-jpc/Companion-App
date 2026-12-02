@@ -1,6 +1,6 @@
 import { afterEach, describe, expect, it, vi } from 'vitest';
 import {
-  buildRequest, ollamaBaseUrl, ollamaContextSize, providerError, ProviderTimeoutError, streamReply,
+  buildRequest, customEndpoint, ollamaBaseUrl, ollamaContextSize, providerError, ProviderTimeoutError, streamReply,
 } from '../electron/provider';
 import type { Message, Provider } from '../shared/protocol';
 
@@ -111,6 +111,51 @@ describe('buildRequest', () => {
 
   it('requires a key for hosted providers', () => {
     expect(() => buildRequest(settings('groq'), '', messages)).toThrow('Add an API key');
+  });
+});
+
+describe('OpenAI-compatible (custom) provider', () => {
+  it('builds requests against the configured base URL and sends a key only when one is set', () => {
+    const custom = { ...settings('custom'), customBaseUrl: 'http://127.0.0.1:1234/v1/' };
+    const local = buildRequest(custom, '', messages, {});
+    expect(local.format).toBe('openai');
+    expect(local.url).toBe('http://127.0.0.1:1234/v1/chat/completions');
+    expect(local.headers).not.toHaveProperty('Authorization');
+    expect(local.body).toMatchObject({ model: 'test-model', stream: true });
+
+    const hosted = buildRequest({ ...custom, customBaseUrl: 'https://api.openai.com/v1' }, key, messages, {});
+    expect(hosted.url).toBe('https://api.openai.com/v1/chat/completions');
+    expect(hosted.headers.Authorization).toBe('Bearer ' + key);
+  });
+
+  it('falls back to CUSTOM_BASE_URL and asks for a base URL and model when missing', () => {
+    expect(buildRequest(settings('custom'), '', messages, { CUSTOM_BASE_URL: 'localhost:8080/v1' }).url)
+      .toBe('http://localhost:8080/v1/chat/completions');
+    expect(() => buildRequest(settings('custom'), '', messages, {})).toThrow('base URL');
+    expect(() => buildRequest({ ...settings('custom'), model: ' ', customBaseUrl: 'localhost:1234' }, '', messages, {}))
+      .toThrow('model ID');
+  });
+
+  it('normalizes base URLs', () => {
+    expect(customEndpoint('api.example.com/v1')).toBe('https://api.example.com/v1/chat/completions');
+    expect(customEndpoint('127.0.0.1:1234')).toBe('http://127.0.0.1:1234/chat/completions');
+    expect(customEndpoint('https://host/v1/chat/completions/')).toBe('https://host/v1/chat/completions');
+    expect(customEndpoint('https://x.openai.azure.com/openai/deployments/d?api-version=2024-10-21#frag'))
+      .toBe('https://x.openai.azure.com/openai/deployments/d/chat/completions?api-version=2024-10-21');
+  });
+
+  it('rejects unusable base URLs', () => {
+    expect(() => customEndpoint('ftp://host/v1')).toThrow('not valid');
+    expect(() => customEndpoint('https://user:pass@host/v1')).toThrow('not valid');
+    expect(() => customEndpoint('http://')).toThrow('not valid');
+    expect(() => customEndpoint('')).toThrow('base URL');
+  });
+
+  it('names the server when it cannot connect', async () => {
+    vi.stubGlobal('fetch', vi.fn(async () => { throw new TypeError('fetch failed'); }));
+    await expect(streamReply({ ...settings('custom'), customBaseUrl: 'http://127.0.0.1:1234/v1' }, '', messages, {
+      signal: new AbortController().signal, onText: () => {},
+    })).rejects.toThrow('Could not connect to http://127.0.0.1:1234');
   });
 });
 

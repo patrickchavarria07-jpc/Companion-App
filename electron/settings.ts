@@ -2,9 +2,10 @@ import { app, safeStorage } from 'electron';
 import { mkdir, readFile, rename, rm, writeFile } from 'node:fs/promises';
 import { dirname, join } from 'node:path';
 import {
-  defaultPrompt, envKeyName, models, providers, type KeySource, type Provider, type Settings, type SettingsUpdate,
+  defaultPrompt, envKeyName, models, providers, usesApiKey,
+  type KeySource, type Provider, type Settings, type SettingsUpdate,
 } from '../shared/protocol';
-import { ollamaBaseUrl } from './provider';
+import { customEndpoint, ollamaBaseUrl } from './provider';
 import { isRecord } from './validation';
 
 type Profile = { model: string; systemPrompt: string; key?: string };
@@ -13,13 +14,14 @@ type Config = {
   profiles: Partial<Record<Provider, Profile>>;
   tavilyKey?: string;
   ollamaHost?: string;
+  customBaseUrl?: string;
 };
 
 export const settingsPath = () => join(app.getPath('userData'), 'settings.json');
 const defaults = (): Config => ({ provider: 'gemini', profiles: {} });
 const canEncrypt = () => safeStorage.isEncryptionAvailable() &&
   (process.platform !== 'linux' || safeStorage.getSelectedStorageBackend() !== 'basic_text');
-const envKey = (provider: Provider) => provider === 'ollama' ? '' : process.env[envKeyName(provider)]?.trim() || '';
+const envKey = (provider: Provider) => usesApiKey(provider) ? process.env[envKeyName(provider)]?.trim() || '' : '';
 const envSearchKey = () => process.env.TAVILY_API_KEY?.trim() || '';
 
 let queue: Promise<void> = Promise.resolve();
@@ -58,6 +60,14 @@ export function parseConfig(value: unknown): Config | undefined {
       config.ollamaHost = value.ollamaHost.trim();
     } catch {
       // Ignore invalid host stored on disk and fall back to default/environment.
+    }
+  }
+  if (typeof value.customBaseUrl === 'string' && value.customBaseUrl.trim() && value.customBaseUrl.length <= 500) {
+    try {
+      customEndpoint(value.customBaseUrl);
+      config.customBaseUrl = value.customBaseUrl.trim();
+    } catch {
+      // Ignore an invalid base URL stored on disk and fall back to CUSTOM_BASE_URL.
     }
   }
   return config;
@@ -105,7 +115,7 @@ async function atomicWrite(file: string, content: string) {
 }
 
 function keySource(provider: Provider, profile: Profile | undefined): KeySource {
-  if (provider === 'ollama') return 'none';
+  if (!usesApiKey(provider)) return 'none';
   if (profile?.key) return 'saved';
   return envKey(provider) ? 'environment' : 'none';
 }
@@ -128,6 +138,7 @@ function formatSettings(config: Config, requested?: Provider): Settings {
     keySource: keySource(provider, profile),
     searchKeySource: searchKeySource(config),
     ollamaHost: config.ollamaHost ?? '',
+    customBaseUrl: config.customBaseUrl ?? '',
     ...(wasReset ? { wasReset: true } : {}),
   };
 }
@@ -141,22 +152,25 @@ export function saveSettings(input: SettingsUpdate): Promise<Settings> {
     if (!isRecord(input)) throw new Error('Enter a valid provider, model, system prompt, and API key.');
     const {
       provider, model, systemPrompt, apiKey, clearKey,
-      tavilyApiKey = '', clearTavilyKey = false, ollamaHost, dismissReset = false,
+      tavilyApiKey = '', clearTavilyKey = false, ollamaHost, customBaseUrl, dismissReset = false,
     } = input;
     if (!isProvider(provider) || typeof model !== 'string' || !model.trim() || model.length > 200 ||
         typeof systemPrompt !== 'string' || systemPrompt.length > 8000 ||
         typeof apiKey !== 'string' || apiKey.length > 2048 || typeof clearKey !== 'boolean' ||
         typeof tavilyApiKey !== 'string' || tavilyApiKey.length > 2048 || typeof clearTavilyKey !== 'boolean' ||
         (ollamaHost !== undefined && (typeof ollamaHost !== 'string' || ollamaHost.length > 500)) ||
+        (customBaseUrl !== undefined && (typeof customBaseUrl !== 'string' || customBaseUrl.length > 500)) ||
         typeof dismissReset !== 'boolean') {
       throw new Error('Enter a valid provider, model, system prompt, and API key.');
     }
     const trimmedHost = ollamaHost?.trim();
     if (trimmedHost) ollamaBaseUrl(trimmedHost);
+    const trimmedBaseUrl = customBaseUrl?.trim();
+    if (trimmedBaseUrl) customEndpoint(trimmedBaseUrl);
 
     const config = await loadUnlocked();
     let key = clearKey ? undefined : config.profiles[provider]?.key;
-    if (apiKey.trim() && provider !== 'ollama') {
+    if (apiKey.trim() && usesApiKey(provider)) {
       if (!canEncrypt()) throw new Error('Unlock or configure your system keyring before saving an API key.');
       key = safeStorage.encryptString(apiKey.trim()).toString('base64');
     }
@@ -175,6 +189,10 @@ export function saveSettings(input: SettingsUpdate): Promise<Settings> {
     if (ollamaHost !== undefined) {
       if (trimmedHost) config.ollamaHost = trimmedHost;
       else delete config.ollamaHost;
+    }
+    if (customBaseUrl !== undefined) {
+      if (trimmedBaseUrl) config.customBaseUrl = trimmedBaseUrl;
+      else delete config.customBaseUrl;
     }
 
     const file = settingsPath();

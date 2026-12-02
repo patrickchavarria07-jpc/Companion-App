@@ -16,9 +16,12 @@ const buddy: Buddy = {
   remove: name => ipcRenderer.invoke('buddy:remove', name),
   chat: (id, messages, search) => ipcRenderer.invoke('buddy:chat', id, messages, search),
   cancel: () => ipcRenderer.send('buddy:cancel'),
-  history: () => ipcRenderer.invoke('buddy:history'),
-  saveHistory: history => ipcRenderer.invoke('buddy:saveHistory', history),
-  clearHistory: () => ipcRenderer.invoke('buddy:clearHistory'),
+  conversations: () => ipcRenderer.invoke('buddy:conversations'),
+  loadConversation: id => ipcRenderer.invoke('buddy:loadConversation', id),
+  saveConversation: conversation => ipcRenderer.invoke('buddy:saveConversation', conversation),
+  renameConversation: (id, title) => ipcRenderer.invoke('buddy:renameConversation', id, title),
+  deleteConversation: id => ipcRenderer.invoke('buddy:deleteConversation', id),
+  setActiveConversation: id => ipcRenderer.invoke('buddy:setActiveConversation', id),
   clipboard: () => ipcRenderer.invoke('buddy:clipboard'),
   onChunk: callback => {
     const listener = (_event: Electron.IpcRendererEvent, chunk: StreamEvent) => callback(chunk);

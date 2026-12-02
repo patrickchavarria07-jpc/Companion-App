@@ -11,10 +11,12 @@ import { renderBotPng } from './icon';
 import { readPdfInUtilityProcess } from './pdf-process';
 import { streamReply } from './provider';
 import { getKey, getSearchKey, getSettings, isProvider, saveSettings } from './settings';
-import { clearHistory, loadHistory, saveHistory } from './history';
+import {
+  deleteConversation, listConversations, loadConversation, renameConversation, saveConversation, setActiveConversation,
+} from './conversations';
 import { isExternalUrl, isRequestId, validateAttachmentPath } from './validation';
 import { anchorFromBounds, clampToArea, computeWindowBounds, createPositionStore } from './window-state';
-import type { ChatResult, History, SettingsUpdate } from '../shared/protocol';
+import { requiresApiKey, type ChatResult, type SettingsUpdate } from '../shared/protocol';
 
 const development = !app.isPackaged && process.argv.includes('--dev');
 if (development) {
@@ -246,9 +248,12 @@ handle('buddy:expand', open => {
   if (typeof open !== 'boolean') throw new Error('Invalid request.');
   setExpanded(open, false);
 });
-handle('buddy:history', () => loadHistory());
-handle('buddy:saveHistory', history => saveHistory(history as History));
-handle('buddy:clearHistory', () => clearHistory());
+handle('buddy:conversations', () => listConversations());
+handle('buddy:loadConversation', id => loadConversation(id));
+handle('buddy:saveConversation', conversation => saveConversation(conversation));
+handle('buddy:renameConversation', (id, title) => renameConversation(id, title));
+handle('buddy:deleteConversation', id => deleteConversation(id));
+handle('buddy:setActiveConversation', id => setActiveConversation(id));
 handle('buddy:clipboard', () => clipboard.readText('selection') || clipboard.readText());
 ipcMain.on('buddy:drag', (event, phase: unknown) => {
   if (!trusted(event) || !window) return;
@@ -333,7 +338,7 @@ handle('buddy:chat', async (id, input, search = false): Promise<ChatResult> => {
   try {
     const settings = await getSettings();
     const key = await getKey(settings.provider);
-    if (settings.provider !== 'ollama' && !key) throw new Error('Add an API key in Settings before sending a message.');
+    if (requiresApiKey(settings.provider) && !key) throw new Error('Add an API key in Settings before sending a message.');
     const searchKey = search ? await getSearchKey() : undefined;
     controller.signal.throwIfAborted();
     const prepared = await prepareChat({

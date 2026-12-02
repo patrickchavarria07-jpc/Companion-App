@@ -2,7 +2,10 @@
 import { act } from 'react';
 import { createRoot, type Root } from 'react-dom/client';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
-import { defaultPrompt, models, type Buddy, type Provider, type Settings, type StreamEvent } from '../shared/protocol';
+import {
+  defaultPrompt, models,
+  type Buddy, type Conversation, type ConversationSummary, type Provider, type Settings, type StreamEvent,
+} from '../shared/protocol';
 
 (globalThis as Record<string, unknown>).IS_REACT_ACT_ENVIRONMENT = true;
 
@@ -14,6 +17,33 @@ function makeSettings(provider: Provider = 'gemini', overrides: Partial<Settings
     keySource: provider === 'ollama' ? 'none' : 'saved',
     searchKeySource: 'saved',
     ollamaHost: '',
+    customBaseUrl: '',
+    ...overrides,
+  };
+}
+
+function summaryOf(conversation: Conversation): ConversationSummary {
+  return {
+    id: conversation.id,
+    title: conversation.title,
+    createdAt: conversation.createdAt,
+    savedAt: Date.now(),
+    messageCount: conversation.messages.length,
+  };
+}
+
+function savedConversation(id: string, question: string, answer: string, overrides: Partial<Conversation> = {}): Conversation {
+  return {
+    version: 2,
+    id,
+    title: question,
+    createdAt: 1000,
+    savedAt: 1000,
+    messages: [
+      { id: id + '-u', role: 'user', content: question },
+      { id: id + '-a', role: 'assistant', content: answer },
+    ],
+    attachments: [],
     ...overrides,
   };
 }
@@ -34,14 +64,18 @@ const buddyMock: Buddy = {
     keySource: update.clearKey ? 'none' : 'saved',
     searchKeySource: update.clearTavilyKey ? 'none' : (update.tavilyApiKey ? 'saved' : 'saved'),
     ollamaHost: update.ollamaHost ?? '',
+    customBaseUrl: update.customBaseUrl ?? '',
   })),
   attach: vi.fn(async (file: File) => ({ name: file.name, characters: 120 })),
   remove: vi.fn(async () => {}),
   chat: vi.fn(async () => ({ text: 'Final answer [1]', sources: [{ title: 'Source One', url: 'https://example.com/1' }] })),
   cancel: vi.fn(),
-  history: vi.fn(async () => null),
-  saveHistory: vi.fn(async () => {}),
-  clearHistory: vi.fn(async () => {}),
+  conversations: vi.fn(async () => ({ conversations: [] })),
+  loadConversation: vi.fn(async () => null),
+  saveConversation: vi.fn(async (conversation: Conversation) => summaryOf(conversation)),
+  renameConversation: vi.fn(async () => null),
+  deleteConversation: vi.fn(async () => {}),
+  setActiveConversation: vi.fn(async () => {}),
   clipboard: vi.fn(async () => ''),
   onChunk: callback => {
     chunkListeners.push(callback);
@@ -69,6 +103,8 @@ beforeEach(() => {
   selectionListeners = [];
   vi.clearAllMocks();
   vi.mocked(buddyMock.settings).mockImplementation(async (provider?: Provider) => makeSettings(provider ?? 'gemini'));
+  vi.mocked(buddyMock.loadConversation).mockImplementation(async () => null);
+  vi.mocked(buddyMock.renameConversation).mockImplementation(async () => null);
   container = document.createElement('div');
   document.body.appendChild(container);
   root = createRoot(container);
@@ -124,13 +160,12 @@ describe('App and SettingsView', () => {
     await act(async () => { hideBtn.click(); });
     expect(buddyMock.hide).toHaveBeenCalledOnce();
 
-    // New chat asks for confirmation before clearing.
+    // New chat saves the current conversation right away and starts an empty one.
     const newChatBtn = [...container.querySelectorAll('button')].find(btn => btn.textContent === 'New chat')!;
     await act(async () => { newChatBtn.click(); });
-    expect(container.querySelectorAll('.message').length).toBe(2);
-    const confirmClear = [...container.querySelectorAll<HTMLButtonElement>('.confirm-bar button')].find(btn => btn.textContent === 'Clear chat')!;
-    await act(async () => { confirmClear.click(); });
     expect(container.querySelectorAll('.message').length).toBe(0);
+    expect(buddyMock.saveConversation).toHaveBeenCalledWith(expect.objectContaining({ title: 'Explain the study' }));
+    expect(buddyMock.setActiveConversation).toHaveBeenCalledWith(null);
   });
 
   it('keeps active stream banner and Stop accessible when Settings is opened mid-stream', async () => {
@@ -210,18 +245,15 @@ describe('App and SettingsView', () => {
     expect(container.querySelector('section.settings')).toBeNull();
   });
 
-  it('restores the saved conversation on launch and shows a re-attach notice', async () => {
-    vi.mocked(buddyMock.history).mockResolvedValueOnce({
-      version: 1,
-      savedAt: Date.now(),
-      messages: [
-        { id: 'u1', role: 'user', content: 'Previous question' },
-        { id: 'a1', role: 'assistant', content: 'Previous answer' },
-      ],
+  it('restores the last open conversation on launch and shows a re-attach notice', async () => {
+    const previous = savedConversation('c1', 'Previous question', 'Previous answer', {
       attachments: [{ name: 'notes.pdf', characters: 900 }],
     });
+    vi.mocked(buddyMock.conversations).mockResolvedValueOnce({ activeId: 'c1', conversations: [summaryOf(previous)] });
+    vi.mocked(buddyMock.loadConversation).mockResolvedValueOnce(previous);
     await renderOpenedApp();
     await flush();
+    expect(buddyMock.loadConversation).toHaveBeenCalledWith('c1');
     expect(container.textContent).toContain('Previous question');
     expect(container.textContent).toContain('Previous answer');
     const notice = container.querySelector('.notice');
@@ -229,6 +261,10 @@ describe('App and SettingsView', () => {
     const dismiss = [...container.querySelectorAll<HTMLButtonElement>('.notice button')].find(btn => btn.textContent === 'Dismiss')!;
     await act(async () => { dismiss.click(); });
     expect(container.querySelector('.notice')).toBeNull();
+
+    // Opening a conversation doesn't rewrite it.
+    await act(async () => { await new Promise(resolve => setTimeout(resolve, 500)); });
+    expect(buddyMock.saveConversation).not.toHaveBeenCalled();
   });
 
   it('saves the conversation to disk as messages and attachments change', async () => {
@@ -238,9 +274,11 @@ describe('App and SettingsView', () => {
     await act(async () => { [...container.querySelectorAll('button')].find(btn => btn.textContent === 'Send')!.click(); });
     // The autosave is debounced (~400ms); wait for it to flush.
     await act(async () => { await new Promise(resolve => setTimeout(resolve, 500)); });
-    expect(buddyMock.saveHistory).toHaveBeenCalled();
-    const saved = vi.mocked(buddyMock.saveHistory).mock.calls.at(-1)![0] as { messages: { content: string }[] };
+    expect(buddyMock.saveConversation).toHaveBeenCalled();
+    const saved = vi.mocked(buddyMock.saveConversation).mock.calls.at(-1)![0];
     expect(saved.messages.some(m => m.content === 'A question worth keeping')).toBe(true);
+    expect(saved.title).toBe('A question worth keeping');
+    expect(saved.version).toBe(2);
   });
 
   it('regenerates an assistant reply via Retry without adding a duplicate user message', async () => {
@@ -302,5 +340,84 @@ describe('App and SettingsView', () => {
     await act(async () => { setInputValue(textarea, 'How many?'); });
     await act(async () => { [...container.querySelectorAll('button')].find(btn => btn.textContent === 'Send')!.click(); });
     expect(container.querySelector('.status')?.textContent).toContain('1,234 tokens');
+  });
+
+  it('lists saved chats and opens, renames, searches, and deletes them', async () => {
+    const first = savedConversation('c1', 'Climate models', 'About climate');
+    const second = savedConversation('c2', 'Protein folding', 'About proteins');
+    vi.mocked(buddyMock.conversations).mockResolvedValueOnce({
+      activeId: 'c1',
+      conversations: [summaryOf(first), summaryOf(second)],
+    });
+    vi.mocked(buddyMock.loadConversation).mockImplementation(async id => (id === 'c1' ? first : id === 'c2' ? second : null));
+    vi.mocked(buddyMock.renameConversation).mockImplementation(async (id, title) => ({ ...summaryOf(second), id, title }));
+    await renderOpenedApp();
+    await flush();
+    expect(container.textContent).toContain('About climate');
+
+    await act(async () => { (container.querySelector('button[aria-label="Chats"]') as HTMLButtonElement).click(); });
+    const items = () => [...container.querySelectorAll('.chat-item')];
+    expect(items().map(item => item.querySelector('.chat-title')?.textContent)).toEqual(['Climate models', 'Protein folding']);
+    expect(items()[0].classList.contains('current')).toBe(true);
+    expect(container.querySelector('section.conversation')?.hasAttribute('hidden')).toBe(true);
+
+    // Search filters by title.
+    const search = container.querySelector('input[aria-label="Search chats"]') as HTMLInputElement;
+    await act(async () => { setInputValue(search, 'protein'); });
+    expect(items()).toHaveLength(1);
+    await act(async () => { setInputValue(search, ''); });
+
+    // Open the second conversation.
+    await act(async () => { (items()[1].querySelector('.chat-open') as HTMLButtonElement).click(); });
+    expect(buddyMock.loadConversation).toHaveBeenLastCalledWith('c2');
+    expect(container.querySelector('section.chats')).toBeNull();
+    expect(container.textContent).toContain('About proteins');
+    expect(container.textContent).not.toContain('About climate');
+
+    // Rename it.
+    await act(async () => { (container.querySelector('button[aria-label="Chats"]') as HTMLButtonElement).click(); });
+    await act(async () => { (container.querySelector('button[aria-label="Rename Protein folding"]') as HTMLButtonElement).click(); });
+    const titleInput = container.querySelector('input[aria-label="Chat title"]') as HTMLInputElement;
+    await act(async () => { setInputValue(titleInput, 'Folding notes'); });
+    await act(async () => { (container.querySelector('.chat-rename') as HTMLFormElement).dispatchEvent(new Event('submit', { bubbles: true, cancelable: true })); });
+    expect(buddyMock.renameConversation).toHaveBeenCalledWith('c2', 'Folding notes');
+    expect(container.textContent).toContain('Folding notes');
+
+    // Delete the open conversation after confirming; the panel starts a fresh chat.
+    await act(async () => { (container.querySelector('button[aria-label="Delete Folding notes"]') as HTMLButtonElement).click(); });
+    expect(buddyMock.deleteConversation).not.toHaveBeenCalled();
+    const confirm = [...container.querySelectorAll<HTMLButtonElement>('.chat-confirm button')].find(btn => btn.textContent === 'Delete')!;
+    await act(async () => { confirm.click(); });
+    expect(buddyMock.deleteConversation).toHaveBeenCalledWith('c2');
+    expect(items()).toHaveLength(1);
+    await act(async () => {
+      window.dispatchEvent(new KeyboardEvent('keydown', { key: 'Escape', bubbles: true }));
+    });
+    expect(container.querySelectorAll('.message').length).toBe(0);
+  });
+
+  it('configures an OpenAI-compatible server with an optional key', async () => {
+    await renderOpenedApp();
+    await act(async () => { (container.querySelector('button[aria-label="Settings"]') as HTMLButtonElement).click(); });
+    const select = container.querySelector('.settings select') as HTMLSelectElement;
+    expect([...select.options].map(option => option.textContent)).toContain('OpenAI-compatible');
+    vi.mocked(buddyMock.settings).mockResolvedValueOnce(makeSettings('custom', { model: '', keySource: 'none' }));
+    await act(async () => { setInputValue(select, 'custom'); });
+
+    expect(container.textContent).toContain('API key (optional)');
+    const baseUrl = container.querySelector('.settings input[placeholder="https://api.openai.com/v1"]') as HTMLInputElement;
+    expect(baseUrl).toBeTruthy();
+    await act(async () => { setInputValue(baseUrl, 'http://127.0.0.1:1234/v1'); });
+    const modelInput = container.querySelector('.settings input[required]') as HTMLInputElement;
+    await act(async () => { setInputValue(modelInput, 'qwen2.5-7b-instruct'); });
+    const form = container.querySelector('.settings form') as HTMLFormElement;
+    await act(async () => { form.dispatchEvent(new Event('submit', { bubbles: true, cancelable: true })); });
+
+    expect(buddyMock.save).toHaveBeenCalledWith(expect.objectContaining({
+      provider: 'custom',
+      model: 'qwen2.5-7b-instruct',
+      customBaseUrl: 'http://127.0.0.1:1234/v1',
+    }));
+    expect(container.querySelector('.identity span')?.textContent).toBe('OpenAI-compatible · qwen2.5-7b-instruct');
   });
 });

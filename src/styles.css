@@ -138,3 +138,27 @@ textarea { resize: vertical; }
 .settings label.check { display: flex; align-items: center; }
 .settings .hint { margin: 0; }
 .settings-actions { display: flex; align-items: center; gap: 8px; }
+.settings code { font-family: ui-monospace, 'Cascadia Code', Consolas, monospace; font-size: 11px; }
+.chats { flex: 1; min-height: 0; padding: 5px 16px 16px; overflow: auto; display: flex; flex-direction: column; gap: 8px; }
+.chats-head { display: flex; align-items: center; justify-content: space-between; gap: 8px; }
+.chats h2 { margin: 14px 0 6px; font-size: 20px; letter-spacing: -.35px; }
+.chats .hint { margin: 0; }
+.chats-search { width: 100%; font-size: 12px; }
+.chat-list { list-style: none; margin: 0; padding: 0; display: grid; gap: 6px; }
+.chat-item {
+  display: flex; align-items: center; gap: 4px; min-width: 0;
+  border: 1px solid transparent; border-radius: 10px; background: #202b40; padding: 4px 6px 4px 4px;
+}
+.chat-item.current { border-color: #638b82; background: #253940; }
+.chat-open {
+  flex: 1; min-width: 0; display: grid; gap: 2px; text-align: left;
+  border: 0; border-radius: 7px; background: transparent; color: inherit; padding: 5px 7px;
+}
+.chat-open:hover:not(:disabled) { background: #303d57; }
+.chat-title { font-size: 13px; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.chat-meta { font-size: 11px; color: var(--muted); }
+.chat-rename { flex: 1; display: flex; align-items: center; gap: 4px; min-width: 0; padding: 2px; }
+.chat-rename input { flex: 1; font-size: 12px; padding: 5px 8px; }
+.chat-confirm { flex: 1; display: flex; align-items: center; gap: 8px; min-width: 0; padding: 5px 7px; font-size: 12px; }
+.chat-confirm span { flex: 1; min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.chat-confirm .reset { margin-top: 0; }

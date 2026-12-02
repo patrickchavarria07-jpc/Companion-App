@@ -40,6 +40,7 @@ describe('settings', () => {
       keySource: 'none',
       searchKeySource: 'none',
       ollamaHost: '',
+      customBaseUrl: '',
     });
   });
 
@@ -59,6 +60,7 @@ describe('settings', () => {
       keySource: 'saved',
       searchKeySource: 'saved',
       ollamaHost: 'gpu-box:11434',
+      customBaseUrl: '',
     });
     const stored = JSON.parse(await readFile(file(), 'utf8'));
     expect(stored.profiles.groq.key).toBe(Buffer.from('enc:gsk_123').toString('base64'));
@@ -102,6 +104,22 @@ describe('settings', () => {
     expect(await getKey('groq')).toBe('saved-key');
     expect(await getSearchKey()).toBe('saved-tvly');
     expect((await getSettings('ollama')).keySource).toBe('none');
+  });
+
+  it('saves the OpenAI-compatible base URL with an optional key', async () => {
+    const custom = { ...update, provider: 'custom' as const, model: 'local-model' };
+    const saved = await saveSettings({ ...custom, customBaseUrl: ' http://127.0.0.1:1234/v1 ' });
+    expect(saved).toMatchObject({ provider: 'custom', model: 'local-model', keySource: 'none', customBaseUrl: 'http://127.0.0.1:1234/v1' });
+    expect(await getKey('custom')).toBe('');
+
+    await saveSettings({ ...custom, apiKey: 'sk-local' });
+    expect((await getSettings('custom')).keySource).toBe('saved');
+    expect((await getSettings('custom')).customBaseUrl).toBe('http://127.0.0.1:1234/v1');
+    expect(await getKey('custom')).toBe('sk-local');
+
+    expect((await saveSettings({ ...custom, customBaseUrl: '' })).customBaseUrl).toBe('');
+    await expect(saveSettings({ ...custom, customBaseUrl: 'ftp://nope' })).rejects.toThrow('not valid');
+    await expect(saveSettings({ ...custom, customBaseUrl: 5 as unknown as string })).rejects.toThrow('Enter a valid');
   });
 
   it('treats a blank system prompt as the default prompt', async () => {

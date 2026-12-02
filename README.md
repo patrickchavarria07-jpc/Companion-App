@@ -19,7 +19,13 @@ Drop a PDF or text file onto the bot or panel, or use the `＋` attachment butto
 
 Replies are rendered as Markdown with one-click **Copy**, per-message delete (`×`), and **Export** (`.md`) for the whole conversation. Web links and inline `[1]` citations open in your default browser, and images appear as links rather than loading remote content. If you scroll up while a reply is streaming, the view stays where you are; use **↓ Latest** to jump back down.
 
-The conversation is **saved automatically between sessions** (debounced to `history.json` in the OS userData directory), so quitting and reopening keeps your chat. Documents stay in memory only — after restart, the chat text returns but you'll need to re-attach the source files (a banner reminds you which ones). **New chat** clears and forgets the saved conversation. Token usage (when the provider reports it) is shown in the status line after each reply.
+Token usage (when the provider reports it) is shown in the status line after each reply.
+
+## Multiple chats
+
+Every conversation is **saved automatically** (debounced, to `conversations/` in the OS userData directory) and the one you had open comes back when you relaunch. **New chat** starts a fresh conversation and keeps the previous one. Open **Chats** (`☰` in the header) to see all saved conversations, newest first. From there you can search them by title, switch between them, rename one, or delete it (you're asked to confirm). New chats are titled from your first question.
+
+Documents stay in memory only and remain attached when you switch chats. After a restart, or when you open a chat that used documents you no longer have attached, a banner lists the files to re-attach. If you're upgrading from a version that kept a single `history.json`, that conversation moves into Chats automatically.
 
 ## Ask about what you're reading
 
@@ -31,7 +37,11 @@ Each assistant reply has a **Retry** button to regenerate it, and each of your m
 
 ## Connect a provider
 
-Open **Settings**, select Gemini, Groq, OpenRouter, or Ollama, and enter the model ID. For a hosted provider, add your API key and save. Free model availability, quotas, and account requirements vary by provider. OpenRouter defaults to its free-model router. For Ollama, start the local server and pull the selected model, for example with `ollama pull llama3.2`. The app talks to `127.0.0.1:11434` by default; enter a custom **Ollama host** in Settings (or set `OLLAMA_HOST`, for example `OLLAMA_HOST=gpu-box:11434`) to use another address. When attachments make a request larger than Ollama's default context window, the app raises `num_ctx` based on the UTF-8 byte size of the prompt so documents (including CJK text) are not silently truncated. Larger windows use more memory.
+Open **Settings**, select Gemini, Groq, OpenRouter, Ollama, or OpenAI-compatible, and enter the model ID. For a hosted provider, add your API key and save. Free model availability, quotas, and account requirements vary by provider. OpenRouter defaults to its free-model router. For Ollama, start the local server and pull the selected model, for example with `ollama pull llama3.2`. The app talks to `127.0.0.1:11434` by default; enter a custom **Ollama host** in Settings (or set `OLLAMA_HOST`, for example `OLLAMA_HOST=gpu-box:11434`) to use another address. When attachments make a request larger than Ollama's default context window, the app raises `num_ctx` based on the UTF-8 byte size of the prompt so documents (including CJK text) are not silently truncated. Larger windows use more memory.
+
+### OpenAI-compatible servers
+
+Choose **OpenAI-compatible** to use any server that implements the OpenAI `/chat/completions` API. That includes OpenAI itself, LM Studio, vLLM, llama.cpp's `llama-server`, LocalAI, Jan, or a company gateway. Enter the **Base URL** (for example `https://api.openai.com/v1` or `http://127.0.0.1:1234/v1`) and the model ID. `/chat/completions` is added for you, and query strings such as Azure's `?api-version=` are kept. If you leave out the scheme, `http://` is used for `localhost`/`127.0.0.1` and `https://` for everything else. The API key is optional, because local servers usually don't need one. When set, it is sent as a `Bearer` token to the base URL, so use `https` for remote servers. You can also set `CUSTOM_BASE_URL` and `CUSTOM_API_KEY` in the environment.
 
 Leave the system prompt blank to use the built-in default.
 
@@ -39,9 +49,9 @@ Leave the system prompt blank to use the built-in default.
 
 The app stores provider and Tavily keys encrypted with Electron `safeStorage` in `settings.json` in the OS userData directory (`%APPDATA%\Research Buddy` on Windows, `~/Library/Application Support/Research Buddy` on macOS, `~/.config/Research Buddy` on Linux). On Linux, persistent key storage requires an available system keyring. If the settings file becomes unreadable, the app moves it aside as `settings.json.corrupt-<timestamp>`, starts with defaults, and shows an alert prompting you to re-enter saved keys.
 
-The app also reads `GEMINI_API_KEY`, `GROQ_API_KEY`, `OPENROUTER_API_KEY`, and `TAVILY_API_KEY` from the environment, in both development and packaged builds. Settings shows when an environment key is in use, and a key saved in Settings takes precedence. In development (`npm run dev`), the app also loads these from a `.env` file; copy `.env.example` to get started.
+The app also reads `GEMINI_API_KEY`, `GROQ_API_KEY`, `OPENROUTER_API_KEY`, `CUSTOM_API_KEY`, and `TAVILY_API_KEY` from the environment, in both development and packaged builds. Settings shows when an environment key is in use, and a key saved in Settings takes precedence. In development (`npm run dev`), the app also loads these from a `.env` file; copy `.env.example` to get started.
 
-Chat is saved automatically and restored the next time you open the app; attached documents live in memory until you quit or reload the window. **New chat** clears the messages (after confirmation) and forgets the saved conversation, while keeping in-memory attached documents available for the current session. Attachments totaling up to 60,000 characters are placed at the start of the conversation so follow-up questions can reuse provider/Ollama KV caches; larger documents (up to 300,000 characters per document and 600,000 characters across up to 10 attachments) automatically select up to 60,000 characters of the most relevant pages or sections per question.
+Chats are saved automatically and the open one is restored the next time you open the app. Attached documents live in memory until you quit or reload the window, and stay available when you start or switch chats. Attachments totaling up to 60,000 characters are placed at the start of the conversation so follow-up questions can reuse provider/Ollama KV caches; larger documents (up to 300,000 characters per document and 600,000 characters across up to 10 attachments) automatically select up to 60,000 characters of the most relevant pages or sections per question.
 
 PDFs need a readable text layer. Run OCR separately for scanned PDFs, then attach the resulting file. The app accepts up to 10 attachments, files up to 20 MB, and PDFs up to 300 pages. Up to 100 recent messages / 100,000 conversation characters are sent per turn, automatically omitting older turns when a long conversation grows past the limit. PDFs are parsed in an isolated utility process that can be cancelled at any time and is stopped after 60 seconds. If a model sends nothing for 2 minutes, the request stops and keeps any partial reply.
 

@@ -1,0 +1,163 @@
+import { useEffect, useRef, useState } from 'react';
+import { fitConversation, type Message, type Settings, type Usage, type WebSource } from '../../shared/protocol';
+import { api, errorText, providerNames } from '../api';
+import type { ChatMessage } from '../types';
+import type { Activity } from './useActivity';
+
+type ActiveRequest = { id: string; text: string; stopped: boolean };
+
+/**
+ * Owns the message list and the streaming reply. Send, Retry, and Edit-and-resend all go through
+ * `runTurn`, so every entry point fits context, streams, and recovers from errors identically.
+ */
+export function useChat(activity: Activity, settings: Settings | undefined, onTurnStart: () => void) {
+  const [messages, setMessages] = useState<ChatMessage[]>([]);
+  const [answer, setAnswer] = useState('');
+  const [sending, setSending] = useState(false);
+  const [usage, setUsage] = useState<Usage>();
+  const [activeModel, setActiveModel] = useState('');
+  const request = useRef<ActiveRequest | null>(null);
+  const frame = useRef<number | null>(null);
+  const setStatus = activity.setStatus;
+
+  // Stream chunks into the visible answer, batched to one render per animation frame.
+  useEffect(() => {
+    const off = api.onChunk(chunk => {
+      if (request.current?.id !== chunk.id) return;
+      request.current.text += chunk.text;
+      if (!request.current.stopped) setStatus('Writing response…');
+      if (typeof requestAnimationFrame === 'function') {
+        if (frame.current === null) {
+          frame.current = requestAnimationFrame(() => {
+            frame.current = null;
+            if (request.current) setAnswer(request.current.text);
+          });
+        }
+      } else {
+        setAnswer(request.current.text);
+      }
+    });
+    return () => {
+      if (frame.current !== null && typeof cancelAnimationFrame === 'function') cancelAnimationFrame(frame.current);
+      off();
+    };
+  }, [setStatus]);
+
+  /** Returns the text to put back in the composer when a turn produced no reply, or undefined. */
+  async function runTurn(conversation: ChatMessage[], search: boolean): Promise<string | undefined> {
+    const { pending, setBusy, setError } = activity;
+    const latest = conversation.at(-1)?.content.trim() ?? '';
+    if (!latest || pending.current) return undefined;
+    if (search && settings?.searchKeySource === 'none') {
+      setError('Add a Tavily API key in Settings before using Web search.');
+      return undefined;
+    }
+
+    let payload: Message[];
+    let trimmedTurns: number;
+    try {
+      const fitted = fitConversation(conversation);
+      payload = fitted.messages.map(({ role, content }) => ({ role, content }));
+      trimmedTurns = fitted.trimmed;
+    } catch (err) {
+      setError(errorText(err));
+      return undefined;
+    }
+
+    pending.current = true;
+    const previous = messages;
+    const active: ActiveRequest = { id: crypto.randomUUID(), text: '', stopped: false };
+    request.current = active;
+    onTurnStart();
+    setMessages(conversation);
+    setAnswer('');
+    setError('');
+    setUsage(undefined);
+    setActiveModel(settings ? providerNames[settings.provider] + ' · ' + settings.model : '');
+    setStatus(search ? 'Searching the web and preparing a reply…' : 'Thinking…');
+    setBusy(true);
+    setSending(true);
+    let failed = false;
+    let sources: WebSource[] | undefined;
+    let restoreDraft: string | undefined;
+    try {
+      const result = await api.chat(active.id, payload, search);
+      active.text = result.text;
+      sources = result.sources;
+      if (result.trimmed) trimmedTurns += result.trimmed;
+      if (result.usage) setUsage(result.usage);
+      if (result.error) throw new Error(result.error);
+    } catch (err) {
+      failed = true;
+      setError(errorText(err));
+    } finally {
+      if (frame.current !== null && typeof cancelAnimationFrame === 'function') {
+        cancelAnimationFrame(frame.current);
+        frame.current = null;
+      }
+      if (active.text) {
+        setMessages([...conversation, { id: crypto.randomUUID(), role: 'assistant', content: active.text, sources }]);
+      } else if (failed || active.stopped) {
+        setMessages(previous);
+        restoreDraft = conversation.at(-1)?.content ?? '';
+      }
+      request.current = null;
+      pending.current = false;
+      setAnswer('');
+      setActiveModel('');
+      setSending(false);
+      setBusy(false);
+      setStatus(active.stopped
+        ? 'Response stopped.'
+        : trimmedTurns > 0
+          ? `Older messages (${trimmedTurns}) were omitted to fit the context limit.`
+          : '');
+    }
+    return restoreDraft;
+  }
+
+  function send(text: string, search = false) {
+    const trimmed = text.trim();
+    if (!trimmed || activity.pending.current) return Promise.resolve(undefined);
+    const user: ChatMessage = { id: crypto.randomUUID(), role: 'user', content: trimmed, search };
+    return runTurn([...messages, user], search);
+  }
+
+  /** Re-runs the user turn that produced the given assistant reply, discarding later messages. */
+  function regenerate(assistantId: string) {
+    if (activity.busy) return Promise.resolve(undefined);
+    const index = messages.findIndex(message => message.id === assistantId);
+    if (index < 1 || messages[index - 1].role !== 'user') return Promise.resolve(undefined);
+    return runTurn(messages.slice(0, index), Boolean(messages[index - 1].search));
+  }
+
+  /** Replaces a user message and re-runs the conversation from that point. */
+  function resend(id: string, text: string) {
+    const next = text.trim();
+    const index = messages.findIndex(message => message.id === id);
+    if (!next || index < 0 || messages[index].role !== 'user') return Promise.resolve(undefined);
+    const edited: ChatMessage = { ...messages[index], content: next };
+    return runTurn([...messages.slice(0, index), edited], Boolean(messages[index].search));
+  }
+
+  function removeMessage(id: string) {
+    if (activity.busy) return;
+    setMessages(current => current.filter(item => item.id !== id));
+  }
+
+  /** Marks the active reply as stopped by the user; the caller aborts it in the main process. */
+  function stop() {
+    if (request.current) request.current.stopped = true;
+  }
+
+  /** Swaps in another conversation (or an empty one) and clears per-reply state. */
+  function replace(next: ChatMessage[]) {
+    setMessages(next);
+    setUsage(undefined);
+  }
+
+  return {
+    messages, answer, sending, usage, activeModel,
+    send, regenerate, resend, removeMessage, stop, replace,
+  };
+}
