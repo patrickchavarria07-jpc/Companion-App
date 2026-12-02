@@ -3,6 +3,8 @@ import {
   envKeyName, models, requiresApiKey, usesApiKey, type KeySource, type Provider, type SavedPrompt, type Settings,
 } from '../shared/protocol';
 import { api, errorText, providerNames } from './api';
+import { ThemeSettings } from './components/ThemeSettings';
+import type { Theme } from '../shared/themes';
 import { PromptSettings } from './components/PromptSettings';
 
 type ProviderDraft = {
@@ -25,11 +27,14 @@ export function SettingsView({
   initial,
   onSave,
   onCancel,
+  onThemePreview,
 }: {
   initial?: Settings;
+  onThemePreview?: (theme: Theme) => void;
   onSave: (settings: Settings) => void;
   onCancel?: () => void;
 }) {
+  const [theme, setTheme] = useState<Theme>(initial?.theme ?? 'default');
   const [provider, setProvider] = useState<Provider | undefined>(initial?.provider);
   const [drafts, setDrafts] = useState<Partial<Record<Provider, ProviderDraft>>>(() =>
     initial ? { [initial.provider]: toDraft(initial) } : {},
@@ -49,6 +54,7 @@ export function SettingsView({
   useEffect(() => {
     if (provider) return;
     void api.settings().then(loaded => {
+      setTheme(loaded.theme);
       setProvider(loaded.provider);
       setDrafts(current => ({ [loaded.provider]: toDraft(loaded), ...current }));
       setSearchKeySource(loaded.searchKeySource);
@@ -92,6 +98,7 @@ export function SettingsView({
     setError('');
     try {
       const saved = await api.save({
+        theme,
         provider,
         model: active.model,
         prompts,
@@ -124,6 +131,7 @@ export function SettingsView({
       {provider && active && (
         <form onSubmit={event => void save(event)}>
           <fieldset disabled={working}>
+            <ThemeSettings value={theme} onChange={next => { setTheme(next); onThemePreview?.(next); }} />
             <label>Provider
               <select value={provider} onChange={event => void select(event.target.value as Provider)}>
                 {Object.entries(providerNames).map(([value, name]) => (

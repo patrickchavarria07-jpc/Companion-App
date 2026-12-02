@@ -20,6 +20,7 @@ URL.revokeObjectURL = vi.fn();
 
 function makeSettings(provider: Provider = 'gemini', overrides: Partial<Settings> = {}): Settings {
   return {
+    theme: 'default',
     provider,
     model: models[provider],
     prompts: [],
@@ -71,6 +72,7 @@ const buddyMock: Buddy = {
   quit: vi.fn(),
   settings: vi.fn(async (provider?: Provider) => makeSettings(provider ?? 'gemini')),
   save: vi.fn(async update => makeSettings(update.provider, {
+    theme: update.theme ?? 'default',
     model: update.model,
     prompts: update.prompts ?? [],
     activePromptId: update.activePromptId ?? null,
@@ -278,6 +280,77 @@ describe('App and SettingsView', () => {
       tavilyApiKey: 'tvly-new-secret',
       ollamaHost: 'gpu-box:11434',
     }));
+  });
+
+  it('loads a saved eagle theme in the welcome, header, and collapsed companion', async () => {
+    vi.mocked(buddyMock.settings).mockImplementation(async (provider?: Provider) => makeSettings(provider ?? 'gemini', { theme: 'eagle' }));
+    await renderOpenedApp();
+    expect(document.documentElement.dataset.theme).toBe('eagle');
+    expect(container.querySelector('.welcome-avatar .eagle-icon')).not.toBeNull();
+    expect(container.querySelector('.bar-bot .eagle-icon')).not.toBeNull();
+    expect(container.querySelector('.bar-bot .bot')).toBeNull();
+    await act(async () => container.querySelector<HTMLButtonElement>('button[aria-label="Collapse"]')!.click());
+    expect(container.querySelector('.buddy-button .eagle-icon')).not.toBeNull();
+    expect(document.documentElement.dataset.theme).toBe('eagle');
+  });
+
+  it('previews themes without saving and reverts on Cancel or leaving Settings', async () => {
+    await renderOpenedApp();
+    const openSettings = () => container.querySelector<HTMLButtonElement>('button[aria-label="Settings"]')!.click();
+    await act(async () => openSettings());
+    expect(container.querySelectorAll('.theme-options input[type="radio"]')).toHaveLength(2);
+    await act(async () => container.querySelector<HTMLInputElement>('input[name="theme"][value="eagle"]')!.click());
+    expect(document.documentElement.dataset.theme).toBe('eagle');
+    expect(container.querySelector('.bar-bot .eagle-icon')).not.toBeNull();
+    expect(buddyMock.save).not.toHaveBeenCalled();
+    await act(async () => container.querySelector<HTMLButtonElement>('.settings-actions button[type="button"]')!.click());
+    expect(document.documentElement.dataset.theme).toBe('default');
+    expect(container.querySelector('.bar-bot .bot')).not.toBeNull();
+    await act(async () => openSettings());
+    expect(container.querySelector<HTMLInputElement>('input[name="theme"][value="default"]')!.checked).toBe(true);
+    await act(async () => container.querySelector<HTMLInputElement>('input[name="theme"][value="eagle"]')!.click());
+    await act(async () => container.querySelector<HTMLButtonElement>('button[aria-label="Chats"]')!.click());
+    expect(document.documentElement.dataset.theme).toBe('default');
+    expect(buddyMock.save).not.toHaveBeenCalled();
+  });
+
+  it('saves the theme independently of provider drafts and keeps it after collapsing', async () => {
+    await renderOpenedApp();
+    await act(async () => container.querySelector<HTMLButtonElement>('button[aria-label="Settings"]')!.click());
+    await act(async () => container.querySelector<HTMLInputElement>('input[name="theme"][value="eagle"]')!.click());
+    await act(async () => setInputValue(container.querySelector<HTMLSelectElement>('.settings select')!, 'groq'));
+    expect(container.querySelector<HTMLInputElement>('input[name="theme"][value="eagle"]')!.checked).toBe(true);
+    await act(async () => container.querySelector('.settings form')!.dispatchEvent(new Event('submit', { bubbles: true, cancelable: true })));
+    expect(buddyMock.save).toHaveBeenCalledWith(expect.objectContaining({ theme: 'eagle', provider: 'groq' }));
+    expect(container.querySelector('.settings')).toBeNull();
+    expect(document.documentElement.dataset.theme).toBe('eagle');
+    await act(async () => container.querySelector<HTMLButtonElement>('button[aria-label="Collapse"]')!.click());
+    expect(container.querySelector('.buddy-button .eagle-icon')).not.toBeNull();
+  });
+
+  it('discards an unsaved preview when collapsing Settings', async () => {
+    await renderOpenedApp();
+    await act(async () => container.querySelector<HTMLButtonElement>('button[aria-label="Settings"]')!.click());
+    await act(async () => container.querySelector<HTMLInputElement>('input[name="theme"][value="eagle"]')!.click());
+    await act(async () => container.querySelector<HTMLButtonElement>('button[aria-label="Collapse"]')!.click());
+    expect(document.documentElement.dataset.theme).toBe('default');
+    expect(container.querySelector('.buddy-button .bot')).not.toBeNull();
+    await act(async () => container.querySelector<HTMLButtonElement>('button[aria-label="Open Agila"]')!.click());
+    expect(container.querySelector<HTMLInputElement>('input[name="theme"][value="default"]')!.checked).toBe(true);
+    expect(document.documentElement.dataset.theme).toBe('default');
+  });
+
+  it('keeps failed theme saves editable and allows cancelling back to the saved appearance', async () => {
+    vi.mocked(buddyMock.save).mockRejectedValueOnce(new Error('Cannot save settings'));
+    await renderOpenedApp();
+    await act(async () => container.querySelector<HTMLButtonElement>('button[aria-label="Settings"]')!.click());
+    await act(async () => container.querySelector<HTMLInputElement>('input[name="theme"][value="eagle"]')!.click());
+    await act(async () => container.querySelector('.settings form')!.dispatchEvent(new Event('submit', { bubbles: true, cancelable: true })));
+    expect(container.querySelector('.settings [role="alert"]')?.textContent).toContain('Cannot save settings');
+    expect(document.documentElement.dataset.theme).toBe('eagle');
+    expect(container.querySelector<HTMLInputElement>('input[name="theme"][value="eagle"]')!.disabled).toBe(false);
+    await act(async () => container.querySelector<HTMLButtonElement>('.settings-actions button[type="button"]')!.click());
+    expect(document.documentElement.dataset.theme).toBe('default');
   });
 
   it('fills and focuses the composer from welcome starters without sending', async () => {

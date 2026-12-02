@@ -1,4 +1,4 @@
-import { useCallback, useEffect, useRef, useState, type DragEvent } from 'react';
+import { useCallback, useEffect, useLayoutEffect, useRef, useState, type DragEvent } from 'react';
 import { flushSync } from 'react-dom';
 import { appName, type Settings } from '../shared/protocol';
 import { api, errorText, providerNames } from './api';
@@ -16,12 +16,21 @@ import { useChat, type Restore } from './hooks/useChat';
 import { useConversations } from './hooks/useConversations';
 import { useWindowDrag } from './hooks/useWindowDrag';
 import { SettingsView } from './SettingsView';
+import type { Theme } from '../shared/themes';
+import { ThemeContext } from './theme';
 import type { View } from './types';
 
 export default function App() {
   const [open, setOpen] = useState(false);
   const [view, setView] = useState<View>('chat');
   const [settings, setSettings] = useState<Settings>();
+  const [themePreview, setThemePreview] = useState<Theme>();
+  const theme = (open && view === 'settings' ? themePreview : undefined) ?? settings?.theme ?? 'default';
+
+  useLayoutEffect(() => {
+    document.documentElement.dataset.theme = theme;
+    return () => { delete document.documentElement.dataset.theme; };
+  }, [theme]);
   const [draft, setDraft] = useState('');
   const [over, setOver] = useState(false);
   const [confirmQuit, setConfirmQuit] = useState(false);
@@ -59,7 +68,7 @@ export default function App() {
         resume();
         setOpen(true);
       } else {
-        flushSync(() => setOpen(false));
+        flushSync(() => { setOpen(false); setThemePreview(undefined); });
         await api.expand(false);
       }
     } catch (err) {
@@ -81,6 +90,7 @@ export default function App() {
 
     const offOpen = api.onOpen?.(nextOpen => {
       if (nextOpen) resume();
+      else setThemePreview(undefined);
       setOpen(nextOpen);
     });
     const offSelection = api.onSelection(text => {
@@ -198,12 +208,14 @@ export default function App() {
   const dropState = over ? (busy ? ' blocked' : ' over') : '';
 
   if (!open) return (
+    <ThemeContext.Provider value={theme}>
     <Widget
       className={'widget' + dropState}
       title={over && busy ? busyDropMessage : 'Click to open • Drag to move • Drop a PDF, image, or text file'}
       dropHandlers={dropHandlers}
       botHandlers={drag.bot}
     />
+    </ThemeContext.Provider>
   );
 
   const subtitle = chat.sending && chat.activeModel
@@ -217,11 +229,12 @@ export default function App() {
   const missing = conversations.missing;
 
   return (
+    <ThemeContext.Provider value={theme}>
     <main className={'panel' + dropState} {...dropHandlers}>
       <Header
         subtitle={subtitle}
         view={view}
-        onToggle={next => setView(current => (current === next ? 'chat' : next))}
+        onToggle={next => { setThemePreview(undefined); setView(current => (current === next ? 'chat' : next)); }}
         onCollapse={() => void expand(false)}
         onQuit={requestQuit}
         dragHandlers={drag.header}
@@ -248,9 +261,11 @@ export default function App() {
       {view === 'settings' && (
         <SettingsView
           initial={settings}
+          onThemePreview={setThemePreview}
           onCancel={() => setView('chat')}
           onSave={value => {
             setSettings(value);
+            setThemePreview(undefined);
             setView('chat');
             setError('');
           }}
@@ -349,5 +364,6 @@ export default function App() {
         onNewChat={() => void newChat()}
       />
     </main>
+    </ThemeContext.Provider>
   );
 }

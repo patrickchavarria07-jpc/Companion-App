@@ -1,3 +1,4 @@
+import type { Theme } from './themes';
 import { diagramInstructions } from './diagrams';
 
 /** The app's name and what it stands for. */
@@ -92,6 +93,8 @@ export function composeSystemPrompt(active: SavedPrompt | undefined): string {
 }
 
 export type Settings = {
+  /** Global appearance, independent of provider and saved prompts. */
+  theme: Theme;
   provider: Provider;
   model: string;
   /** Saved prompts, shared by every provider. */
@@ -109,6 +112,8 @@ export type Settings = {
 };
 
 export type SettingsUpdate = {
+  /** Omission preserves the saved theme (for older callers). */
+  theme?: Theme;
   provider: Provider;
   model: string;
   /** Replaces the saved prompts when given; left unchanged when omitted. */

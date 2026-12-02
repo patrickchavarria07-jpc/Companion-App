@@ -1,5 +1,5 @@
 import {
-  app, BrowserWindow, clipboard, globalShortcut, ipcMain, Menu, nativeImage, screen, shell, Tray,
+  app, BrowserWindow, clipboard, globalShortcut, ipcMain, Menu, screen, shell, Tray,
 } from 'electron';
 import { realpath } from 'node:fs/promises';
 import { join } from 'node:path';
@@ -7,7 +7,8 @@ import { loadEnvFile } from 'node:process';
 import { AttachmentStore } from './attachments';
 import { prepareChat } from './chat';
 import { extract } from './documents';
-import { renderBotPng } from './icon';
+import type { Theme } from '../shared/themes';
+import { themeIcon } from './theme-icon';
 import { fitJpeg } from '../shared/images';
 import { readPdfInUtilityProcess } from './pdf-process';
 import { migrateUserData } from './rename';
@@ -42,6 +43,7 @@ const selectionShortcut = 'CommandOrControl+Shift+C';
 
 let window: BrowserWindow | null = null;
 let tray: Tray | null = null;
+let currentTheme: Theme = 'default';
 let creating: Promise<void> | undefined;
 let expanded = false;
 let anchor = { x: 0, y: 0 };
@@ -159,6 +161,12 @@ function resetSession() {
   }
 }
 
+function refreshThemeIcons() {
+  // A platform without native icon/tray support must not turn a successful save into a failure.
+  try { if (window && !window.isDestroyed()) window.setIcon(themeIcon(currentTheme, 64)); } catch { /* unsupported */ }
+  try { tray?.setImage(themeIcon(currentTheme, 32).resize({ width: 18, height: 18 })); } catch { /* unavailable tray */ }
+}
+
 async function createWindow() {
   const saved = await positions.load();
   if (saved) {
@@ -180,7 +188,7 @@ async function createWindow() {
     hasShadow: false,
     acceptFirstMouse: true,
     show: false,
-    icon: nativeImage.createFromBuffer(renderBotPng(64)),
+    icon: themeIcon(currentTheme, 64),
     webPreferences: {
       preload: join(__dirname, 'preload.js'),
       contextIsolation: true,
@@ -211,7 +219,7 @@ function ensureWindow() {
 
 function createTray() {
   try {
-    const image = nativeImage.createFromBuffer(renderBotPng(32)).resize({ width: 18, height: 18 });
+    const image = themeIcon(currentTheme, 32).resize({ width: 18, height: 18 });
     tray = new Tray(image);
     tray.setToolTip(appName + ' · ' + appTagline + ' (' + summonShortcut.replace('CommandOrControl', process.platform === 'darwin' ? 'Cmd' : 'Ctrl') + ')');
     tray.on('click', () => summonWindow());
@@ -328,7 +336,12 @@ ipcMain.on('buddy:cancel', event => {
   extraction?.abort();
 });
 handle('buddy:settings', provider => getSettings(isProvider(provider) ? provider : undefined));
-handle('buddy:save', settings => saveSettings(settings as SettingsUpdate));
+handle('buddy:save', async settings => {
+  const saved = await saveSettings(settings as SettingsUpdate);
+  currentTheme = saved.theme;
+  refreshThemeIcons();
+  return saved;
+});
 handle('buddy:clipboardImage', async () => (await clipboardImagePayload()) ?? null);
 handle('buddy:attach', async input => {
   const path = validateAttachmentPath(input);
@@ -407,7 +420,10 @@ handle('buddy:chat', async (id, input, search = false): Promise<ChatResult> => {
 if (!app.requestSingleInstanceLock()) app.quit();
 else {
   app.on('second-instance', () => summonWindow(true));
-  void app.whenReady().then(() => {
+  void app.whenReady().then(async () => {
+    try { currentTheme = (await getSettings()).theme; } catch {
+      // Keep the original icon; the renderer reports unreadable settings to the user.
+    }
     if (!development) {
       Menu.setApplicationMenu(process.platform === 'darwin'
         ? Menu.buildFromTemplate([{ role: 'appMenu' }, { role: 'editMenu' }])

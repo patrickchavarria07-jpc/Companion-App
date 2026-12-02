@@ -35,6 +35,7 @@ afterEach(async () => {
 describe('settings', () => {
   it('returns defaults when no settings file exists', async () => {
     expect(await getSettings()).toEqual({
+      theme: 'default',
       provider: 'gemini',
       model: models.gemini,
       prompts: [],
@@ -45,6 +46,34 @@ describe('settings', () => {
       ollamaHost: '',
       customBaseUrl: '',
     });
+  });
+
+  it('persists a global theme across providers and preserves it when older callers omit it', async () => {
+    const saved = await saveSettings({ ...update, theme: 'eagle', apiKey: 'secret', tavilyApiKey: 'tvly-secret', prompts: [tagalog], activePromptId: 'p1' });
+    expect(saved.theme).toBe('eagle');
+    expect((await getSettings('gemini')).theme).toBe('eagle');
+    expect(JSON.parse(await readFile(file(), 'utf8')).theme).toBe('eagle');
+    await saveSettings({ ...update, provider: 'gemini', model: 'g' });
+    expect((await getSettings()).theme).toBe('eagle');
+    expect(await getKey('groq')).toBe('secret');
+    expect(await getSearchKey()).toBe('tvly-secret');
+    expect((await getSettings()).prompts).toEqual([tagalog]);
+    expect((await saveSettings({ ...update, theme: 'default' })).theme).toBe('default');
+  });
+
+  it('defaults old or invalid stored themes safely without losing settings', async () => {
+    for (const theme of [undefined, 'unknown', null, {}, '../file.css']) {
+      await writeFile(file(), JSON.stringify({ theme, provider: 'groq', profiles: { groq: { model: 'kept' } } }));
+      expect(await getSettings()).toMatchObject({ theme: 'default', provider: 'groq', model: 'kept' });
+    }
+  });
+
+  it('rejects untrusted theme identifiers without overwriting the saved theme', async () => {
+    await saveSettings({ ...update, theme: 'eagle' });
+    for (const theme of ['unknown', null, {}, 'Eagle', '../file.css']) {
+      await expect(saveSettings({ ...update, theme: theme as never })).rejects.toThrow('valid theme');
+      expect((await getSettings()).theme).toBe('eagle');
+    }
   });
 
   it('saves settings, provider key, Tavily key, and Ollama host, then reads them back', async () => {
@@ -58,6 +87,7 @@ describe('settings', () => {
       ollamaHost: ' gpu-box:11434 ',
     });
     expect(saved).toEqual({
+      theme: 'default',
       provider: 'groq',
       model: 'llama-3',
       prompts: [tagalog],
@@ -261,6 +291,6 @@ describe('parseConfig', () => {
   it('returns undefined for non-objects and fills missing profiles', () => {
     expect(parseConfig(null)).toBeUndefined();
     expect(parseConfig([])).toBeUndefined();
-    expect(parseConfig({})).toEqual({ provider: 'gemini', profiles: {}, prompts: [] });
+    expect(parseConfig({})).toEqual({ theme: 'default', provider: 'gemini', profiles: {}, prompts: [] });
   });
 });
