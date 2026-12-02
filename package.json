@@ -1,8 +1,8 @@
 {
-  "name": "research-buddy",
+  "name": "agila",
   "version": "1.0.0",
-  "description": "A floating desktop research companion",
-  "author": "Research Buddy",
+  "description": "Agila (Always-on Guide, Insight & Logical Assistant): a floating desktop AI companion",
+  "author": "Agila",
   "license": "MIT",
   "private": true,
   "engines": {
@@ -52,7 +52,7 @@
   },
   "build": {
     "appId": "app.researchbuddy.desktop",
-    "productName": "Research Buddy",
+    "productName": "Agila",
     "icon": "assets/icon.png",
     "directories": {
       "output": "release"

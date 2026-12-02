@@ -10,6 +10,7 @@ import { extract } from './documents';
 import { renderBotPng } from './icon';
 import { fitJpeg } from '../shared/images';
 import { readPdfInUtilityProcess } from './pdf-process';
+import { migrateUserData } from './rename';
 import { streamReply } from './provider';
 import { getKey, getSearchKey, getSettings, isProvider, saveSettings } from './settings';
 import {
@@ -17,17 +18,21 @@ import {
 } from './conversations';
 import { isExternalUrl, isImageExtension, isRequestId, validateAttachmentPath } from './validation';
 import { anchorFromBounds, clampToArea, computeWindowBounds, createPositionStore } from './window-state';
-import { requiresApiKey, type ChatResult, type SettingsUpdate } from '../shared/protocol';
+import {
+  appName, appTagline, previousAppName, requiresApiKey, type ChatResult, type SettingsUpdate,
+} from '../shared/protocol';
 
 const development = !app.isPackaged && process.argv.includes('--dev');
 if (development) {
   try { loadEnvFile(); } catch (error) {
     if ((error as NodeJS.ErrnoException).code !== 'ENOENT') {
-      console.warn('Research Buddy: could not parse .env file:', error);
+      console.warn('Agila: could not parse .env file:', error);
     }
   }
 }
-app.setName('Research Buddy');
+app.setName(appName);
+// The app used to be called Research Buddy; bring its settings, saved keys, and chats along.
+migrateUserData(app.getPath('appData'), previousAppName, appName);
 if (process.platform === 'linux') app.commandLine.appendSwitch('ozone-platform', 'x11');
 
 const compact = { width: 104, height: 104 };
@@ -92,7 +97,7 @@ function updateTrayMenu() {
   const visible = Boolean(window && !window.isDestroyed() && window.isVisible());
   tray.setContextMenu(Menu.buildFromTemplate([
     {
-      label: 'Open Research Buddy',
+      label: 'Open ' + appName,
       accelerator: summonShortcut,
       click: () => summonWindow(true),
     },
@@ -114,7 +119,7 @@ function updateTrayMenu() {
       },
     },
     { type: 'separator' },
-    { label: 'Quit Research Buddy', click: () => app.quit() },
+    { label: 'Quit ' + appName, click: () => app.quit() },
   ]));
 }
 
@@ -208,7 +213,7 @@ function createTray() {
   try {
     const image = nativeImage.createFromBuffer(renderBotPng(32)).resize({ width: 18, height: 18 });
     tray = new Tray(image);
-    tray.setToolTip('Research Buddy (' + summonShortcut.replace('CommandOrControl', process.platform === 'darwin' ? 'Cmd' : 'Ctrl') + ')');
+    tray.setToolTip(appName + ' · ' + appTagline + ' (' + summonShortcut.replace('CommandOrControl', process.platform === 'darwin' ? 'Cmd' : 'Ctrl') + ')');
     tray.on('click', () => summonWindow());
     updateTrayMenu();
   } catch {
@@ -323,7 +328,7 @@ handle('buddy:save', settings => saveSettings(settings as SettingsUpdate));
 handle('buddy:clipboardImage', async () => (await clipboardImagePayload()) ?? null);
 handle('buddy:attach', async input => {
   const path = validateAttachmentPath(input);
-  if (isImageExtension(path)) throw new Error('Attach images from the Research Buddy window so they can be resized first.');
+  if (isImageExtension(path)) throw new Error('Attach images from the ' + appName + ' window so they can be resized first.');
   if (extraction || stream) throw new Error('Wait for the current operation to finish.');
   const controller = new AbortController();
   extraction = controller;

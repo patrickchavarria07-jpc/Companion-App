@@ -1,6 +1,8 @@
-# Research Buddy
+# Agila
 
-Research Buddy is a floating Electron desktop companion for asking questions, searching the web, and analyzing images (`.png`, `.jpg`, `.webp`, `.gif`, `.bmp`, screenshots), PDF, or plain-text research files (`.pdf`, `.txt`, `.md`, `.csv`, `.tsv`, `.json`, `.bib`, `.tex`, `.yaml`, `.log`). (The repository is named Companion-App; the app is Research Buddy.)
+**Always-on Guide, Insight & Logical Assistant.** *Agila* is Filipino for "eagle".
+
+Agila is a floating Electron desktop companion for asking questions, searching the web, and analyzing images (`.png`, `.jpg`, `.webp`, `.gif`, `.bmp`, screenshots), PDF, or plain-text research files (`.pdf`, `.txt`, `.md`, `.csv`, `.tsv`, `.json`, `.bib`, `.tex`, `.yaml`, `.log`). (The repository is named Companion-App. The app was previously called Research Buddy; see [Renamed from Research Buddy](#renamed-from-research-buddy).)
 
 ## Run locally
 
@@ -29,7 +31,7 @@ Documents stay in memory only and remain attached when you switch chats. After a
 
 ## Ask about what you're reading
 
-Select any text anywhere on your desktop and press `Ctrl+Shift+C` (or `Cmd+Shift+C`), or pick **Ask about clipboard** from the tray menu, or click the **⧉** button in the composer. The selected or copied text is dropped into the composer so you can ask Research Buddy about it without leaving your current window. The floating widget is built for exactly this: ask about whatever you just highlighted.
+Select any text anywhere on your desktop and press `Ctrl+Shift+C` (or `Cmd+Shift+C`), or pick **Ask about clipboard** from the tray menu, or click the **⧉** button in the composer. The selected or copied text is dropped into the composer so you can ask Agila about it without leaving your current window. The floating widget is built for exactly this: ask about whatever you just highlighted.
 
 If the clipboard holds an **image** instead of text (for example after `Win+Shift+S`, `Cmd+Ctrl+Shift+4`, or **Copy image** in a browser), the same shortcut, tray item, or **⧉** button adds it to your next message as a picture. You can also paste a screenshot straight into the message box with `Ctrl/Cmd+V`.
 
@@ -69,7 +71,13 @@ Custom prompts from earlier versions, which replaced the built-in prompt for one
 
 [Gemini pricing](https://ai.google.dev/gemini-api/docs/pricing) · [Groq models](https://console.groq.com/docs/models) · [OpenRouter free router](https://openrouter.ai/openrouter/free) · [Ollama API](https://github.com/ollama/ollama/blob/main/docs/api.md)
 
-The app stores provider and Tavily keys encrypted with Electron `safeStorage` in `settings.json` in the OS userData directory (`%APPDATA%\Research Buddy` on Windows, `~/Library/Application Support/Research Buddy` on macOS, `~/.config/Research Buddy` on Linux). On Linux, persistent key storage requires an available system keyring. If the settings file becomes unreadable, the app moves it aside as `settings.json.corrupt-<timestamp>`, starts with defaults, and shows an alert prompting you to re-enter saved keys.
+The app stores provider and Tavily keys encrypted with Electron `safeStorage` in `settings.json` in the OS userData directory (`%APPDATA%\Agila` on Windows, `~/Library/Application Support/Agila` on macOS, `~/.config/Agila` on Linux). On Linux, persistent key storage requires an available system keyring. If the settings file becomes unreadable, the app moves it aside as `settings.json.corrupt-<timestamp>`, starts with defaults, and shows an alert prompting you to re-enter saved keys.
+
+### Renamed from Research Buddy
+
+On first launch, Agila moves the old `Research Buddy` data folder to the `Agila` folder, so your settings, saved prompts, chats, and widget position carry over. If the old version is still running and its files are locked, it copies them instead and leaves the old folder in place. It never overwrites data that already exists in the `Agila` folder. The installer keeps the same app ID, so on Windows installing Agila upgrades Research Buddy instead of installing alongside it.
+
+On Windows, saved API keys keep working after the move. On macOS and Linux, the system keychain stores the unlock key under the app's name, so you may see "Could not unlock your saved API key". If so, enter your keys again in Settings once.
 
 The app also reads `GEMINI_API_KEY`, `GROQ_API_KEY`, `OPENROUTER_API_KEY`, `CUSTOM_API_KEY`, and `TAVILY_API_KEY` from the environment, in both development and packaged builds. Settings shows when an environment key is in use, and a key saved in Settings takes precedence. In development (`npm run dev`), the app also loads these from a `.env` file; copy `.env.example` to get started.
 
@@ -112,7 +120,7 @@ npm run dist
 - **"Could not unlock your saved API key".** The keyring that encrypted the key is unavailable or has changed. Unlock it, or enter the key again in Settings.
 - **Settings were reset.** The settings file was unreadable. An in-app warning alerts you when this happens, and the old copy is saved next to the new one as `settings.json.corrupt-<timestamp>` (see the folders above).
 - **The widget doesn't appear or can't be positioned on Linux.** The app runs through X11. On Wayland, make sure XWayland is available. Always-on-top behavior depends on the window manager.
-- **The widget is off-screen after unplugging a monitor.** Research Buddy listens for display changes and pulls the widget onto the nearest active display automatically. To reset the saved position manually, delete `window-state.json` from the settings folder.
+- **The widget is off-screen after unplugging a monitor.** Agila listens for display changes and pulls the widget onto the nearest active display automatically. To reset the saved position manually, delete `window-state.json` from the settings folder.
 - **"Could not connect to Ollama".** Start Ollama (`ollama serve`), check **Ollama host** in Settings (or `OLLAMA_HOST`), and pull the model you selected.
 - **"No readable text found".** The PDF is probably scanned. Run OCR on it first.
 - **Rate limit or credits errors.** Free tiers have quotas. Wait, pick another model, or remove unused attachments.

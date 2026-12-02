@@ -19,7 +19,7 @@ export function withDevCsp(html: string): string {
 }
 
 export const devCsp = (): Plugin => ({
-  name: 'research-buddy-dev-csp',
+  name: 'agila-dev-csp',
   apply: 'serve',
   // Run last so inline scripts injected by other plugins are already in the HTML.
   transformIndexHtml: { order: 'post', handler: withDevCsp },

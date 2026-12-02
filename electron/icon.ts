@@ -28,7 +28,7 @@ function sdistRoundedBox(px: number, py: number, cx: number, cy: number, hw: num
   return Math.hypot(dx, dy) - radius;
 }
 
-/** Renders the Research Buddy robot icon at `size × size` as a valid RGBA PNG buffer. */
+/** Renders the Agila robot icon at `size × size` as a valid RGBA PNG buffer. */
 export function renderBotPng(size = 32): Buffer {
   const raw = Buffer.alloc(size * (1 + size * 4));
   const scale = size / 512;
