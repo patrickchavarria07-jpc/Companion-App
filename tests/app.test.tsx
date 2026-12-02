@@ -570,6 +570,8 @@ describe('App and SettingsView', () => {
     await act(async () => { (container.querySelector('button[aria-label="Remove image chart.png"]') as HTMLButtonElement).click(); });
     expect(container.querySelector('.pending-image')).toBeNull();
     expect(URL.revokeObjectURL).toHaveBeenCalled();
+    expect(container.querySelector('.status')?.textContent).toBe('');
+    expect(container.querySelector('.attachment span')?.textContent).toBe('📄 notes.txt');
   });
 
   it('moves a pasted screenshot into the sent message and keeps it for follow-up questions', async () => {
@@ -660,6 +662,45 @@ describe('App and SettingsView', () => {
     expect(payload[0]).toEqual({
       role: 'user', content: 'Describe the attached image(s).\n\n[Image(s) not included in this request: chart.png]',
     });
+  });
+
+  it('clears screenshot guidance only after the final pending screenshot is removed', async () => {
+    await renderOpenedApp();
+    const add = container.querySelector<HTMLButtonElement>('button[aria-label="Ask about copied text or screenshot"]')!;
+    await act(async () => { add.click(); });
+    await flush();
+    await act(async () => { add.click(); });
+    await flush();
+    expect(container.querySelectorAll('.pending-image')).toHaveLength(2);
+    expect(container.querySelector('.status')?.textContent).toContain('Screenshot added');
+
+    await act(async () => { container.querySelector<HTMLButtonElement>('.pending-image button')!.click(); });
+    expect(container.querySelectorAll('.pending-image')).toHaveLength(1);
+    expect(container.querySelector('.status')?.textContent).toContain('Screenshot added');
+
+    await act(async () => { container.querySelector<HTMLButtonElement>('.pending-image button')!.click(); });
+    expect(container.querySelector('.pending-image')).toBeNull();
+    expect(container.querySelector('.status')?.textContent).toBe('');
+    expect(URL.revokeObjectURL).toHaveBeenCalledTimes(2);
+    expect(container.querySelector<HTMLButtonElement>('.composer button[type="submit"]')!.disabled).toBe(true);
+  });
+
+  it('preserves unrelated chat status when removing a pending image after retrying a reply', async () => {
+    vi.mocked(buddyMock.conversations).mockResolvedValueOnce({ conversations: [], activeId: 'retry-image' });
+    vi.mocked(buddyMock.loadConversation).mockResolvedValueOnce(savedConversation('retry-image', 'Question', 'Answer'));
+    vi.mocked(buddyMock.chat).mockResolvedValueOnce({ text: 'New answer', trimmed: 2 });
+    await renderOpenedApp();
+    await flush();
+    await act(async () => { container.querySelector<HTMLButtonElement>('button[aria-label="Ask about copied text or screenshot"]')!.click(); });
+    await flush();
+    await act(async () => { container.querySelector<HTMLButtonElement>('button[aria-label="Regenerate reply"]')!.click(); });
+    await flush();
+    const status = container.querySelector('.status')?.textContent;
+    expect(status).toContain('Older messages');
+    expect(container.querySelector('.pending-image')).not.toBeNull();
+    await act(async () => { container.querySelector<HTMLButtonElement>('.pending-image button')!.click(); });
+    expect(container.querySelector('.pending-image')).toBeNull();
+    expect(container.querySelector('.status')?.textContent).toBe(status);
   });
 
   it('adds a clipboard screenshot from the clipboard button and the global shortcut', async () => {

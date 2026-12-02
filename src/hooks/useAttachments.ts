@@ -6,6 +6,8 @@ import type { AttachedImage } from '../types';
 import type { Activity } from './useActivity';
 
 export const busyDropMessage = 'Wait for the current task to finish before attaching files.';
+const imageReadyStatus = 'Image ready. Ask a question about it and press Send.';
+const screenshotReadyStatus = 'Screenshot added. Ask a question about it and press Send.';
 const tooManyImages = `You can send up to ${imageLimits.perMessage} images with one message.`;
 
 /** Whether a dropped, picked, or pasted file should be handled as an image. */
@@ -77,7 +79,7 @@ export function useAttachments(activity: Activity, onStart: () => Promise<void> 
       setBusy(false);
       setStatus(wasCancelled
         ? 'Attachment cancelled.'
-        : addedImages ? 'Image ready. Ask a question about it and press Send.' : '');
+        : addedImages ? imageReadyStatus : '');
     }
   }
 
@@ -94,7 +96,7 @@ export function useAttachments(activity: Activity, onStart: () => Promise<void> 
       const image = toAttachedImage('Clipboard image.jpg', payload);
       setImages(current => [...current, image]);
       setError('');
-      setStatus('Screenshot added. Ask a question about it and press Send.');
+      setStatus(screenshotReadyStatus);
     } catch (err) {
       setError(errorText(err));
     }
@@ -112,8 +114,16 @@ export function useAttachments(activity: Activity, onStart: () => Promise<void> 
 
   function removeImage(id: string) {
     const image = imagesRef.current.find(item => item.id === id);
-    if (image) releaseImage(image);
-    setImages(current => current.filter(item => item.id !== id));
+    if (!image) return;
+    releaseImage(image);
+    const remaining = imagesRef.current.filter(item => item.id !== id);
+    imagesRef.current = remaining;
+    setImages(remaining);
+    // This status describes pending images, not the last attachment action.
+    // Preserve it while another image remains, and never erase unrelated task status.
+    if (!remaining.length && (activity.status === imageReadyStatus || activity.status === screenshotReadyStatus)) {
+      activity.setStatus('');
+    }
   }
 
   /** Called when the pending images were sent: they now belong to the message, so keep their thumbnails. */
