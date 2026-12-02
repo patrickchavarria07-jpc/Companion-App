@@ -18,7 +18,7 @@ export function readPdfInUtilityProcess(
   if (signal?.aborted) return Promise.reject(abortError(signal));
   return new Promise((resolve, reject) => {
     const child = utilityProcess.fork(join(__dirname, 'pdf-worker.js'), [], {
-      serviceName: 'Research Buddy PDF reader',
+      serviceName: 'Agila PDF reader',
       stdio: 'ignore',
     });
     let settled = false;

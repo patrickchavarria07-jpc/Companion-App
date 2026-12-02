@@ -1,6 +1,6 @@
 import { useCallback, useEffect, useRef, useState, type DragEvent } from 'react';
 import { flushSync } from 'react-dom';
-import type { Settings } from '../shared/protocol';
+import { appName, appTagline, type Settings } from '../shared/protocol';
 import { api, errorText, providerNames } from './api';
 import { Bot } from './Bot';
 import { Composer } from './components/Composer';
@@ -229,7 +229,7 @@ export default function App() {
 
       {confirmQuit && (
         <div className="confirm-bar" role="alert">
-          <span>Quit Research Buddy? Your chats are saved; attached documents will need re-attaching.</span>
+          <span>Quit {appName}? Your chats are saved; attached documents will need re-attaching.</span>
           <div className="confirm-actions">
             <button type="button" className="secondary" onClick={() => { setConfirmQuit(false); api.hide(); }}>Hide to tray</button>
             <button type="button" className="danger-btn" onClick={() => api.quit()}>Quit</button>
@@ -286,6 +286,7 @@ export default function App() {
           empty={(
             <div className="welcome">
               <Bot />
+              <p className="tagline">{appName} · {appTagline}</p>
               <h2>What are you exploring?</h2>
               <p>Ask a research question, or drop a PDF, image, Markdown, CSV, or text file to discuss it here. You can also paste a screenshot.</p>
               {(attachments.files.length > 0 || attachments.images.length > 0) && (

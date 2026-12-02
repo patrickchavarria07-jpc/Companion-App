@@ -1,4 +1,5 @@
 import { useEffect, useState, type ReactNode } from 'react';
+import { appName } from '../../shared/protocol';
 import { Markdown } from '../Markdown';
 import type { AttachedImage, ChatMessage } from '../types';
 
@@ -101,7 +102,7 @@ export function MessageList({ messages, answer, busy, empty, onRetry, onResend, 
       {messages.map(message => (
         <article className={'message ' + message.role} key={message.id}>
           <div className="message-head">
-            <strong>{message.role === 'user' ? 'You' : 'Buddy'}</strong>
+            <strong>{message.role === 'user' ? 'You' : appName}</strong>
             <div className="message-tools">
               {message.role === 'assistant' && (
                 <>
@@ -195,7 +196,7 @@ export function MessageList({ messages, answer, busy, empty, onRetry, onResend, 
       ))}
       {answer && (
         <article className="message assistant">
-          <strong>Buddy</strong>
+          <strong>{appName}</strong>
           <Markdown text={answer} />
         </article>
       )}

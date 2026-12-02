@@ -1,6 +1,6 @@
 # Architecture
 
-Research Buddy is an Electron app with three kinds of processes and one shared type module.
+Agila (Always-on Guide, Insight & Logical Assistant, formerly Research Buddy) is an Electron app with three kinds of processes and one shared type module. User-facing names come from `appName` and `appTagline` in `shared/protocol.ts`. Internal identifiers such as `window.buddy`, the `Buddy` type, and the `buddy:*` IPC channels keep their original names.
 
 ```
 ┌──────────────────────────── main process (electron/main.ts) ─────────────────────────────┐
@@ -30,6 +30,7 @@ Research Buddy is an Electron app with three kinds of processes and one shared t
 | `electron/web-search.ts` | Queries Tavily with bounded excerpts, contextualizing short follow-ups and condensing >400-char prompts. |
 | `electron/settings.ts` | Serialized atomic reads/writes of `settings.json` in userData, encrypting provider and Tavily API keys with `safeStorage` and surfacing recovery notices when corrupt files are reset. Saved system prompts (`SavedPrompt`, global across providers, ≤ 20) are validated here. `composeSystemPrompt` (shared) builds the effective prompt: the built-in `defaultPrompt` followed by the active prompt's text, or that text alone when `replace` is set. Legacy per-provider `systemPrompt` values are migrated once to `replace` prompts. |
 | `electron/conversations.ts` | Conversation store in `userData/conversations/`: one `c-<id>.json` per conversation plus an `index.json` of summaries (rebuilt from the files if missing or corrupt). Serialized atomic writes, untrusted-JSON normalization, id validation (ids are file names), and one-time migration of the legacy single `history.json`. Attachment *text* is intentionally not persisted (it stays in memory only, like the security model assumes); only message text, attachment names, and image names and sizes survive a restart. Image pixels are never written to disk. |
+| `electron/rename.ts` | `migrateUserData` runs before the app is ready. It moves `<appData>/Research Buddy` to `<appData>/Agila`, or copies just the app's files (settings, chats, window state, and the `Local State` key file that unlocks saved keys on Windows) when the old folder is locked. It never overwrites existing data and never throws. `build.appId` is unchanged, so installers upgrade in place. |
 | `electron/window-state.ts`, `icon.ts` | Computes clamped window/anchor bounds, persists widget position, and renders the RGBA PNG icon. |
 | `src/App.tsx` | Composes the panel: view switching (chat / chats / settings), the Escape key, quit confirmation, and wiring between hooks and components. |
 | `src/hooks/` | State and side effects: `useChat` (messages, streaming, Send/Retry/Edit through one `runTurn`), `useConversations` (restore on launch, debounced autosave with flush-before-switch, open/rename/delete), `useAttachments` (extraction and cancel), `useActivity` (shared busy lock, status, error), `useAutoScroll`, `useWindowDrag`. |

@@ -69,6 +69,7 @@ button:focus-visible, input:focus-visible, textarea:focus-visible, select:focus-
 .welcome { text-align: center; margin: 52px auto 20px; max-width: 280px; }
 .welcome h2, .settings h2 { margin: 14px 0 6px; font-size: 20px; letter-spacing: -.35px; }
 .welcome p, .hint { color: var(--muted); font-size: 13px; line-height: 1.5; }
+.welcome p.tagline { margin: 10px 0 0; color: var(--accent); font-size: 11px; font-weight: 650; letter-spacing: .3px; text-transform: uppercase; }
 .message {
   border-radius: 12px; background: #202b40; padding: 9px 12px; margin: 0 22px 10px 0;
   font-size: 13px; line-height: 1.55; overflow-wrap: anywhere;

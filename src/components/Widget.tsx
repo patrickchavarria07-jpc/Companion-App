@@ -1,4 +1,5 @@
 import type { DragEvent, PointerEvent } from 'react';
+import { appName } from '../../shared/protocol';
 import { Bot } from '../Bot';
 
 type BotHandlers = {
@@ -19,7 +20,7 @@ export function Widget({ className, title, dropHandlers, botHandlers }: {
 }) {
   return (
     <main className={className} {...dropHandlers}>
-      <button className="buddy-button" aria-label="Open Research Buddy" title={title} {...botHandlers}>
+      <button className="buddy-button" aria-label={'Open ' + appName} title={title} {...botHandlers}>
         <Bot />
       </button>
     </main>

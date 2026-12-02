@@ -136,7 +136,7 @@ afterEach(async () => {
 
 async function renderOpenedApp() {
   await act(async () => { root.render(<App />); });
-  const openBtn = container.querySelector('button[aria-label="Open Research Buddy"]') as HTMLButtonElement;
+  const openBtn = container.querySelector('button[aria-label="Open Agila"]') as HTMLButtonElement;
   expect(openBtn).toBeTruthy();
   await act(async () => { openBtn.click(); });
 }
@@ -247,6 +247,17 @@ describe('App and SettingsView', () => {
       tavilyApiKey: 'tvly-new-secret',
       ollamaHost: 'gpu-box:11434',
     }));
+  });
+
+  it('shows the Agila name, tagline, and reply label', async () => {
+    await renderOpenedApp();
+    expect(container.querySelector('.identity h1')?.textContent).toBe('Agila');
+    expect(container.querySelector('.identity h1')?.getAttribute('title')).toBe('Always-on Guide, Insight & Logical Assistant');
+    expect(container.querySelector('.welcome .tagline')?.textContent).toBe('Agila · Always-on Guide, Insight & Logical Assistant');
+    const textarea = container.querySelector('textarea[aria-label="Your message"]') as HTMLTextAreaElement;
+    await act(async () => { setInputValue(textarea, 'Hello'); });
+    await act(async () => { [...container.querySelectorAll<HTMLButtonElement>('button')].find(btn => btn.textContent === 'Send')!.click(); });
+    expect(container.querySelector('.message.assistant strong')?.textContent).toBe('Agila');
   });
 
   it('keeps the built-in prompt visible and saves your own prompts on top of it', async () => {

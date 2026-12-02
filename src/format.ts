@@ -1,4 +1,4 @@
-import type { StoredMessage, Usage } from '../shared/protocol';
+import { appName, type StoredMessage, type Usage } from '../shared/protocol';
 import type { ChatMessage } from './types';
 
 /** Renders token accounting from a provider into a short status string. */
@@ -23,10 +23,10 @@ export function toStored(message: ChatMessage): StoredMessage {
   };
 }
 
-export function formatMarkdownExport(messages: ChatMessage[], title = 'Research Buddy Conversation'): string {
+export function formatMarkdownExport(messages: ChatMessage[], title = appName + ' conversation'): string {
   const lines = ['# ' + title, ''];
   for (const message of messages) {
-    lines.push(message.role === 'user' ? '## You' : '## Buddy', '');
+    lines.push(message.role === 'user' ? '## You' : '## ' + appName, '');
     message.images?.forEach(image => lines.push(`*[Image: ${image.name}]*`, ''));
     lines.push(message.content);
     if (message.sources?.length) {
@@ -44,7 +44,7 @@ export function downloadMarkdown(messages: ChatMessage[], title?: string) {
   const url = URL.createObjectURL(blob);
   const link = document.createElement('a');
   link.href = url;
-  link.download = `research-buddy-${new Date().toISOString().slice(0, 10)}.md`;
+  link.download = `agila-${new Date().toISOString().slice(0, 10)}.md`;
   link.click();
   setTimeout(() => URL.revokeObjectURL(url), 1000);
 }
