@@ -91,6 +91,7 @@ const buddyMock: Buddy = {
   deleteConversation: vi.fn(async () => {}),
   setActiveConversation: vi.fn(async () => {}),
   clipboard: vi.fn(async () => ''),
+  writeClipboard: vi.fn(async () => {}),
   onChunk: callback => {
     chunkListeners.push(callback);
     return () => { chunkListeners = chunkListeners.filter(item => item !== callback); };
@@ -158,6 +159,34 @@ function setInputValue(element: HTMLInputElement | HTMLTextAreaElement | HTMLSel
 }
 
 describe('App and SettingsView', () => {
+  it('copies the exact reply through the native clipboard bridge and confirms success', async () => {
+    const content = '**Pythagorean theorem**\n\n$a^2 + b^2 = c^2$';
+    vi.mocked(buddyMock.conversations).mockResolvedValueOnce({ conversations: [], activeId: 'copy-test' });
+    vi.mocked(buddyMock.loadConversation).mockResolvedValueOnce(savedConversation('copy-test', 'Explain it', content));
+    await renderOpenedApp();
+    await flush();
+
+    const button = container.querySelector<HTMLButtonElement>('button[aria-label="Copy reply"]')!;
+    expect(button).toBeTruthy();
+    await act(async () => { button.click(); });
+    expect(buddyMock.writeClipboard).toHaveBeenCalledExactlyOnceWith(content);
+    expect(button.textContent).toBe('Copied');
+  });
+
+  it('shows an error rather than success when the native clipboard write fails', async () => {
+    vi.mocked(buddyMock.conversations).mockResolvedValueOnce({ conversations: [], activeId: 'copy-error' });
+    vi.mocked(buddyMock.loadConversation).mockResolvedValueOnce(savedConversation('copy-error', 'Question', 'Answer'));
+    vi.mocked(buddyMock.writeClipboard).mockRejectedValueOnce(new Error('Clipboard unavailable'));
+    await renderOpenedApp();
+    await flush();
+
+    const button = container.querySelector<HTMLButtonElement>('button[aria-label="Copy reply"]')!;
+    await act(async () => { button.click(); });
+    expect(buddyMock.writeClipboard).toHaveBeenCalledExactlyOnceWith('Answer');
+    expect(button.textContent).toBe('Copy');
+    expect(container.textContent).toContain('Could not copy to the clipboard.');
+  });
+
   it('streams a web-search reply, renders linked inline citations, and confirms before clearing or quitting', async () => {
     await renderOpenedApp();
 

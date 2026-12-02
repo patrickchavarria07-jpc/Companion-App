@@ -1,6 +1,7 @@
 import { useEffect, useState, type ReactNode } from 'react';
 import { appName } from '../../shared/protocol';
 import { Markdown } from '../Markdown';
+import { api } from '../api';
 import type { AttachedImage, ChatMessage } from '../types';
 
 /** Thumbnails of the images a user message was sent with. */
@@ -70,7 +71,7 @@ export function MessageList({ messages, answer, busy, empty, onRetry, onResend, 
 
   async function copy(id: string, content: string) {
     try {
-      await navigator.clipboard.writeText(content);
+      await api.writeClipboard(content);
       setCopiedId(id);
       setTimeout(() => setCopiedId(current => (current === id ? '' : current)), 1500);
     } catch {
