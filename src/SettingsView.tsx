@@ -1,12 +1,12 @@
 import { useEffect, useState, type FormEvent } from 'react';
 import {
-  envKeyName, models, requiresApiKey, usesApiKey, type KeySource, type Provider, type Settings,
+  envKeyName, models, requiresApiKey, usesApiKey, type KeySource, type Provider, type SavedPrompt, type Settings,
 } from '../shared/protocol';
 import { api, errorText, providerNames } from './api';
+import { PromptSettings } from './components/PromptSettings';
 
 type ProviderDraft = {
   model: string;
-  systemPrompt: string;
   keySource: KeySource;
   apiKey: string;
   clearKey: boolean;
@@ -15,7 +15,6 @@ type ProviderDraft = {
 function toDraft(settings: Settings): ProviderDraft {
   return {
     model: settings.model,
-    systemPrompt: settings.systemPrompt,
     keySource: settings.keySource,
     apiKey: '',
     clearKey: false,
@@ -41,6 +40,9 @@ export function SettingsView({
   const [ollamaHost, setOllamaHost] = useState(initial?.ollamaHost ?? '');
   const [customBaseUrl, setCustomBaseUrl] = useState(initial?.customBaseUrl ?? '');
   const [wasReset, setWasReset] = useState(Boolean(initial?.wasReset));
+  // Saved prompts are shared by every provider, so they live outside the per-provider drafts.
+  const [prompts, setPrompts] = useState<SavedPrompt[]>(initial?.prompts ?? []);
+  const [activePromptId, setActivePromptId] = useState<string | null>(initial?.activePromptId ?? null);
   const [working, setWorking] = useState(false);
   const [error, setError] = useState('');
 
@@ -53,6 +55,8 @@ export function SettingsView({
       setOllamaHost(loaded.ollamaHost);
       setCustomBaseUrl(loaded.customBaseUrl);
       setWasReset(Boolean(loaded.wasReset));
+      setPrompts(loaded.prompts);
+      setActivePromptId(loaded.activePromptId);
     }).catch(err => setError(errorText(err)));
   }, [provider]);
 
@@ -90,7 +94,8 @@ export function SettingsView({
       const saved = await api.save({
         provider,
         model: active.model,
-        systemPrompt: active.systemPrompt,
+        prompts,
+        activePromptId,
         apiKey: active.apiKey,
         clearKey: active.clearKey,
         tavilyApiKey: tavilyKey,
@@ -225,15 +230,11 @@ export function SettingsView({
                 /> Remove saved Tavily key
               </label>
             )}
-            <label>System prompt
-              <textarea
-                rows={4}
-                maxLength={8000}
-                value={active.systemPrompt}
-                placeholder="Leave blank to use the default prompt."
-                onChange={event => patchActive({ systemPrompt: event.target.value })}
-              />
-            </label>
+            <PromptSettings
+              prompts={prompts}
+              activeId={activePromptId}
+              onChange={(next, id) => { setPrompts(next); setActivePromptId(id); }}
+            />
             <div className="settings-actions">
               <button className="primary">{working ? 'Working…' : 'Save settings'}</button>
               {onCancel && (

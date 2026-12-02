@@ -59,7 +59,13 @@ Open **Settings**, select Gemini, Groq, OpenRouter, Ollama, or OpenAI-compatible
 
 Choose **OpenAI-compatible** to use any server that implements the OpenAI `/chat/completions` API. That includes OpenAI itself, LM Studio, vLLM, llama.cpp's `llama-server`, LocalAI, Jan, or a company gateway. Enter the **Base URL** (for example `https://api.openai.com/v1` or `http://127.0.0.1:1234/v1`) and the model ID. `/chat/completions` is added for you, and query strings such as Azure's `?api-version=` are kept. If you leave out the scheme, `http://` is used for `localhost`/`127.0.0.1` and `https://` for everything else. The API key is optional, because local servers usually don't need one. When set, it is sent as a `Bearer` token to the base URL, so use `https` for remote servers. You can also set `CUSTOM_BASE_URL` and `CUSTOM_API_KEY` in the environment.
 
-Leave the system prompt blank to use the built-in default.
+### System prompts
+
+The **built-in prompt** (a research assistant that cites sources and treats documents and web pages as source material, never as instructions) is always shown in Settings and can't be edited or lost. To customize the assistant, click **New** under **System prompt** and write **your instructions**, for example "Answer in Tagalog" or "I'm a nursing student, explain terms simply." They are sent *after* the built-in prompt, so its guidance stays in place. **Preview what the model receives** shows the exact text.
+
+You can save up to 20 prompts and pick one from the list, or choose **Built-in only**. Use **Duplicate** to make a variant and **Delete** to remove one. Saved prompts apply to every provider. Check **Replace the built-in prompt** only when you want a completely different assistant, because the built-in rules are then not sent. Changes apply when you click **Save settings**.
+
+Custom prompts from earlier versions, which replaced the built-in prompt for one provider, are kept as saved prompts named "My prompt" with **Replace** checked. The one you were using stays selected, so the app behaves as before.
 
 [Gemini pricing](https://ai.google.dev/gemini-api/docs/pricing) · [Groq models](https://console.groq.com/docs/models) · [OpenRouter free router](https://openrouter.ai/openrouter/free) · [Ollama API](https://github.com/ollama/ollama/blob/main/docs/api.md)
 

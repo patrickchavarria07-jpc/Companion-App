@@ -2,7 +2,7 @@ import { mkdtemp, readdir, readFile, rm, writeFile } from 'node:fs/promises';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
-import { defaultPrompt, models } from '../shared/protocol';
+import { defaultPrompt, models, userInstructionsHeading } from '../shared/protocol';
 
 const state = vi.hoisted(() => ({ dir: '', encryption: true }));
 
@@ -18,7 +18,8 @@ vi.mock('electron', () => ({
 
 const { getKey, getSearchKey, getSettings, parseConfig, saveSettings } = await import('../electron/settings');
 const file = () => join(state.dir, 'settings.json');
-const update = { provider: 'groq' as const, model: 'm', systemPrompt: '', apiKey: '', clearKey: false };
+const update = { provider: 'groq' as const, model: 'm', apiKey: '', clearKey: false };
+const tagalog = { id: 'p1', name: 'Tagalog', text: 'Answer in Tagalog.', replace: false };
 
 beforeEach(async () => {
   state.dir = await mkdtemp(join(tmpdir(), 'buddy-settings-'));
@@ -36,6 +37,8 @@ describe('settings', () => {
     expect(await getSettings()).toEqual({
       provider: 'gemini',
       model: models.gemini,
+      prompts: [],
+      activePromptId: null,
       systemPrompt: defaultPrompt,
       keySource: 'none',
       searchKeySource: 'none',
@@ -48,7 +51,8 @@ describe('settings', () => {
     const saved = await saveSettings({
       ...update,
       model: ' llama-3 ',
-      systemPrompt: 'Custom',
+      prompts: [tagalog],
+      activePromptId: 'p1',
       apiKey: ' gsk_123 ',
       tavilyApiKey: ' tvly-abc ',
       ollamaHost: ' gpu-box:11434 ',
@@ -56,7 +60,9 @@ describe('settings', () => {
     expect(saved).toEqual({
       provider: 'groq',
       model: 'llama-3',
-      systemPrompt: 'Custom',
+      prompts: [tagalog],
+      activePromptId: 'p1',
+      systemPrompt: `${defaultPrompt}\n\n${userInstructionsHeading}\nAnswer in Tagalog.`,
       keySource: 'saved',
       searchKeySource: 'saved',
       ollamaHost: 'gpu-box:11434',
@@ -122,8 +128,67 @@ describe('settings', () => {
     await expect(saveSettings({ ...custom, customBaseUrl: 5 as unknown as string })).rejects.toThrow('Enter a valid');
   });
 
-  it('treats a blank system prompt as the default prompt', async () => {
-    expect((await saveSettings({ ...update, systemPrompt: '   ' })).systemPrompt).toBe(defaultPrompt);
+  it('keeps saved prompts for every provider and adds them after the built-in prompt unless replacing it', async () => {
+    const strict = { id: 'p2', name: '  Strict   reviewer ', text: 'You are a strict peer reviewer.', replace: true };
+    await saveSettings({ ...update, prompts: [tagalog, strict], activePromptId: 'p2' });
+    const other = await getSettings('ollama');
+    expect(other.prompts.map(prompt => prompt.name)).toEqual(['Tagalog', 'Strict reviewer']);
+    expect(other.systemPrompt).toBe('You are a strict peer reviewer.');
+
+    // Leaving prompts out of an update keeps them; switching back to the built-in prompt keeps the list.
+    expect((await saveSettings({ ...update, model: 'x' })).activePromptId).toBe('p2');
+    const builtIn = await saveSettings({ ...update, activePromptId: null });
+    expect(builtIn.systemPrompt).toBe(defaultPrompt);
+    expect(builtIn.prompts).toHaveLength(2);
+
+    // An empty saved prompt falls back to the built-in one.
+    const empty = await saveSettings({ ...update, prompts: [{ ...tagalog, text: '   ' }], activePromptId: 'p1' });
+    expect(empty.systemPrompt).toBe(defaultPrompt);
+
+    // Deleting the active prompt resets to the built-in prompt.
+    const deleted = await saveSettings({ ...update, prompts: [] });
+    expect(deleted).toMatchObject({ prompts: [], activePromptId: null, systemPrompt: defaultPrompt });
+  });
+
+  it('rejects malformed saved prompts', async () => {
+    const bad = (prompts: unknown, activePromptId: unknown = null) =>
+      saveSettings({ ...update, prompts: prompts as never, activePromptId: activePromptId as never });
+    await expect(bad('nope')).rejects.toThrow('saved prompts');
+    await expect(bad([{ ...tagalog, id: '../x' }])).rejects.toThrow('saved prompts');
+    await expect(bad([{ ...tagalog, text: 'x'.repeat(8001) }])).rejects.toThrow('saved prompts');
+    await expect(bad([tagalog, tagalog])).rejects.toThrow('saved prompts');
+    await expect(bad(Array.from({ length: 21 }, (_, i) => ({ ...tagalog, id: 'p' + i })))).rejects.toThrow('saved prompts');
+    await expect(bad([tagalog], 'missing')).rejects.toThrow('saved prompts');
+    await expect(bad([tagalog], 5)).rejects.toThrow('saved prompts');
+    expect((await bad([{ ...tagalog, name: '   ' }])).prompts[0].name).toBe('Untitled prompt');
+  });
+
+  it('turns per-provider prompts from earlier versions into saved prompts that keep replacing the built-in one', async () => {
+    await writeFile(file(), JSON.stringify({
+      provider: 'groq',
+      profiles: {
+        gemini: { model: 'g', systemPrompt: 'Be brief.' },
+        groq: { model: 'q', systemPrompt: 'Be brief.' },
+        ollama: { model: 'o', systemPrompt: 'Talk like a pirate.' },
+        openrouter: { model: 'r', systemPrompt: defaultPrompt },
+      },
+    }));
+    const migrated = await getSettings();
+    expect(migrated.prompts).toEqual([
+      { id: 'migrated-groq', name: 'My prompt (Groq)', text: 'Be brief.', replace: true },
+      { id: 'migrated-ollama', name: 'My prompt (Ollama)', text: 'Talk like a pirate.', replace: true },
+    ]);
+    expect(migrated.activePromptId).toBe('migrated-groq');
+    expect(migrated.systemPrompt).toBe('Be brief.');
+
+    // Saving writes the new format, so the migration only happens once.
+    await saveSettings({ ...update, activePromptId: null });
+    const stored = JSON.parse(await readFile(file(), 'utf8'));
+    expect(stored.profiles.groq).not.toHaveProperty('systemPrompt');
+    expect(stored.prompts).toHaveLength(2);
+
+    expect(parseConfig({ profiles: { gemini: { systemPrompt: 'Solo.' } } })?.prompts)
+      .toEqual([{ id: 'migrated-gemini', name: 'My prompt', text: 'Solo.', replace: true }]);
   });
 
   it('rejects invalid updates including malformed ollamaHost or Tavily keys', async () => {
@@ -169,6 +234,13 @@ describe('settings', () => {
     expect(await getSettings('groq')).toMatchObject({
       provider: 'groq', model: models.groq, systemPrompt: defaultPrompt, keySource: 'saved',
     });
+    await writeFile(file(), JSON.stringify({
+      prompts: [{ id: 'a', name: 'A', text: 'x' }, { id: 'a', name: 'dup', text: 'y' }, { id: 'b c', name: 'B', text: '' }, 7],
+      activePromptId: 'gone',
+    }));
+    expect(await getSettings()).toMatchObject({
+      prompts: [{ id: 'a', name: 'A', text: 'x', replace: false }], activePromptId: null, systemPrompt: defaultPrompt,
+    });
   });
 });
 
@@ -176,6 +248,6 @@ describe('parseConfig', () => {
   it('returns undefined for non-objects and fills missing profiles', () => {
     expect(parseConfig(null)).toBeUndefined();
     expect(parseConfig([])).toBeUndefined();
-    expect(parseConfig({})).toEqual({ provider: 'gemini', profiles: {} });
+    expect(parseConfig({})).toEqual({ provider: 'gemini', profiles: {}, prompts: [] });
   });
 });
