@@ -122,8 +122,9 @@ export function PromptSettings({
           )}
           {!active.text.trim() && <p className="hint">This prompt is empty, so only the built-in prompt is sent.</p>}
           <details className="prompt-preview">
-            <summary>Preview what the model receives</summary>
+            <summary>Preview base system prompt</summary>
             <pre>{composeSystemPrompt(active)}</pre>
+            <p className="hint">Relevant geometry turns can add diagram-format guidance when using the built-in prompt. Web search adds citation guidance. These additions do not change your saved prompt.</p>
           </details>
         </>
       ) : (
