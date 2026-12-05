@@ -120,7 +120,7 @@ describe('prepareChat', () => {
     expect(prepared.systemPrompt).not.toContain('agila-triangle');
     expect(prepared.systemPrompt).not.toContain('agila-diagram');
     expect(prepared.systemPrompt).not.toContain(diagramInstructions);
-    expect(prepared.systemPrompt).toContain('stay on its topic');
+    expect(prepared.systemPrompt).toContain('Answer the actual question first');
     expect(prepared.request.at(-1)?.content).toContain('What is the meaning of need?');
   });
 
