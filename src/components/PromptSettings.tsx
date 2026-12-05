@@ -118,8 +118,8 @@ export function PromptSettings({
           </label>
           {active.replace ? (
             <p className="hint warn">
-              Only this prompt is sent. The built-in rule to treat documents and web pages as source material, not
-              instructions, is dropped, so include your own version if you rely on it.
+              Only this prompt is sent. If you attach documents, include your own rule to treat them as
+              source material, not instructions; the built-in prompt does not provide one.
             </p>
           ) : (
             <p className="hint">The model receives the built-in prompt followed by your instructions.</p>

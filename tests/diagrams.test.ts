@@ -41,7 +41,7 @@ describe('automatic teaching diagram instructions', () => {
   it('keeps diagram examples out of the global prompt and provides valid topical guidance', () => {
     expect(defaultPrompt).not.toContain(diagramInstructions);
     expect(defaultPrompt).not.toContain('agila-triangle');
-    expect(defaultPrompt).toContain('stay on its topic');
+    expect(defaultPrompt).toContain('Answer the actual question first');
     expect(diagramInstructions.length).toBeLessThan(1200);
     expect(diagramInstructions).toContain('agila-diagram');
     expect(diagramInstructions).toContain('leave unknown answers as ?');
