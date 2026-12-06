@@ -23,6 +23,8 @@
     "dist": "npm run build && electron-builder"
   },
   "dependencies": {
+    "fast-xml-parser": "^5.12.1",
+    "fflate": "^0.8.3",
     "pdfjs-dist": "^6.5.438"
   },
   "devDependencies": {

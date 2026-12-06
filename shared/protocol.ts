@@ -78,7 +78,19 @@ export const textExtensions = [
 ] as const;
 /** Images are decoded and re-encoded as JPEG in the sandboxed renderer, then sent to vision-capable models. */
 export const imageExtensions = ['.png', '.jpg', '.jpeg', '.webp', '.gif', '.bmp'] as const;
-export const supportedExtensions = ['.pdf', ...textExtensions, ...imageExtensions] as const;
+/**
+ * Office and e-book formats. These are ZIP archives of XML, so their text is extracted in an
+ * isolated utility process (like PDFs) and injected into the conversation as source material.
+ * Supported: Word (`.docx`), Excel (`.xlsx`), PowerPoint (`.pptx`), and EPUB (`.epub`).
+ */
+export const officeExtensions = ['.docx', '.xlsx', '.pptx', '.epub'] as const;
+export const supportedExtensions = ['.pdf', ...textExtensions, ...imageExtensions, ...officeExtensions] as const;
+
+/** Whether a file name has a supported Office/EPUB extension. */
+export const isOfficeExtension = (name: string): boolean => {
+  const lower = name.toLowerCase();
+  return officeExtensions.some(extension => lower.endsWith(extension));
+};
 
 export const imageLimits = {
   /** Longest side, in pixels, after downscaling. */

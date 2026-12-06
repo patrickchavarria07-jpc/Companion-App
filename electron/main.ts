@@ -2,7 +2,7 @@ import {
   app, BrowserWindow, clipboard, dialog, globalShortcut, ipcMain, Menu, screen, shell, Tray,
 } from 'electron';
 import { realpath } from 'node:fs/promises';
-import { join } from 'node:path';
+import { extname, join } from 'node:path';
 import { loadEnvFile } from 'node:process';
 import { setTimeout as delay } from 'node:timers/promises';
 import { AttachmentStore } from './attachments';
@@ -13,6 +13,7 @@ import type { Theme } from '../shared/themes';
 import { themeIcon } from './theme-icon';
 import { fitJpeg } from '../shared/images';
 import { readPdfInUtilityProcess } from './pdf-process';
+import { readOfficeInUtilityProcess } from './office-process';
 import { migrateUserData } from './rename';
 import { streamReply } from './provider';
 import { getKey, getSearchKey, getSettings, isProvider, saveSettings } from './settings';
@@ -443,6 +444,7 @@ handle('buddy:attach', async input => {
       path,
       bytes => readPdfInUtilityProcess(bytes, controller.signal),
       controller.signal,
+      bytes => readOfficeInUtilityProcess(bytes, extname(path).toLowerCase(), controller.signal),
     );
     if (started !== session) throw new Error('The window reloaded. Attach the file again.');
     return attachments.add(name, text, resolved);

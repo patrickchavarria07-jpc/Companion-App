@@ -2,7 +2,7 @@
 
 **Always-on Guide, Insight & Logical Assistant.** *Agila* is Filipino for "eagle".
 
-Agila is a floating Electron desktop companion for asking questions, searching the web, and analyzing images (`.png`, `.jpg`, `.webp`, `.gif`, `.bmp`, screenshots), PDF, or plain-text research files (`.pdf`, `.txt`, `.md`, `.csv`, `.tsv`, `.json`, `.bib`, `.tex`, `.yaml`, `.log`). (The repository is named Companion-App. The app was previously called Research Buddy; see [Renamed from Research Buddy](#renamed-from-research-buddy).)
+Agila is a floating Electron desktop companion for asking questions, searching the web, and analyzing images (`.png`, `.jpg`, `.webp`, `.gif`, `.bmp`, screenshots), PDF, Office documents (`.docx`, `.xlsx`, `.pptx`), EPUB books (`.epub`), or plain-text research files (`.txt`, `.md`, `.csv`, `.tsv`, `.json`, `.bib`, `.tex`, `.yaml`, `.log`). (The repository is named Companion-App. The app was previously called Research Buddy; see [Renamed from Research Buddy](#renamed-from-research-buddy).)
 
 ## Run locally
 
@@ -17,7 +17,7 @@ On Windows PowerShell, use `npm.cmd` if script execution is disabled.
 
 Drag the bot to move it. Click it (or press `Ctrl+Shift+Space` / `Cmd+Shift+Space`) to open or toggle chat, and drag the panel by its header. Press `Escape` to close Settings or collapse the panel. Use the system tray icon (or the **Hide to tray** option when closing) to hide the floating widget temporarily without losing your active session.
 
-Drop a PDF, image, or text file onto the bot or panel, or use the `＋` attachment button; click **Cancel** if you need to stop a slow extraction. Files with the same name from different folders are numbered, for example `notes (2).txt`. Once extraction finishes, ask a question or use **Summarize attachments**.
+Drop a PDF, Office/EPUB document, image, or text file onto the bot or panel, or use the `＋` attachment button; click **Cancel** if you need to stop a slow extraction. Files with the same name from different folders are numbered, for example `notes (2).txt`. Once extraction finishes, ask a question or use **Summarize attachments**.
 
 Replies are rendered as Markdown with one-click **Copy**, per-message delete (`×`), and **Export** (`.md`) for the whole conversation. Each fenced or indented code/prompt block also has its own **Copy** button: it copies only that snippet, preserving whitespace without its Markdown fences or surrounding prose. The button stays visible when long lines scroll sideways, shows **Copied** on success, and reports clipboard errors locally; the reply-level Copy still copies the whole message. Web links and inline `[1]` citations open in your default browser, and images appear as links rather than loading remote content. If you scroll up while a reply is streaming, the view stays where you are; use **↓ Latest** to jump back down.
 
@@ -112,7 +112,7 @@ The app also reads `GEMINI_API_KEY`, `GROQ_API_KEY`, `OPENROUTER_API_KEY`, `CUST
 
 Chats are saved automatically and the open one is restored the next time you open the app. Attached documents live in memory until you quit or reload the window, and stay available when you start or switch chats. Attachments totaling up to 60,000 characters are placed at the start of the conversation so follow-up questions can reuse provider/Ollama KV caches; larger documents (up to 300,000 characters per document and 600,000 characters across up to 10 attachments) automatically select up to 60,000 characters of the most relevant pages or sections per question.
 
-PDFs need a readable text layer. Run OCR separately for scanned PDFs, then attach the resulting file. The app accepts up to 10 attachments, files up to 20 MB, and PDFs up to 300 pages. Up to 100 recent messages / 100,000 conversation characters are sent per turn, automatically omitting older turns when a long conversation grows past the limit. PDFs are parsed in an isolated utility process that can be cancelled at any time and is stopped after 60 seconds. If a model sends nothing for 2 minutes, the request stops and keeps any partial reply.
+PDFs need a readable text layer. Run OCR separately for scanned PDFs, then attach the resulting file. Office documents (`.docx`, `.xlsx`, `.pptx`) and EPUB books (`.epub`) are read as ZIP archives of XML and converted to plain text — Word paragraphs, Excel rows, PowerPoint slides, and EPUB chapters (in spine order). The app accepts up to 10 attachments, files up to 20 MB, and PDFs up to 300 pages. Up to 100 recent messages / 100,000 conversation characters are sent per turn, automatically omitting older turns when a long conversation grows past the limit. PDFs, Office, and EPUB documents are all parsed in an isolated utility process that can be cancelled at any time and is stopped after 60 seconds. If a model sends nothing for 2 minutes, the request stops and keeps any partial reply.
 
 ## Search the web
 

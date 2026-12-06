@@ -92,15 +92,16 @@ describe('request helpers', () => {
     expect(isRequestId('x'.repeat(101))).toBe(false);
   });
 
-  it('accepts absolute PDF and supported plain-text research paths', () => {
-    for (const name of ['paper.pdf', 'notes.txt', 'study.md', 'results.csv', 'refs.bib', 'draft.tex', 'data.json']) {
+  it('accepts absolute PDF, Office/EPUB, and supported plain-text research paths', () => {
+    for (const name of ['paper.pdf', 'notes.txt', 'study.md', 'results.csv', 'refs.bib', 'draft.tex', 'data.json',
+      'report.docx', 'budget.xlsx', 'slides.pptx', 'book.epub']) {
       const path = resolve(name);
       expect(validateAttachmentPath(path)).toBe(path);
     }
     expect(() => validateAttachmentPath('paper.pdf')).toThrow('saved on this computer');
     expect(() => validateAttachmentPath(42)).toThrow('saved on this computer');
     expect(() => validateAttachmentPath(resolve('a\0.txt'))).toThrow('saved on this computer');
-    expect(() => validateAttachmentPath(resolve('notes.docx'))).toThrow('Drop a PDF, image');
+    expect(() => validateAttachmentPath(resolve('archive.zip'))).toThrow('Drop a PDF, Office/EPUB');
   });
 
   it('allows only web and mail links to open externally', () => {

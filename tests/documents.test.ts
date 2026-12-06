@@ -3,6 +3,7 @@ import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { afterAll, beforeAll, describe, expect, it, vi } from 'vitest';
 import { extract } from '../electron/documents';
+import { makeDocx } from './helpers/office';
 
 let dir: string;
 const neverPdf = () => Promise.reject(new Error('PDF reader should not be called'));
@@ -39,9 +40,10 @@ describe('extract', () => {
   });
 
   it('rejects unsupported extensions, missing files, and oversized files', async () => {
-    await expect(extract(await file('archive.docx', 'PK..'), neverPdf)).rejects.toThrow('Drop a PDF or supported text file');
+    // Without an Office reader, Office/EPUB extensions are rejected with a clear message.
+    await expect(extract(await file('archive.docx', 'PK..'), neverPdf)).rejects.toThrow('Office and EPUB documents are not supported in this build');
     // Images go through the renderer-encoded image path, never the PDF/text extractor.
-    await expect(extract(await file('photo.png', 'PNG'), neverPdf)).rejects.toThrow('Drop a PDF or supported text file');
+    await expect(extract(await file('photo.png', 'PNG'), neverPdf)).rejects.toThrow('Drop a PDF, Office/EPUB');
     await expect(extract(join(dir, 'missing.txt'), neverPdf)).rejects.toThrow('Could not open that file.');
     const big = await file('big.txt', '');
     await truncate(big, 20 * 1024 * 1024 + 1);
@@ -64,5 +66,19 @@ describe('extract', () => {
     const aborted = new AbortController();
     aborted.abort();
     await expect(extract(await file('aborted.txt', 'text'), neverPdf, aborted.signal)).rejects.toMatchObject({ name: 'AbortError' });
+  });
+
+  it('passes Office/EPUB bytes and the extension to the injected office reader', async () => {
+    const readOffice = vi.fn(async (_bytes: Uint8Array, extension: string) => `extracted:${extension}`);
+    const docx = makeDocx(['Hello']);
+    const result = await extract(await file('report.docx', docx), neverPdf, undefined, readOffice);
+    expect(readOffice).toHaveBeenCalledOnce();
+    expect(readOffice.mock.calls[0][0]).toBeInstanceOf(Uint8Array);
+    expect(readOffice.mock.calls[0][1]).toBe('.docx');
+    expect(result.name).toBe('report.docx');
+    expect(result.text).toBe('extracted:.docx');
+
+    // Without an office reader, Office files are rejected rather than silently mishandled.
+    await expect(extract(await file('book.epub', makeDocx(['x'])), neverPdf)).rejects.toThrow('Office and EPUB documents are not supported in this build');
   });
 });

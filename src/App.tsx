@@ -240,7 +240,7 @@ export default function App() {
     <ThemeContext.Provider value={theme}>
     <Widget
       className={'widget' + dropState}
-      title={over && busy ? busyDropMessage : 'Click to open • Drag to move • Drop a PDF, image, or text file'}
+      title={over && busy ? busyDropMessage : 'Click to open • Drag to move • Drop a PDF, Office/EPUB doc, image, or text file'}
       dropHandlers={dropHandlers}
       botHandlers={drag.bot}
     />

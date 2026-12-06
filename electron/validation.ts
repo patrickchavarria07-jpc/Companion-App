@@ -1,6 +1,6 @@
 import { extname, isAbsolute } from 'node:path';
 import {
-  conversationLimits, imageExtensions, imageLimits, supportedExtensions, textExtensions, type ImagePayload, type Message,
+  conversationLimits, imageExtensions, imageLimits, officeExtensions, supportedExtensions, textExtensions, type ImagePayload, type Message,
 } from '../shared/protocol';
 
 export const limits = {
@@ -31,7 +31,8 @@ export const limits = {
 const supportedSet = new Set<string>(supportedExtensions);
 const textSet = new Set<string>(textExtensions);
 const imageSet = new Set<string>(imageExtensions);
-const unsupportedFile = () => new Error('Drop a PDF, image (.png, .jpg, .webp), or supported text file (.txt, .md, .csv, .json, .bib, .tex).');
+const officeSet = new Set<string>(officeExtensions);
+const unsupportedFile = () => new Error('Drop a PDF, Office/EPUB document (.docx, .xlsx, .pptx, .epub), image, or supported text file (.txt, .md, .csv, .json, .bib, .tex).');
 
 const invalidRequest = () => new Error('Invalid chat request. Start a new chat and try again.');
 
@@ -49,6 +50,11 @@ export function isTextExtension(filePath: string): boolean {
 
 export function isImageExtension(filePath: string): boolean {
   return imageSet.has(extname(filePath).toLowerCase());
+}
+
+/** Whether a file has a supported Office/EPUB extension (`.docx`, `.xlsx`, `.pptx`, `.epub`). */
+export function isOfficeExtension(filePath: string): boolean {
+  return officeSet.has(extname(filePath).toLowerCase());
 }
 
 /**
