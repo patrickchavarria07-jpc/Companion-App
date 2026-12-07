@@ -1,7 +1,7 @@
 import { useEffect, useRef, useState, type ReactNode } from 'react';
 import { appName } from '../../shared/protocol';
 import { Markdown } from '../Markdown';
-import { useSmoothText } from '../hooks/useSmoothText';
+import { useReveal } from '../hooks/useSmoothText';
 import { api } from '../api';
 import type { AttachedImage, ChatMessage } from '../types';
 
@@ -73,8 +73,10 @@ export function MessageList({ messages, answer, busy, empty, onRetry, onResend, 
     ? messages.flatMap(message => message.images ?? []).find(image => image.id === previewId)
     : undefined;
   const copyRequest = useRef({ id: 0, timer: undefined as ReturnType<typeof setTimeout> | undefined });
-  // Ease streamed tokens in instead of snapping whole chunks into place.
-  const visibleAnswer = useSmoothText(answer, busy);
+  // Ease streamed tokens in instead of snapping whole chunks into place. `answer` is cleared the
+  // instant a turn ends, so the last non-empty answer is held here until its reveal has finished —
+  // otherwise a fast reply would jump straight to the committed message with no animation at all.
+  const { text: visibleAnswer, streaming, ending } = useReveal(answer, busy);
 
   useEffect(() => {
     const request = copyRequest.current;
@@ -122,7 +124,10 @@ export function MessageList({ messages, answer, busy, empty, onRetry, onResend, 
     <>
       {!messages.length && empty}
       {messages.map(message => (
-        <article className={'message ' + message.role} key={message.id}>
+        <article
+          className={'message ' + message.role + (ending && message.role === 'assistant' ? ' reveal-handoff' : '')}
+          key={message.id}
+        >
           <div className="message-head">
             <strong>{message.role === 'user' ? 'You' : appName}</strong>
             <div className="message-tools">
@@ -219,9 +224,9 @@ export function MessageList({ messages, answer, busy, empty, onRetry, onResend, 
         </article>
       ))}
       {visibleAnswer && (
-        <article className="message assistant streaming">
+        <article className={'message assistant' + (streaming ? ' streaming' : '')}>
           <strong>{appName}</strong>
-          <Markdown text={visibleAnswer} streaming />
+          <Markdown text={visibleAnswer} streaming={streaming} />
         </article>
       )}
       {preview?.url && <Lightbox image={preview} onClose={() => setPreviewId(undefined)} />}
