@@ -176,15 +176,22 @@ export function SettingsView({
               </datalist>}
             </label>
             {provider === 'gemini' && <>
-              <label>Free Gemini model options
-                <select
-                  value={geminiFreeModels.includes(active.model) ? active.model : ''}
-                  onChange={event => { if (event.target.value) patchActive({ model: event.target.value }); }}
-                >
-                  <option value="">Choose a model…</option>
-                  {geminiFreeModels.map(model => <option key={model} value={model}>{model}</option>)}
-                </select>
-              </label>
+              <div className="gemini-model-options" aria-label="Free Gemini model options">
+                <span>Free Gemini model options</span>
+                <ul>
+                  {geminiFreeModels.map(model => (
+                    <li key={model}>
+                      <button
+                        type="button"
+                        aria-pressed={active.model === model}
+                        onClick={() => patchActive({ model })}
+                      >
+                        {model}
+                      </button>
+                    </li>
+                  ))}
+                </ul>
+              </div>
               <p className="hint">
                 Free-tier access and quotas depend on Google’s availability for your account and region. You can also enter any model ID above.
               </p>
