@@ -1,6 +1,22 @@
+/*
+ * Typefaces bundled from npm (no network at runtime, so the CSP stays locked down). Claude sets its
+ * replies in Anthropic Serif, and its interface and your own messages in Anthropic Sans. Anthropic's
+ * own families aren't licensed for distribution, so this app uses the closest free pair: Newsreader
+ * (serif) and Instrument Sans (sans), plus JetBrains Mono — the mono Anthropic itself uses in docs.
+ */
+@import '@fontsource-variable/instrument-sans';
+@import '@fontsource-variable/newsreader';
+@import '@fontsource-variable/jetbrains-mono';
+
+:root {
+  --font-ui: 'Anthropic Sans', 'Instrument Sans Variable', 'Söhne', system-ui, -apple-system, 'Segoe UI', Roboto, Helvetica, Arial, sans-serif;
+  --font-reply: 'Anthropic Serif', 'Newsreader Variable', 'Tiempos Text', Georgia, 'Times New Roman', serif;
+  --font-mono: 'Anthropic Mono', 'JetBrains Mono Variable', ui-monospace, 'SF Mono', Menlo, 'Cascadia Code', Consolas, monospace;
+  font-family: var(--font-ui);
+}
+
 /* Original navy/mint palette. Theme cards use the same tokens for accurate previews. */
 :root, [data-theme="default"] {
-  font-family: 'Segoe UI', system-ui, sans-serif;
   color-scheme: dark;
   --text: #ecf0fb;
   --muted: #aeb8ce;
@@ -176,6 +192,30 @@ button:focus-visible, input:focus-visible, textarea:focus-visible, select:focus-
   font-size: 13px; line-height: 1.55; overflow-wrap: anywhere;
 }
 .message.user { margin: 0 0 10px 22px; background: var(--user-surface); }
+.message.assistant .markdown {
+  font-family: var(--font-reply);
+  font-size: 14.5px; line-height: 1.68; letter-spacing: -.005em;
+  font-optical-sizing: auto;
+}
+.message.assistant .markdown h1, .message.assistant .markdown h2,
+.message.assistant .markdown h3, .message.assistant .markdown h4 { font-family: var(--font-ui); letter-spacing: -.01em; }
+.message.assistant .markdown code, .message.assistant .markdown pre { font-family: var(--font-mono); }
+/* The reply being streamed settles in once, then individual text eases in via the smooth reveal. */
+.message.streaming { animation: message-rise .28s cubic-bezier(.2, .7, .3, 1) both; }
+@keyframes message-rise {
+  from { opacity: 0; transform: translateY(4px); }
+  to { opacity: 1; transform: none; }
+}
+/* A soft caret trails the newest text so the reveal reads as writing, not flicker. */
+.message.streaming .markdown > :last-child:not(.code-block):not(.app-diagram):not(.triangle-diagram)::after {
+  content: ''; display: inline-block; width: 2px; height: 1em; margin-left: 2px;
+  border-radius: 1px; background: var(--accent); vertical-align: text-bottom;
+  animation: caret-pulse 1.1s ease-in-out infinite;
+}
+@keyframes caret-pulse {
+  0%, 100% { opacity: .9; transform: scaleY(1); }
+  50% { opacity: .25; transform: scaleY(.82); }
+}
 .message > strong, .message-head strong, .web-sources > strong { display: block; font-size: 11px; color: var(--accent); margin-bottom: 3px; }
 .message-head { display: flex; align-items: center; justify-content: space-between; gap: 8px; margin-bottom: 3px; }
 .message-head strong { margin-bottom: 0; }
@@ -195,7 +235,7 @@ button:focus-visible, input:focus-visible, textarea:focus-visible, select:focus-
 .markdown h1, .markdown h2, .markdown h3, .markdown h4 { font-size: 14px; margin: 12px 0 6px; }
 .markdown a { color: var(--accent); }
 .web-sources { margin-top: 10px; }
-.markdown code { font-family: ui-monospace, 'Cascadia Code', Consolas, monospace; font-size: 12px; background: var(--input); border-radius: 4px; padding: 1px 4px; }
+.markdown code { font-family: var(--font-mono); font-size: 12px; background: var(--input); border-radius: 4px; padding: 1px 4px; }
 .markdown pre { background: var(--input); border: 1px solid var(--edge); border-radius: 8px; padding: 8px 10px; overflow: auto; }
 .markdown pre code { background: none; padding: 0; overflow-wrap: normal; white-space: pre; }
 .markdown blockquote { border-left: 3px solid var(--edge); padding-left: 10px; color: var(--muted); }
@@ -255,6 +295,8 @@ textarea { resize: vertical; }
 }
 @media (prefers-reduced-motion: reduce) {
   .composer, .welcome-starters button { transition: none; }
+  .message.streaming { animation: none; }
+  .message.streaming .markdown > :last-child::after { animation: none; }
 }
 .attachments { display: flex; gap: 6px; flex-wrap: wrap; margin-bottom: 5px; max-height: 82px; overflow: auto; }
 .attachment { display: inline-flex; align-items: center; max-width: 100%; border-radius: 6px; font-size: 11px; background: var(--chip-bg); padding: 2px 4px 2px 7px; }
@@ -276,7 +318,7 @@ textarea { resize: vertical; }
 .gemini-model-options button { width: 100%; padding: 6px 8px; text-align: left; font: inherit; }
 .gemini-model-options button[aria-pressed="true"] { border-color: var(--accent); }
 .settings-actions { display: flex; align-items: center; gap: 8px; }
-.settings code { font-family: ui-monospace, 'Cascadia Code', Consolas, monospace; font-size: 11px; }
+.settings code { font-family: var(--font-mono); font-size: 11px; }
 .chats { flex: 1; min-height: 0; padding: 5px 16px 16px; overflow: auto; display: flex; flex-direction: column; gap: 8px; }
 .chats-head { display: flex; align-items: center; justify-content: space-between; gap: 8px; }
 .chats h2 { margin: 14px 0 6px; font-size: 20px; letter-spacing: -.35px; }
@@ -352,7 +394,7 @@ button.msg-image:hover { border-color: var(--accent); }
 .triangle-diagram svg { display: block; width: 100%; max-width: 420px; height: auto; margin: 0 auto; overflow: visible; }
 .triangle-diagram path { fill: none; stroke: var(--accent); stroke-width: 3; stroke-linejoin: round; }
 .triangle-diagram .triangle-angle { stroke-width: 2; }
-.triangle-diagram text { fill: var(--text); font: 16px 'Segoe UI', system-ui, sans-serif; }
+.triangle-diagram text { fill: var(--text); font: 16px var(--font-ui); }
 .triangle-diagram figcaption { font-size: 12px; margin: 0 0 4px; }
 .triangle-diagram small { color: var(--muted); font-size: 11px; }
 
@@ -394,7 +436,7 @@ button.msg-image:hover { border-color: var(--accent); }
 .app-diagram { margin: 10px 0; padding: 8px; border: 1px solid var(--edge); border-radius: 10px; background: var(--diagram-bg); text-align: center; }
 .app-diagram svg { display: block; width: 100%; max-width: 480px; height: auto; margin: 0 auto; }
 .app-diagram :is(path, circle, rect, polyline) { fill: none; stroke: var(--accent); stroke-width: 2.5; stroke-linejoin: round; }
-.app-diagram text { fill: var(--text); font: 17px 'Segoe UI', system-ui, sans-serif; }
+.app-diagram text { fill: var(--text); font: 17px var(--font-ui); }
 .app-diagram .diagram-dot { fill: var(--accent); stroke: none; }
 .app-diagram .plot-frame { stroke: var(--edge); stroke-width: 1; }
 .app-diagram .plot-axis { stroke: var(--muted); stroke-width: 1; }

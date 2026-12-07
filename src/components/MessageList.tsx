@@ -1,6 +1,7 @@
 import { useEffect, useRef, useState, type ReactNode } from 'react';
 import { appName } from '../../shared/protocol';
 import { Markdown } from '../Markdown';
+import { useSmoothText } from '../hooks/useSmoothText';
 import { api } from '../api';
 import type { AttachedImage, ChatMessage } from '../types';
 
@@ -72,6 +73,8 @@ export function MessageList({ messages, answer, busy, empty, onRetry, onResend, 
     ? messages.flatMap(message => message.images ?? []).find(image => image.id === previewId)
     : undefined;
   const copyRequest = useRef({ id: 0, timer: undefined as ReturnType<typeof setTimeout> | undefined });
+  // Ease streamed tokens in instead of snapping whole chunks into place.
+  const visibleAnswer = useSmoothText(answer, busy);
 
   useEffect(() => {
     const request = copyRequest.current;
@@ -215,10 +218,10 @@ export function MessageList({ messages, answer, busy, empty, onRetry, onResend, 
           )}
         </article>
       ))}
-      {answer && (
-        <article className="message assistant">
+      {visibleAnswer && (
+        <article className="message assistant streaming">
           <strong>{appName}</strong>
-          <Markdown text={answer} streaming />
+          <Markdown text={visibleAnswer} streaming />
         </article>
       )}
       {preview?.url && <Lightbox image={preview} onClose={() => setPreviewId(undefined)} />}
