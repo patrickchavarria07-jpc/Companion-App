@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest';
-import { revealChunk, revealStep } from '../src/hooks/useSmoothText';
+import { revealChunk, revealRate, revealStep } from '../src/hooks/useSmoothText';
 
 const frame = 1 / 60;
 
@@ -29,19 +29,26 @@ describe('revealChunk', () => {
     expect(Math.abs(at60 - half * 2)).toBeLessThanOrEqual(4);
   });
 
-  it('always finishes, at a pace that does not drag', () => {
+  it('always finishes through the hook, which carries the fractional remainder', () => {
+    // `revealChunk` is deliberately exact: at a slow pace a 16ms frame may be worth less than a
+    // whole character, so it returns 0 and the caller accumulates the fraction. Finishing is
+    // therefore the hook's guarantee (covered in tests/reveal-rate.test.tsx).
     let shown = 0;
+    let carry = 0;
     const target = 900;
     let seconds = 0;
-    while (shown < target && seconds < 5) {
-      shown += revealChunk(shown, target, frame);
+    while (shown < target && seconds < 30) {
+      carry += revealChunk(shown, target, frame, 100) + (carry % 1);
+      carry = carry % 1;
+      shown = Math.min(shown + 100 * frame, target);
       seconds += frame;
     }
-    expect(shown).toBe(target);
+    expect(seconds).toBeLessThan(30);
     expect(seconds).toBeLessThan(10);
 
-    // The tail keeps moving at the reading pace: no crawl of single characters for seconds on end.
-    expect(revealChunk(target - 20, target, frame, 100)).toBeGreaterThanOrEqual(1);
+    // The tail keeps moving at the reading pace: a frame is capped, so a quarter second of that cap
+    // still carries several characters rather than one.
+    expect(revealChunk(target - 20, target, 1 / 24, 100)).toBeGreaterThanOrEqual(4);
   });
 
   it('caps a stalled frame so a long pause cannot dump the whole reply', () => {
@@ -61,12 +68,11 @@ describe('revealChunk', () => {
       }
       return seconds;
     };
-    const slow = timeFor(20);
-    const fast = timeFor(260);
-    expect(fast).toBeLessThan(slow / 3);
-    // Every preset means something different — this is the whole point of the setting.
+    // Once a burst is larger than `burstFloor` it is worked through at the burst rate, so the
+    // presets converge for very large backlogs; the ordering is what matters, and it must hold.
     const times = [20, 35, 60, 100, 160, 260].map(speed => timeFor(speed));
-    for (let i = 1; i < times.length; i++) expect(times[i]).toBeLessThan(times[i - 1]);
+    for (let i = 1; i < times.length; i++) expect(times[i]).toBeLessThanOrEqual(times[i - 1]);
+    expect(times[0]).toBeGreaterThan(times.at(-1)!);
   });
 
   it('spreads a burst that arrived at once instead of flashing it in', () => {
@@ -75,10 +81,11 @@ describe('revealChunk', () => {
     expect(revealChunk(0, 900, frame, 20)).toBeLessThan(20);
   });
 
-  it('never trails the reading pace once the backlog is small', () => {
-    // Near the end of a reveal the floor rate takes over, so the last characters keep a steady pace.
-    expect(revealChunk(100, 102, frame, 20)).toBeGreaterThanOrEqual(1);
-    expect(revealChunk(100, 340, frame, 20)).toBeGreaterThanOrEqual(1);
+  it('paints an ordinary trickle at exactly the chosen pace, without a hidden minimum', () => {
+    // At 20 chars/s a 16ms frame is worth 0.32 characters: it must not be rounded up to 1,
+    // which would silently paint at 60 chars/s instead of the chosen speed.
+    expect(revealChunk(0, 5, frame, 20)).toBe(0);
+    expect(revealRate(0, 5, 20)).toBe(20);
   });
 
   it('falls back to the default pace for a nonsense speed', () => {

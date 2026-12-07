@@ -509,6 +509,7 @@ button.msg-image:hover { border-color: var(--accent); }
   display: flex; align-items: center; gap: 8px; margin-top: 10px; padding: 8px 10px;
   border: 1px solid var(--edge); border-radius: 10px; background: var(--diagram-bg);
 }
+.reveal-preview .reveal-sample { flex: 1; min-width: 0; }
 .reveal-preview p {
   flex: 1; min-height: 2.6em; margin: 0; font-family: var(--font-reply);
   font-size: 13px; line-height: 1.35; color: var(--text);

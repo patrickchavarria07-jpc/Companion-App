@@ -3,8 +3,6 @@ import { defaultRevealSpeed, type RevealSpeed } from '../../shared/protocol';
 
 /** Longest a single frame may reveal for, so a stalled frame can't dump a whole reply at once. */
 const maxFrameSeconds = 1 / 24;
-/** The reveal works through a backlog over roughly this long, within the burst ceiling. */
-const catchUpSeconds = 0.9;
 /**
  * After a turn ends, a slow reveal may hold the transcript for at most this long before it hurries
  * to the end. Without it, the slowest setting could keep a long reply unrevealed for many seconds.
@@ -13,38 +11,57 @@ const maxTailMs = 4000;
 /** The pace used to finish a reveal once that limit passes. */
 const hurrySpeed = 260;
 /**
- * The fastest the reveal may borrow a large backlog, in characters per second. This keeps text that
- * arrived in one gulp from flashing in, and it scales with the chosen speed so a slow setting is
- * genuinely slow rather than being outrun by the catch-up.
+ * The fastest the reveal may work through a large backlog, in characters per second. A burst that
+ * arrived in one gulp then cannot flash in.
  */
-const burstMultiplier = 3;
-
-/** How many times its own reading speed the reveal may use to work through a large backlog. */
-const catchUpFactor = 2.5;
+const burstRate = 400;
+/**
+ * How much faster than the chosen pace a backlog may be worked through. Bounded rather than
+ * proportional: scaling the catch-up with the setting silently multiplied a slow pace, so a
+ * "20 characters per second" choice painted several times that.
+ */
+const burstHeadroom = 2;
+/**
+ * A backlog worth more than this many seconds of the chosen pace counts as a burst and is worked
+ * through faster. Measured in *time*, not characters, so it means the same at every speed: a
+ * backlog of ordinary tokens at a slow pace stays under it and is painted at exactly that pace,
+ * while a paragraph arriving at once is well over it.
+ */
+const burstSeconds = 1.5;
+/** Characters of backlog that always count as a burst, even at the slowest pace. */
+const burstFloor = 160;
+/** How long the reveal takes to work through a backlog, before the ceiling above applies. */
+const catchUpSeconds = 0.9;
 
 /**
  * How many characters of `target` to reveal across a frame lasting `dt` seconds.
  *
  * `speed` is the reading pace in characters per second, and the reveal always moves at least that
  * fast — so the text flows steadily instead of stuttering on uneven chunks. A large backlog (a whole
- * paragraph arriving at once) is worked through at a multiple of that pace, never instantly, so the
- * chosen speed stays in control of how the reply feels.
+ * paragraph arriving at once) is worked through over a short window, capped at a fixed maximum, so
+ * it neither flashes in nor outruns the chosen pace.
  *
  * The step is computed from elapsed time rather than a frame count, so the pace is identical on
- * 60 Hz and 120 Hz displays and after a slow frame. Exported for tests.
+ * 60 Hz and 120 Hz displays and after a slow frame. It may legitimately be zero on a frame shorter
+ * than the time needed for one character at a slow speed — the caller carries the remainder, so the
+ * rate stays exact instead of being rounded up to a hidden minimum. Exported for tests.
  */
-export function revealChunk(shown: number, target: number, dt: number, speed: number = defaultRevealSpeed): number {
+export function revealRate(shown: number, target: number, speed: number = defaultRevealSpeed): number {
   const backlog = target - shown;
   if (backlog <= 0) return 0;
-  const seconds = Math.min(Math.max(dt, 0), maxFrameSeconds);
   const pace = Number.isFinite(speed) && speed > 0 ? speed : defaultRevealSpeed;
-  // Space the backlog out over a short window, but never faster than the burst ceiling for this speed.
-  const burstRate = Math.max(pace * burstMultiplier, pace * catchUpFactor);
-  const catchUpRate = backlog / catchUpSeconds;
-  const rate = Math.max(pace, Math.min(catchUpRate, burstRate));
-  // Rounded, not ceilinged: a ceiling would hold the step one character above the intended rate and
-  // stretch the tail out. At least one character always moves, or a reveal could stall.
-  return Math.min(backlog, Math.max(1, Math.round(seconds * rate)));
+  // While text is still arriving, paint at exactly the chosen pace — no hidden minimum on top of it.
+  // (`finishPace` is deliberately *not* applied here: it would silently speed up a slow setting.)
+  if (backlog <= Math.max(burstFloor, pace * burstSeconds)) return pace;
+  // A real burst — a paragraph arriving at once — is worked through faster, but bounded.
+  const ceiling = Math.min(burstRate, pace * burstHeadroom);
+  return Math.max(pace, Math.min(backlog / catchUpSeconds, ceiling));
+}
+
+/** Characters to reveal this frame, given the fractional carry from previous frames. */
+export function revealChunk(shown: number, target: number, dt: number, speed: number = defaultRevealSpeed): number {
+  const seconds = Math.min(Math.max(dt, 0), maxFrameSeconds);
+  return Math.min(Math.max(target - shown, 0), Math.floor(seconds * revealRate(shown, target, speed)));
 }
 
 /** Whole-string convenience wrapper around `revealChunk`, used by tests and non-rAF paths. */
@@ -77,8 +94,17 @@ export type RevealStatus = {
 };
 
 export function useSmoothTextStatus(target: string, streaming: boolean, speed: RevealSpeed = defaultRevealSpeed): RevealStatus {
-  const [shown, setShown] = useState(target.length);
+  // A component mounted with text already present starts from nothing and reveals it: the effect
+  // below eases towards the target from wherever `shown` is. Initializing to the full length would
+  // paint everything at once and make a freshly mounted sample look frozen.
+  const [shown, setShown] = useState(() => (streaming ? 0 : target.length));
   const shownRef = useRef(shown);
+  /**
+   * Fractional characters earned but not yet displayed. A slow speed needs more than one frame per
+   * character, so the remainder has to carry across frames — otherwise rounding would silently
+   * impose a much faster floor than the chosen speed.
+   */
+  const carry = useRef(0);
   const frame = useRef<number | null>(null);
   const lastTime = useRef<number | null>(null);
   /**
@@ -108,6 +134,7 @@ export function useSmoothTextStatus(target: string, streaming: boolean, speed: R
       frame.current = null;
       active.current = false;
       lastTime.current = null;
+      carry.current = 0;
     };
 
     if (!streaming) {
@@ -122,6 +149,7 @@ export function useSmoothTextStatus(target: string, streaming: boolean, speed: R
       halt();
       setShown(0);
       current = 0;
+      carry.current = 0;
     } else if (reduceMotion.current || typeof requestAnimationFrame !== 'function') {
       halt();
       setShown(target.length);
@@ -138,7 +166,14 @@ export function useSmoothTextStatus(target: string, streaming: boolean, speed: R
       frame.current = null;
       const previous = lastTime.current;
       lastTime.current = now;
-      if (previous !== null) current += revealChunk(current, target.length, (now - previous) / 1000, speed);
+      if (previous !== null) {
+        // Earn characters at the reveal rate, then spend whole ones and keep the fraction.
+        const seconds = Math.min(Math.max((now - previous) / 1000, 0), maxFrameSeconds);
+        carry.current += seconds * revealRate(current, target.length, speed);
+        const whole = Math.floor(carry.current);
+        carry.current -= whole;
+        current = Math.min(current + whole, target.length);
+      }
       current = Math.min(current, target.length);
       setShown(current);
       if (current < target.length) {
@@ -146,6 +181,7 @@ export function useSmoothTextStatus(target: string, streaming: boolean, speed: R
       } else {
         active.current = false;
         lastTime.current = null;
+        carry.current = 0;
       }
     };
 
