@@ -18,7 +18,7 @@ export function clampToArea(point: Point, size: Size, area: Area): Point {
  * snapped when it is left this close, so it can otherwise be parked anywhere — including the middle
  * of the screen, where it stays put.
  */
-export const dockDistance = 24;
+export const dockDistance = 44;
 
 /** True when `point` is within `dockDistance` of the left or right edge of `workArea`. */
 export function isNearEdgeSide(point: Point, size: Size, area: Area, distance = dockDistance): boolean {

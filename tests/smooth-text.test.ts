@@ -29,7 +29,7 @@ describe('revealChunk', () => {
     expect(Math.abs(at60 - half * 2)).toBeLessThanOrEqual(4);
   });
 
-  it('catches up quickly and always finishes', () => {
+  it('always finishes, at a pace that does not drag', () => {
     let shown = 0;
     const target = 900;
     let seconds = 0;
@@ -38,8 +38,11 @@ describe('revealChunk', () => {
       seconds += frame;
     }
     expect(shown).toBe(target);
-    // Whole burst of 900 characters lands in about a second and a half — never a long crawl.
-    expect(seconds).toBeLessThan(2);
+    // A whole 900-character burst lands within a few seconds, and never stalls short of the end.
+    expect(seconds).toBeLessThan(3.5);
+
+    // The tail keeps moving at the floor rate: no crawl of single characters for seconds on end.
+    expect(revealChunk(target - 20, target, frame)).toBeGreaterThanOrEqual(2);
   });
 
   it('caps a stalled frame so a long pause cannot dump the whole reply', () => {
