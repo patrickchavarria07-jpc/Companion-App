@@ -7,13 +7,25 @@ export const appTagline = 'Always-on Guide, Insight & Logical Assistant';
 export const previousAppName = 'Research Buddy';
 
 export const models = {
-  gemini: 'gemini-3.5-flash',
+  gemini: 'gemini-3.8-flash',
   groq: 'openai/gpt-oss-20b',
   openrouter: 'openrouter/free',
   ollama: 'llama3.2',
   /** Any server that speaks the OpenAI chat-completions API (OpenAI, LM Studio, vLLM, llama.cpp, …). */
   custom: '',
 };
+
+/**
+ * Gemini models offered as one-click options in Settings. The first entry is the app
+ * default — keep it identical to `models.gemini` above.
+ */
+export const geminiModelOptions = [
+  'gemini-3.8-flash',
+  'gemini-3.6-flash',
+  'gemini-3.5-flash-lite',
+  'gemini-3.1-flash-lite',
+  'gemini-4-hydrogen',
+];
 
 export type Provider = keyof typeof models;
 export const providers = Object.keys(models) as Provider[];
