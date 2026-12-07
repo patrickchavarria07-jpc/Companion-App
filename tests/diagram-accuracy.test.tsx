@@ -89,11 +89,12 @@ describe('geometry is drawn to scale from real measurements', () => {
     expect(mesh.angles.B).toBeCloseTo(Math.asin(4 / 5) * 180 / Math.PI, 6);
     expect(mesh.right).toBe(true);
 
-    // The drawn side lengths keep their ratio, which is what "to scale" means.
-    const [A, B, C] = mesh.points;
+    // The drawn sides carry their real lengths: a is B→C, b is A→C, c is A→B.
+    const { A, B, C } = mesh.vertices;
     const length = (p: typeof A, q: typeof A) => Math.hypot(p.x - q.x, p.y - q.y);
-    expect(length(A, B) / length(B, C)).toBeCloseTo(3 / 4, 6);
-    expect(length(A, C) / length(B, C)).toBeCloseTo(5 / 4, 6);
+    expect(length(B, C)).toBeCloseTo(3, 6);
+    expect(length(A, C)).toBeCloseTo(4, 6);
+    expect(length(A, B)).toBeCloseTo(5, 6);
   });
 
   it('does not give a scalene triangle a right angle', () => {
@@ -106,11 +107,12 @@ describe('geometry is drawn to scale from real measurements', () => {
     // Law of cosines: sides 5 and 6 with 60 degrees between them.
     const mesh = triangleMesh(asTriangle({ type: 'triangle', sides: { a: 5, b: 6, c: '?' }, angles: { C: 60 } }))!;
     expect(mesh.accurate).toBe(true);
-    expect(Math.hypot(mesh.points[0].x - mesh.points[2].x, mesh.points[0].y - mesh.points[2].y)).toBeGreaterThan(0);
-    // c = sqrt(25 + 36 - 2*5*6*cos60) = sqrt(31)
-    const lengthC = Math.hypot(mesh.points[1].x - mesh.points[2].x, mesh.points[1].y - mesh.points[2].y);
-    const lengthA = Math.hypot(mesh.points[0].x - mesh.points[1].x, mesh.points[0].y - mesh.points[1].y);
-    expect(lengthC / lengthA).toBeCloseTo(Math.sqrt(31) / 6, 6);
+    // c = sqrt(25 + 36 - 2*5*6*cos60) = sqrt(31), and the known sides are unchanged.
+    const { A, B, C } = mesh.vertices;
+    const length = (p: typeof A, q: typeof A) => Math.hypot(p.x - q.x, p.y - q.y);
+    expect(length(A, B)).toBeCloseTo(Math.sqrt(31), 6);
+    expect(length(B, C)).toBeCloseTo(5, 6);
+    expect(length(A, C)).toBeCloseTo(6, 6);
   });
 
   it('refuses an impossible triangle rather than drawing a bent line', () => {
@@ -315,5 +317,52 @@ describe('flowchart branches stay clear of the nodes', () => {
     // Each arrow tip is unique, so two edges no longer converge on one point.
     const tips = arrows.map(arrow => /L (-?[\d.]+) (-?[\d.]+)/.exec(arrow)!.slice(1).join(','));
     expect(new Set(tips).size).toBe(4);
+  });
+});
+
+describe('every label sits on the side it measures', () => {
+  it('puts 3, 4 and 5 on the matching edges of a right triangle', () => {
+    const html = render({ type: 'triangle', sides: { a: 4, b: 3, c: 5 }, angles: { C: 90 } });
+    const vertices = /<polygon[^>]*points="([^"]+)"/.exec(html)![1].split(' ').map(p => p.split(',').map(Number));
+    const labels = [...html.matchAll(/<text(?![^>]*class[^>]*triangle-angles)[^>]*x="([\d.]+)" y="([\d.]+)"[^>]*>([^<]+)</g)]
+      .map(m => ({ x: +m[1], y: +m[2], text: m[3] }));
+    const length = (p: number[], q: number[]) => Math.hypot(p[0] - q[0], p[1] - q[1]);
+    /** The side whose midpoint is nearest a label, as drawn length. */
+    const sideFor = (label: { x: number; y: number }) => {
+      const sides = [[0, 1], [1, 2], [2, 0]].map(([i, j]) => ({
+        length: length(vertices[i], vertices[j]),
+        mid: { x: (vertices[i][0] + vertices[j][0]) / 2, y: (vertices[i][1] + vertices[j][1]) / 2 },
+      }));
+      return sides.sort((a, b) => Math.hypot(a.mid.x - label.x, a.mid.y - label.y) - Math.hypot(b.mid.x - label.x, b.mid.y - label.y))[0];
+    };
+    const numeric = labels.filter(label => /^\d+(\.\d+)?$/.test(label.text));
+    expect(numeric.map(label => label.text).sort()).toEqual(['3', '4', '5']);
+
+    // A label's number must be proportional to the length of the edge it is beside. This is the
+    // check that would have caught "4" printed on the hypotenuse.
+    const ratios = numeric.map(label => Number(label.text) / sideFor(label).length);
+    const mean = ratios.reduce((sum, value) => sum + value, 0) / ratios.length;
+    for (const [index, ratio] of ratios.entries()) {
+      expect(ratio / mean, `label ${numeric[index].text} is not on its own side`).toBeCloseTo(1, 1);
+    }
+  });
+
+  it('does the same for a scalene triangle', () => {
+    const html = render({ type: 'triangle', sides: { a: 4, b: 5, c: 6 } });
+    const vertices = /<polygon[^>]*points="([^"]+)"/.exec(html)![1].split(' ').map(p => p.split(',').map(Number));
+    // Vertices are laid out as A, B, C, so side a is B→C, b is A→C and c is A→B.
+    const drawn = [
+      Math.hypot(vertices[1][0] - vertices[2][0], vertices[1][1] - vertices[2][1]), // side a: B→C
+      Math.hypot(vertices[0][0] - vertices[2][0], vertices[0][1] - vertices[2][1]), // side b: A→C
+      Math.hypot(vertices[0][0] - vertices[1][0], vertices[0][1] - vertices[1][1]), // side c: A→B
+    ];
+    expect(drawn[0] / drawn[2]).toBeCloseTo(4 / 6, 2);
+    expect(drawn[1] / drawn[2]).toBeCloseTo(5 / 6, 2);
+  });
+
+  it('prints the computed angles inside the corners', () => {
+    const html = render({ type: 'triangle', sides: { a: 3, b: 4, c: 5 } });
+    const angles = [...html.matchAll(/class="triangle-angles"[^>]*>([^<]+)</g)].map(m => m[1]);
+    expect(angles.sort()).toEqual(['36.9°', '53.1°', '90°']);
   });
 });

@@ -35,12 +35,19 @@ export function trim(value: number, digits = 3): string {
 type Point = { x: number; y: number };
 
 export type Mesh = {
-  points: [Point, Point, Point];
+  /**
+   * Vertices by name. Side a is opposite vertex A, so it runs B→C; b runs A→C; c runs A→B. Naming
+   * the vertices explicitly is what keeps each label on the side it belongs to — inferring the sides
+   * from point order put the hypotenuse label on the wrong edge.
+   */
+  vertices: { A: Point; B: Point; C: Point };
   /** The resolved side lengths in diagram units, in `sides.a/b/c` order. */
   lengths: { a: number; b: number; c: number };
   /** Names for the sides opposite A, B and C, matching `sides.a/b/c`. */
   labels: { a: string; b: string; c: string };
   angles: { A: number; B: number; C: number };
+  /** Which vertex carries the right angle, when one is claimed. */
+  rightAt: 'A' | 'B' | 'C' | undefined;
   right: boolean;
   /** True when the drawn shape came from real measurements rather than a default sketch. */
   accurate: boolean;
@@ -129,15 +136,29 @@ export function triangleMesh(drawing: Extract<Drawing, { type: 'triangle' }>): M
   if (a + b <= c || a + c <= b || b + c <= a) return undefined;
 
   const angles = anglesFor(a, b, c);
+  /**
+   * Where the right angle is. `right: true` means the right angle is the one between sides a and b,
+   * which is vertex C; `angles.C === 90` says the same thing explicitly.
+   */
+  const rightVertex: 'A' | 'B' | 'C' | undefined = requestedRight
+    ? 'C'
+    : accurate
+      ? (Math.abs(angles.A - 90) < 1e-6 ? 'A' : Math.abs(angles.B - 90) < 1e-6 ? 'B' : Math.abs(angles.C - 90) < 1e-6 ? 'C' : undefined)
+      : undefined;
 
-  // Lay it out: C is the angle between sides a and b, so put the vertex at the origin.
+  /*
+   * Layout. Vertex C is where sides a and b meet, so it goes at the origin; vertex B is `a` away
+   * along the vertical axis and vertex A is `b` away along the horizontal one. With A, B, C named,
+   * the renderer can label side a on B→C, b on A→C and c on A→B without guessing.
+   */
   let points: [Point, Point, Point];
-  if (Math.abs(resolved.c - Math.hypot(a, b)) < 1e-6 * Math.max(1, a, b) || angles.C === 90) {
-    // Right angle: legs a (vertical) and b (horizontal), hypotenuse c.
-    points = [{ x: 0, y: a }, { x: 0, y: 0 }, { x: b, y: 0 }];
+  if (Math.abs(resolved.c - Math.hypot(a, b)) < 1e-6 * Math.max(1, a, b) || Math.abs(angles.C - 90) < 1e-6) {
+    // Right angle at C: leg a up from C to B, leg b across from C to A, hypotenuse c from A to B.
+    points = [{ x: b, y: 0 }, { x: 0, y: a }, { x: 0, y: 0 }];
   } else {
     const cAngle = angles.C * DEG;
-    points = [{ x: 0, y: 0 }, { x: b, y: 0 }, { x: a * Math.cos(cAngle), y: -a * Math.sin(cAngle) }];
+    // C at the origin, A along the horizontal, B at angle C from C at distance a.
+    points = [{ x: b, y: 0 }, { x: a * Math.cos(cAngle), y: -a * Math.sin(cAngle) }, { x: 0, y: 0 }];
   }
 
   // Rotate if asked, then normalise into a 0-based box.
@@ -151,7 +172,7 @@ export function triangleMesh(drawing: Extract<Drawing, { type: 'triangle' }>): M
   points = points.map(p => ({ x: p.x - minX, y: p.y - minY })) as [Point, Point, Point];
 
   return {
-    points,
+    vertices: { A: points[0], B: points[1], C: points[2] },
     lengths: { a, b, c },
     labels: {
       a: sideText(drawing.sides?.a ?? drawing.a),
@@ -159,7 +180,14 @@ export function triangleMesh(drawing: Extract<Drawing, { type: 'triangle' }>): M
       c: sideText(drawing.sides?.c ?? drawing.c),
     },
     angles,
-    right: Boolean(requestedRight) || Math.abs(angles.C - 90) < 1e-6 || Math.abs(angles.A - 90) < 1e-6 || Math.abs(angles.B - 90) < 1e-6,
+    /*
+     * A right angle is claimed either by `right: true` / `angles.C === 90` on the input, or by the
+     * computed angles. The computed ones only count when the figure came from real measurements:
+     * a sketch's angles are invented, so they must not silently turn into a 90-degree claim.
+     */
+    rightAt: rightVertex,
+    right: Boolean(requestedRight)
+      || (accurate && (Math.abs(angles.A - 90) < 1e-6 || Math.abs(angles.B - 90) < 1e-6 || Math.abs(angles.C - 90) < 1e-6)),
     accurate,
   };
 }
