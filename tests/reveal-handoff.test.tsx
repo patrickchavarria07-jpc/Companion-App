@@ -102,12 +102,67 @@ describe('useReveal at the end of a turn', () => {
       await render('', false); // turn ends
       expect(latest.ending).toBe(true);
 
-      // After the grace period the reveal speeds up instead of crawling for ~45s.
+      // After the grace period the reveal speeds up instead of crawling for ~45s. The pace ramps
+      // over the next couple of seconds, so let both the clock and the frames advance together.
       await act(async () => { vi.advanceTimersByTime(4100); });
       const before = latest.shown;
-      // 60 frames at 16ms is just under a second; at 20 chars/s that would be ~19 characters.
-      await act(async () => { frames.step(60); });
-      expect(latest.shown - before).toBeGreaterThan(19 * 10);
+      // ~4 seconds of frames and ramp intervals. At 20 chars/s that would be ~80 characters; the
+      // ramped pace does several times that.
+      await act(async () => {
+        for (let tick = 0; tick < 60; tick++) {
+          vi.advanceTimersByTime(100);
+          frames.step(6);
+        }
+      });
+      expect(latest.shown - before).toBeGreaterThan(80);
+      await act(async () => { root.unmount(); });
+    } finally {
+      vi.useRealTimers();
+    }
+  });
+
+  it('speeds a slow reveal up gradually at the end of a turn, never in one jump', async () => {
+    vi.useFakeTimers();
+    try {
+      const frames = installFrames();
+      const node = document.createElement('div');
+      let shown = 0;
+      function Probe({ answer, busy }: { answer: string; busy: boolean }) {
+        shown = useReveal(answer, busy, { speed: 20 }).text.length;
+        return null;
+      }
+      const root = createRoot(node);
+      const render = (answer: string, busy: boolean) => act(async () => { root.render(createElement(Probe, { answer, busy })); });
+
+      await render('', true);
+      await render('w'.repeat(900), true); // the whole reply at once
+      await act(async () => { frames.step(30); });
+      await render('w'.repeat(900), false); // turn ends
+
+      const perSecond: number[] = [];
+      let previous = shown;
+      for (let second = 0; second < 12; second++) {
+        await act(async () => { frames.step(62); vi.advanceTimersByTime(1000); });
+        perSecond.push(shown - previous);
+        previous = shown;
+      }
+      const beforeHurry = perSecond.slice(0, 4);
+      const afterHurry = perSecond.slice(5, 9);
+
+      // The chosen pace holds for the first few seconds after the turn ends.
+      for (const chars of beforeHurry) expect(chars).toBeLessThanOrEqual(22);
+      // Then it climbs, but each second is a step up rather than a jump to the ceiling.
+      expect(Math.max(...afterHurry)).toBeGreaterThan(60);
+      // Only the frames before the reply is finished count: once it is complete the counter resets.
+      const climbed: number[] = [];
+      for (const chars of perSecond) {
+        if (chars <= 0) break;
+        climbed.push(chars);
+      }
+      for (let i = 1; i < climbed.length; i++) {
+        expect(climbed[i] - climbed[i - 1], `second ${i} jumped from ${climbed[i - 1]} to ${climbed[i]}`)
+          .toBeLessThanOrEqual(120);
+      }
       await act(async () => { root.unmount(); });
     } finally {
       vi.useRealTimers();

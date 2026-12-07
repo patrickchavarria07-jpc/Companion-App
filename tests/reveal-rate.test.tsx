@@ -65,6 +65,37 @@ async function measureRate(
   return { gained, seconds: 120 / 60 };
 }
 
+/**
+ * Paints one streaming reply at `speed` while text arrives faster than that pace, and returns the
+ * rate painted in each consecutive window — so an early window that is right and later windows that
+ * are too fast cannot average out to a passing number.
+ */
+async function measureWindows(
+  speed: RevealSpeed,
+  { chunk = 60, windowFrames = 31 }: { chunk?: number; windowFrames?: number } = {},
+) {
+  const frames = installFrames();
+  const full = 'The Wild West era is generally pinned to 1865 through 1890. '.repeat(20);
+  let shown = 0;
+  function Probe({ text }: { text: string }) {
+    shown = useSmoothText(text, true, speed).length;
+    return null;
+  }
+  const root = createRoot(document.createElement('div'));
+  const render = (text: string) => act(async () => { root.render(createElement(Probe, { text })); });
+  await render('');
+  const rates: number[] = [];
+  let previous = 0;
+  for (let arrival = 1; arrival * chunk <= full.length && rates.length < 8; arrival++) {
+    await render(full.slice(0, arrival * chunk));
+    await act(async () => { frames.step(windowFrames); });
+    rates.push((shown - previous) / (windowFrames / 60));
+    previous = shown;
+  }
+  await act(async () => { root.unmount(); });
+  return rates;
+}
+
 describe('the chosen speed is the rate actually painted', () => {
   it('paints an ordinary token stream at the chosen characters per second', async () => {
     // Text arrives at 80 chars/s, so the slow settings are the ones that can keep up exactly.
@@ -95,12 +126,23 @@ describe('the chosen speed is the rate actually painted', () => {
     expect(gained).toBeGreaterThan(0);
   });
 
-  it('works through a whole-paragraph burst faster, but bounded by the chosen pace', async () => {
-    const slow = (await measureRate(20, { burst: true })).gained / 2;
-    // Faster than 20 chars/s, so a burst does not take minutes...
-    expect(slow).toBeGreaterThan(30);
-    // ...but never more than a bounded multiple of the chosen pace.
-    expect(slow).toBeLessThanOrEqual(20 * 3);
+  it('keeps a burst at the chosen pace too, instead of accelerating part-way through', async () => {
+    // A whole paragraph arriving at once used to push the backlog over a threshold and switch the
+    // reveal to twice the pace for the rest of the reply: "Novel" started slow, then ran fast.
+    const { gained, seconds } = await measureRate(20, { burst: true });
+    expect(gained / seconds).toBeLessThanOrEqual(20 * 1.1);
+  });
+
+  it('does not speed up mid-reply when text keeps arriving faster than the chosen pace', async () => {
+    // The reported bug: the first couple of seconds were right, then the pace doubled and stayed
+    // there for the rest of the reply. Sample the rate over consecutive windows of one reply.
+    const windows = await measureWindows(20, { chunk: 75, windowFrames: 31 }); // 150 chars/s arriving
+    for (const [index, rate] of windows.entries()) {
+      // The first window has no clock yet; after that every window stays at the chosen pace.
+      if (index === 0) continue;
+      expect(rate, `window ${index} painted ${rate.toFixed(1)} chars/s`).toBeGreaterThanOrEqual(20 * 0.85);
+      expect(rate, `window ${index} painted ${rate.toFixed(1)} chars/s`).toBeLessThanOrEqual(20 * 1.1);
+    }
   });
 });
 

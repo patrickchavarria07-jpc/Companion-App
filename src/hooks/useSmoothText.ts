@@ -4,42 +4,29 @@ import { defaultMotionMode, defaultRevealSpeed, type MotionMode, type RevealSpee
 /** Longest a single frame may reveal for, so a stalled frame can't dump a whole reply at once. */
 const maxFrameSeconds = 1 / 24;
 /**
- * After a turn ends, a slow reveal may hold the transcript for at most this long before it hurries
- * to the end. Without it, the slowest setting could keep a long reply unrevealed for many seconds.
+ * After a turn ends, a slow reveal may hold the transcript for at most this long before it starts
+ * to speed up. Without a limit the slowest setting could keep a long reply unrevealed for a minute.
  */
 const maxTailMs = 4000;
-/** The pace used to finish a reveal once that limit passes. */
-const hurrySpeed = 260;
 /**
- * The fastest the reveal may work through a large backlog, in characters per second. A burst that
- * arrived in one gulp then cannot flash in.
+ * The fastest the reveal may accelerate to at the end of a turn. Deliberately not a jump: the pace
+ * climbs smoothly towards it, so a reply finishes sooner without the text suddenly running away —
+ * "slow, slow, then suddenly fast" is exactly the complaint this replaced.
  */
-const burstRate = 400;
+const hurrySpeed = 200;
+/** How quickly the end-of-turn pace climbs, in characters per second squared. */
+const hurryRamp = 60;
 /**
- * How much faster than the chosen pace a backlog may be worked through. Bounded rather than
- * proportional: scaling the catch-up with the setting silently multiplied a slow pace, so a
- * "20 characters per second" choice painted several times that.
- */
-const burstHeadroom = 2;
-/**
- * A backlog worth more than this many seconds of the chosen pace counts as a burst and is worked
- * through faster. Measured in *time*, not characters, so it means the same at every speed: a
- * backlog of ordinary tokens at a slow pace stays under it and is painted at exactly that pace,
- * while a paragraph arriving at once is well over it.
- */
-const burstSeconds = 1.5;
-/** Characters of backlog that always count as a burst, even at the slowest pace. */
-const burstFloor = 160;
-/** How long the reveal takes to work through a backlog, before the ceiling above applies. */
-const catchUpSeconds = 0.9;
-
-/**
- * How many characters of `target` to reveal across a frame lasting `dt` seconds.
+ * How many characters of `target` to reveal across a second of elapsed time.
  *
- * `speed` is the reading pace in characters per second, and the reveal always moves at least that
- * fast — so the text flows steadily instead of stuttering on uneven chunks. A large backlog (a whole
- * paragraph arriving at once) is worked through over a short window, capped at a fixed maximum, so
- * it neither flashes in nor outruns the chosen pace.
+ * `speed` is the reading pace in characters per second, and the reveal paints at exactly that pace
+ * for as long as there is text waiting. There is deliberately no catch-up rate here: a paragraph
+ * arriving faster than the chosen pace used to push the backlog over a threshold and switch the
+ * reveal to twice the pace for the rest of the reply, so "Novel" started slow and then quietly ran
+ * fast. Choosing a pace has to mean the whole reply arrives at that pace.
+ *
+ * A long reply is not held hostage to that, because the pace is raised deliberately after the turn
+ * ends (see `hurrySpeed` in `useReveal`) — a bounded, visible exception rather than a silent one.
  *
  * The step is computed from elapsed time rather than a frame count, so the pace is identical on
  * 60 Hz and 120 Hz displays and after a slow frame. It may legitimately be zero on a frame shorter
@@ -47,15 +34,8 @@ const catchUpSeconds = 0.9;
  * rate stays exact instead of being rounded up to a hidden minimum. Exported for tests.
  */
 export function revealRate(shown: number, target: number, speed: number = defaultRevealSpeed): number {
-  const backlog = target - shown;
-  if (backlog <= 0) return 0;
-  const pace = Number.isFinite(speed) && speed > 0 ? speed : defaultRevealSpeed;
-  // While text is still arriving, paint at exactly the chosen pace — no hidden minimum on top of it.
-  // (`finishPace` is deliberately *not* applied here: it would silently speed up a slow setting.)
-  if (backlog <= Math.max(burstFloor, pace * burstSeconds)) return pace;
-  // A real burst — a paragraph arriving at once — is worked through faster, but bounded.
-  const ceiling = Math.min(burstRate, pace * burstHeadroom);
-  return Math.max(pace, Math.min(backlog / catchUpSeconds, ceiling));
+  if (target - shown <= 0) return 0;
+  return Number.isFinite(speed) && speed > 0 ? speed : defaultRevealSpeed;
 }
 
 /** Characters to reveal this frame, given the fractional carry from previous frames. */
@@ -273,8 +253,21 @@ export function useReveal(
     return () => clearTimeout(timer);
   }, [endStreaming, held]);
 
-  const pace = hurry ? (hurrySpeed as RevealSpeed) : speed;
-  const status = useSmoothTextStatus(held, busy || (endStreaming && held.length > 0), pace, motion);
+  /*
+   * The pace for the reply being revealed. Normally the chosen speed, exactly. When a slow setting is
+   * holding a finished turn's text back for a long time, the pace ramps up over a second or two to
+   * `hurrySpeed` instead of jumping — the same reply cannot go from a crawl to a sprint in one frame.
+   */
+  const [pace, setPace] = useState<number>(speed);
+  useEffect(() => { setPace(speed); }, [speed, turnId]);
+  useEffect(() => {
+    if (!hurry || pace >= hurrySpeed) return;
+    const timer = setInterval(() => {
+      setPace(current => Math.min(hurrySpeed, current + hurryRamp / 10));
+    }, 100);
+    return () => clearInterval(timer);
+  }, [hurry, pace]);
+  const status = useSmoothTextStatus(held, busy || (endStreaming && held.length > 0), pace as RevealSpeed, motion);
 
   const caughtUp = status.text.length >= held.length;
   const ending = endStreaming && held.length > 0 && !caughtUp;
