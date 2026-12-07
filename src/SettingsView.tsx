@@ -5,6 +5,8 @@ import {
 import { api, errorText, providerNames } from './api';
 import { ThemeSettings } from './components/ThemeSettings';
 import type { Theme } from '../shared/themes';
+import { defaultRevealSpeed, type RevealSpeed } from '../shared/protocol';
+import { RevealSpeedSettings } from './components/RevealSpeedSettings';
 import { PromptSettings } from './components/PromptSettings';
 
 const geminiFreeModels = [
@@ -42,6 +44,7 @@ export function SettingsView({
   onCancel?: () => void;
 }) {
   const [theme, setTheme] = useState<Theme>(initial?.theme ?? 'default');
+  const [revealSpeed, setRevealSpeed] = useState<RevealSpeed>(initial?.revealSpeed ?? defaultRevealSpeed);
   const [provider, setProvider] = useState<Provider | undefined>(initial?.provider);
   const [drafts, setDrafts] = useState<Partial<Record<Provider, ProviderDraft>>>(() =>
     initial ? { [initial.provider]: toDraft(initial) } : {},
@@ -62,6 +65,7 @@ export function SettingsView({
     if (provider) return;
     void api.settings().then(loaded => {
       setTheme(loaded.theme);
+      setRevealSpeed(loaded.revealSpeed);
       setProvider(loaded.provider);
       setDrafts(current => ({ [loaded.provider]: toDraft(loaded), ...current }));
       setSearchKeySource(loaded.searchKeySource);
@@ -106,6 +110,7 @@ export function SettingsView({
     try {
       const saved = await api.save({
         theme,
+        revealSpeed,
         provider,
         model: active.model,
         prompts,
@@ -139,6 +144,7 @@ export function SettingsView({
         <form onSubmit={event => void save(event)}>
           <fieldset disabled={working}>
             <ThemeSettings value={theme} onChange={next => { setTheme(next); onThemePreview?.(next); }} />
+            <RevealSpeedSettings value={revealSpeed} onChange={setRevealSpeed} />
             <label>Provider
               <select value={provider} onChange={event => void select(event.target.value as Provider)}>
                 {Object.entries(providerNames).map(([value, name]) => (

@@ -134,9 +134,19 @@ export function composeSystemPrompt(active: SavedPrompt | undefined): string {
   return active.replace ? text : `${defaultPrompt}\n\n${userInstructionsHeading}\n${text}`;
 }
 
+/** How fast streamed text is revealed, in characters per second. */
+export const revealSpeeds = [20, 35, 60, 100, 160, 260] as const;
+export type RevealSpeed = typeof revealSpeeds[number];
+/** The default reveal speed; also the fallback for settings saved before this existed. */
+export const defaultRevealSpeed: RevealSpeed = 100;
+export const isRevealSpeed = (value: unknown): value is RevealSpeed =>
+  typeof value === 'number' && (revealSpeeds as readonly number[]).includes(value);
+
 export type Settings = {
   /** Global appearance, independent of provider and saved prompts. */
   theme: Theme;
+  /** Characters per second revealed while a reply streams. */
+  revealSpeed: RevealSpeed;
   provider: Provider;
   model: string;
   /** Saved prompts, shared by every provider. */
@@ -156,6 +166,8 @@ export type Settings = {
 export type SettingsUpdate = {
   /** Omission preserves the saved theme (for older callers). */
   theme?: Theme;
+  /** Omission preserves the saved reveal speed (for older callers). */
+  revealSpeed?: RevealSpeed;
   provider: Provider;
   model: string;
   /** Replaces the saved prompts when given; left unchanged when omitted. */

@@ -21,6 +21,7 @@ URL.revokeObjectURL = vi.fn();
 function makeSettings(provider: Provider = 'gemini', overrides: Partial<Settings> = {}): Settings {
   return {
     theme: 'default',
+    revealSpeed: 100,
     provider,
     model: models[provider],
     prompts: [],
