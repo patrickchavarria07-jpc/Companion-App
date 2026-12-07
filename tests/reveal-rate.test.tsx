@@ -104,6 +104,68 @@ describe('the chosen speed is the rate actually painted', () => {
   });
 });
 
+describe('on a machine with OS animation effects turned off', () => {
+  // Windows "Animation effects off", macOS "Reduce motion", GNOME etc. all report this. Deferring to
+  // it silently disabled the reveal and made the text-speed setting look completely broken.
+  beforeEach(() => {
+    (globalThis as unknown as { matchMedia: unknown }).matchMedia = (q: string) => ({
+      matches: q.includes('reduce-motion'), media: q, addEventListener() {}, removeEventListener() {},
+    });
+  });
+
+  it('still animates at the chosen speed, because the app setting wins', async () => {
+    const { gained, seconds } = await measureRate(20);
+    const rate = gained / seconds;
+    expect(rate, `painted ${rate.toFixed(0)} chars/s`).toBeGreaterThanOrEqual(20 * 0.85);
+    expect(rate, `painted ${rate.toFixed(0)} chars/s`).toBeLessThanOrEqual(20 * 1.1);
+  });
+
+  it('stays at the chosen pace rather than snapping to complete', async () => {
+    const { gained, seconds } = await measureRate(20);
+    const rate = gained / seconds;
+    // Snapping to complete would paint everything the model sent (480 characters).
+    expect(gained).toBeLessThan(200);
+    expect(rate).toBeGreaterThan(10);
+  });
+
+  it('animates the settings sample rather than showing it frozen', async () => {
+    // This is the exact symptom: with the OS preference winning, the sample snapped from empty to
+    // full and replayed instantly, so "Play again" looked like nothing happened.
+    const frames = installFrames();
+    const container = document.createElement('div');
+    document.body.replaceChildren(container);
+    const root = createRoot(container);
+    await act(async () => {
+      root.render(createElement(RevealSpeedSettings, {
+        value: 20, motion: 'on', onChange: () => {}, onMotionChange: () => {},
+      }));
+    });
+    const shown = () => (container.querySelector('.reveal-sample p')?.textContent ?? '').length;
+    const lengths: number[] = [];
+    for (let frame = 0; frame < 40; frame++) {
+      await act(async () => { frames.step(1); });
+      lengths.push(shown());
+    }
+    // It must climb gradually, not jump straight to the whole sentence.
+    expect(new Set(lengths).size).toBeGreaterThan(2);
+    expect(lengths[0]).toBeLessThan(lengths.at(-1)!);
+    expect(lengths.at(-1)!).toBeLessThan(lengths.length * 3);
+    await act(async () => { root.unmount(); });
+  });
+
+  it('honours an explicit opt-out', async () => {
+    // With motion 'off', everything shows at once even on the slowest speed.
+    const frames = installFrames();
+    const seen: number[] = [];
+    function Probe() { seen.push(useSmoothText('x'.repeat(300), true, 20, 'off').length); return null; }
+    const root = createRoot(document.createElement('div'));
+    await act(async () => { root.render(createElement(Probe)); });
+    await act(async () => { frames.step(4); });
+    expect(seen.at(-1), `painted ${seen.join(',')}`).toBe(300);
+    await act(async () => { root.unmount(); });
+  });
+});
+
 describe('the settings sample', () => {
   it('restarts from the beginning when Play again is pressed', async () => {
     vi.useFakeTimers();
@@ -112,7 +174,7 @@ describe('the settings sample', () => {
       const container = document.createElement('div');
       document.body.replaceChildren(container);
       const root = createRoot(container);
-      await act(async () => { root.render(createElement(RevealSpeedSettings, { value: 100, onChange: () => {} })); });
+      await act(async () => { root.render(createElement(RevealSpeedSettings, { value: 100, motion: 'on', onChange: () => {}, onMotionChange: () => {} })); });
       const shown = () => (container.querySelector('.reveal-sample p')?.textContent ?? '').length;
 
       // Let the sample play a bit, then finish it off.
@@ -141,7 +203,7 @@ describe('the settings sample', () => {
     const speeds: number[] = [];
     const root = createRoot(container);
     const render = (value: RevealSpeed) => act(async () => {
-      root.render(createElement(RevealSpeedSettings, { value, onChange: speed => speeds.push(speed) }));
+      root.render(createElement(RevealSpeedSettings, { value, motion: 'on', onChange: speed => speeds.push(speed), onMotionChange: () => {} }));
     });
     await render(100);
     await act(async () => { frames.step(400); });

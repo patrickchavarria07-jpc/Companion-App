@@ -22,6 +22,7 @@ function makeSettings(provider: Provider = 'gemini', overrides: Partial<Settings
   return {
     theme: 'default',
     revealSpeed: 100,
+    motion: 'on' as const,
     provider,
     model: models[provider],
     prompts: [],

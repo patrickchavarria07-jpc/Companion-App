@@ -4,7 +4,7 @@ import { Markdown } from '../Markdown';
 import { useReveal } from '../hooks/useSmoothText';
 import { api } from '../api';
 import type { AttachedImage, ChatMessage } from '../types';
-import type { RevealSpeed } from '../../shared/protocol';
+import type { MotionMode, RevealSpeed } from '../../shared/protocol';
 
 /** Thumbnails of the images a user message was sent with. */
 function MessageImages({ images, onOpen }: { images: AttachedImage[]; onOpen: (image: AttachedImage) => void }) {
@@ -55,12 +55,14 @@ function Lightbox({ image, onClose }: { image: AttachedImage; onClose: () => voi
 }
 
 /** The conversation transcript: messages with Copy/Retry/Edit/Delete tools and the streaming reply. */
-export function MessageList({ messages, answer, busy, revealSpeed, empty, onRetry, onResend, onRemove, onCopyError }: {
+export function MessageList({ messages, answer, busy, revealSpeed, motion, empty, onRetry, onResend, onRemove, onCopyError }: {
   messages: ChatMessage[];
   answer: string;
   busy: boolean;
   /** Characters per second revealed while a reply streams. */
   revealSpeed?: RevealSpeed;
+  /** Whether the reveal animates, or follows the OS reduce-motion setting. */
+  motion?: MotionMode;
   /** Shown instead of the transcript when there are no messages yet. */
   empty: ReactNode;
   onRetry: (assistantId: string) => void;
@@ -79,7 +81,7 @@ export function MessageList({ messages, answer, busy, revealSpeed, empty, onRetr
   // Ease streamed tokens in instead of snapping whole chunks into place. `answer` is cleared the
   // instant a turn ends, so the last non-empty answer is held here until its reveal has finished —
   // otherwise a fast reply would jump straight to the committed message with no animation at all.
-  const { text: visibleAnswer, streaming, ending } = useReveal(answer, busy, revealSpeed);
+  const { text: visibleAnswer, streaming, ending } = useReveal(answer, busy, revealSpeed, motion);
 
   useEffect(() => {
     const request = copyRequest.current;

@@ -5,7 +5,7 @@ import {
 import { api, errorText, providerNames } from './api';
 import { ThemeSettings } from './components/ThemeSettings';
 import type { Theme } from '../shared/themes';
-import { defaultRevealSpeed, type RevealSpeed } from '../shared/protocol';
+import { defaultMotionMode, defaultRevealSpeed, type MotionMode, type RevealSpeed } from '../shared/protocol';
 import { RevealSpeedSettings } from './components/RevealSpeedSettings';
 import { PromptSettings } from './components/PromptSettings';
 
@@ -45,6 +45,7 @@ export function SettingsView({
 }) {
   const [theme, setTheme] = useState<Theme>(initial?.theme ?? 'default');
   const [revealSpeed, setRevealSpeed] = useState<RevealSpeed>(initial?.revealSpeed ?? defaultRevealSpeed);
+  const [motion, setMotion] = useState<MotionMode>(initial?.motion ?? defaultMotionMode);
   const [provider, setProvider] = useState<Provider | undefined>(initial?.provider);
   const [drafts, setDrafts] = useState<Partial<Record<Provider, ProviderDraft>>>(() =>
     initial ? { [initial.provider]: toDraft(initial) } : {},
@@ -66,6 +67,7 @@ export function SettingsView({
     void api.settings().then(loaded => {
       setTheme(loaded.theme);
       setRevealSpeed(loaded.revealSpeed);
+      setMotion(loaded.motion);
       setProvider(loaded.provider);
       setDrafts(current => ({ [loaded.provider]: toDraft(loaded), ...current }));
       setSearchKeySource(loaded.searchKeySource);
@@ -111,6 +113,7 @@ export function SettingsView({
       const saved = await api.save({
         theme,
         revealSpeed,
+        motion,
         provider,
         model: active.model,
         prompts,
@@ -144,7 +147,12 @@ export function SettingsView({
         <form onSubmit={event => void save(event)}>
           <fieldset disabled={working}>
             <ThemeSettings value={theme} onChange={next => { setTheme(next); onThemePreview?.(next); }} />
-            <RevealSpeedSettings value={revealSpeed} onChange={setRevealSpeed} />
+            <RevealSpeedSettings
+              value={revealSpeed}
+              motion={motion}
+              onChange={setRevealSpeed}
+              onMotionChange={setMotion}
+            />
             <label>Provider
               <select value={provider} onChange={event => void select(event.target.value as Provider)}>
                 {Object.entries(providerNames).map(([value, name]) => (

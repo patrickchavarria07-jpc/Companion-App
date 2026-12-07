@@ -1,5 +1,5 @@
 import { useEffect, useState } from 'react';
-import { defaultRevealSpeed, revealSpeeds, type RevealSpeed } from '../../shared/protocol';
+import { defaultMotionMode, defaultRevealSpeed, revealSpeeds, type MotionMode, type RevealSpeed } from '../../shared/protocol';
 import { useSmoothText } from '../hooks/useSmoothText';
 
 /** Plain-language names for each speed, in the style of a visual novel's text-speed setting. */
@@ -21,8 +21,8 @@ const replayDelayMs = 900;
  * animates *newly arrived* text, so re-rendering a finished sample does nothing at all — that is
  * what made "Play again" look broken.
  */
-function SampleText({ speed, onFinished }: { speed: RevealSpeed; onFinished: () => void }) {
-  const preview = useSmoothText(sample, true, speed);
+function SampleText({ speed, motion, onFinished }: { speed: RevealSpeed; motion: MotionMode; onFinished: () => void }) {
+  const preview = useSmoothText(sample, true, speed, motion);
   const done = preview.length >= sample.length;
 
   // Linger on the finished sentence, then ask for a fresh run so the pace keeps playing.
@@ -44,7 +44,12 @@ function SampleText({ speed, onFinished }: { speed: RevealSpeed; onFinished: () 
  * Text-reveal speed, chosen the way a visual novel does it: named presets with a sample that plays
  * at the selected pace, so the difference between settings is visible before saving.
  */
-export function RevealSpeedSettings({ value, onChange }: { value: RevealSpeed; onChange: (speed: RevealSpeed) => void }) {
+export function RevealSpeedSettings({ value, motion, onChange, onMotionChange }: {
+  value: RevealSpeed;
+  motion: MotionMode;
+  onChange: (speed: RevealSpeed) => void;
+  onMotionChange: (motion: MotionMode) => void;
+}) {
   /** Bumped by "Play again" and by picking a speed; remounts the sample from the beginning. */
   const [run, setRun] = useState(0);
   const replay = () => setRun(current => current + 1);
@@ -76,10 +81,25 @@ export function RevealSpeedSettings({ value, onChange }: { value: RevealSpeed; o
       </div>
       <div className="reveal-preview">
         <div className="reveal-sample">
-          <SampleText key={`${run}:${value}`} speed={value} onFinished={replay} />
+          <SampleText key={`${run}:${value}:${motion}`} speed={value} motion={motion} onFinished={replay} />
         </div>
         <button type="button" className="secondary" onClick={replay}>Play again</button>
       </div>
+      <label className="reveal-motion">
+        <input
+          type="checkbox"
+          checked={motion !== 'off'}
+          onChange={event => onMotionChange(event.target.checked ? defaultMotionMode : 'off')}
+        />
+        <span>
+          Animate replies
+          <small>
+            {motion === 'system'
+              ? 'Following your system’s reduce-motion setting.'
+              : 'Turn off to have replies appear at once. Windows’ “Animation effects” setting does not affect this.'}
+          </small>
+        </span>
+      </label>
       <p className="hint">This sample uses the same reveal as a real reply. Save settings to keep it.</p>
     </section>
   );

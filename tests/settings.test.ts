@@ -37,6 +37,7 @@ describe('settings', () => {
     expect(await getSettings()).toEqual({
       theme: 'default',
       revealSpeed: defaultRevealSpeed,
+      motion: 'on',
       provider: 'gemini',
       model: models.gemini,
       prompts: [],
@@ -90,6 +91,7 @@ describe('settings', () => {
     expect(saved).toEqual({
       theme: 'default',
       revealSpeed: defaultRevealSpeed,
+      motion: 'on',
       provider: 'groq',
       model: 'llama-3',
       prompts: [tagalog],
@@ -315,10 +317,39 @@ describe('reveal speed setting', () => {
   });
 });
 
+describe('motion setting', () => {
+  it('saves and reads back the motion choice, preserving it when omitted', async () => {
+    const saved = await saveSettings({ ...update, motion: 'off' });
+    expect(saved.motion).toBe('off');
+    expect((await saveSettings(update)).motion).toBe('off');
+  });
+
+  it('rejects an unknown motion value', async () => {
+    await expect(saveSettings({ ...update, motion: 'sometimes' })).rejects.toThrow('Choose a valid text motion option.');
+  });
+
+  it('upgrades a settings file written before motion existed', () => {
+    // Exactly the shape the previous version saved: no `motion` key at all.
+    const config = parseConfig({ theme: 'default', revealSpeed: 20, provider: 'gemini', profiles: {}, prompts: [] });
+    expect(config?.motion).toBe('on');
+    expect(config?.revealSpeed).toBe(20);
+  });
+
+  it('defaults to animating, so an old settings file does not disable the reveal', () => {
+    // Deferring to the OS preference used to turn the reveal off on machines with animation
+    // effects disabled, which made the text-speed setting look broken.
+    expect(parseConfig({})?.motion).toBe('on');
+    expect(parseConfig({ motion: 'nonsense' })?.motion).toBe('on');
+    expect(parseConfig({ motion: 'system' })?.motion).toBe('system');
+  });
+});
+
 describe('parseConfig', () => {
   it('returns undefined for non-objects and fills missing profiles', () => {
     expect(parseConfig(null)).toBeUndefined();
     expect(parseConfig([])).toBeUndefined();
-    expect(parseConfig({})).toEqual({ theme: 'default', revealSpeed: defaultRevealSpeed, provider: 'gemini', profiles: {}, prompts: [] });
+    expect(parseConfig({})).toEqual({
+      theme: 'default', revealSpeed: defaultRevealSpeed, motion: 'on', provider: 'gemini', profiles: {}, prompts: [],
+    });
   });
 });

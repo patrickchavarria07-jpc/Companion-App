@@ -1,5 +1,5 @@
 import { useEffect, useRef, useState } from 'react';
-import { defaultRevealSpeed, type RevealSpeed } from '../../shared/protocol';
+import { defaultMotionMode, defaultRevealSpeed, type MotionMode, type RevealSpeed } from '../../shared/protocol';
 
 /** Longest a single frame may reveal for, so a stalled frame can't dump a whole reply at once. */
 const maxFrameSeconds = 1 / 24;
@@ -81,8 +81,13 @@ export function revealStep(shown: number, target: number, speed: number = defaul
  * there made every token arrival a fresh start, which read as a stutter.) When streaming stops the
  * remainder is shown at once, so a finished reply is always complete.
  */
-export function useSmoothText(target: string, streaming: boolean, speed: RevealSpeed = defaultRevealSpeed): string {
-  return useSmoothTextStatus(target, streaming, speed).text;
+export function useSmoothText(
+  target: string,
+  streaming: boolean,
+  speed: RevealSpeed = defaultRevealSpeed,
+  motion: MotionMode = defaultMotionMode,
+): string {
+  return useSmoothTextStatus(target, streaming, speed, motion).text;
 }
 
 /** What the reveal is doing, for callers that need to know when it has caught up. */
@@ -93,7 +98,12 @@ export type RevealStatus = {
   streaming: boolean;
 };
 
-export function useSmoothTextStatus(target: string, streaming: boolean, speed: RevealSpeed = defaultRevealSpeed): RevealStatus {
+export function useSmoothTextStatus(
+  target: string,
+  streaming: boolean,
+  speed: RevealSpeed = defaultRevealSpeed,
+  motion: MotionMode = defaultMotionMode,
+): RevealStatus {
   // A component mounted with text already present starts from nothing and reveals it: the effect
   // below eases towards the target from wherever `shown` is. Initializing to the full length would
   // paint everything at once and make a freshly mounted sample look frozen.
@@ -113,20 +123,26 @@ export function useSmoothTextStatus(target: string, streaming: boolean, speed: R
    * cancelled frame is always rescheduled.
    */
   const active = useRef(false);
-  const reduceMotion = useRef(false);
+  /**
+   * Whether the reveal may animate. Driven by the app's own motion setting rather than only the OS
+   * preference: on a machine with "animation effects" switched off, deferring to the OS silently
+   * disabled the whole reveal and made the text-speed setting look broken.
+   */
+  const animate = useRef(true);
 
   shownRef.current = shown;
 
   useEffect(() => {
-    // Respect the OS "reduce motion" setting (and environments without rAF): show text as it lands.
-    reduceMotion.current = typeof matchMedia === 'function' && matchMedia('(prefers-reduced-motion: reduce)').matches;
+    // 'system' follows the OS reduce-motion preference; 'on'/'off' are the user's explicit choice.
+    const systemReduces = typeof matchMedia === 'function' && matchMedia('(prefers-reduced-motion: reduce)').matches;
+    animate.current = motion === 'on' || (motion === 'system' && !systemReduces);
     return () => {
       if (frame.current !== null) cancelAnimationFrame(frame.current);
       frame.current = null;
       active.current = false;
       lastTime.current = null;
     };
-  }, []);
+  }, [motion]);
 
   useEffect(() => {
     const halt = () => {
@@ -150,7 +166,7 @@ export function useSmoothTextStatus(target: string, streaming: boolean, speed: R
       setShown(0);
       current = 0;
       carry.current = 0;
-    } else if (reduceMotion.current || typeof requestAnimationFrame !== 'function') {
+    } else if (!animate.current || typeof requestAnimationFrame !== 'function') {
       halt();
       setShown(target.length);
       return;
@@ -193,7 +209,7 @@ export function useSmoothTextStatus(target: string, streaming: boolean, speed: R
       if (frame.current !== null) cancelAnimationFrame(frame.current);
       frame.current = null;
     };
-  }, [target, streaming, speed]);
+  }, [target, streaming, speed, motion]);
 
   const text = streaming ? target.slice(0, Math.min(shown, target.length)) : target;
   return { text, streaming: streaming && text.length < target.length };
@@ -209,7 +225,12 @@ export function useSmoothTextStatus(target: string, streaming: boolean, speed: R
  * would be invisible. Instead the last non-empty answer is held here, revealed to completion while
  * the committed copy of the same reply is hidden, then handed over cleanly.
  */
-export function useReveal(answer: string, busy: boolean, speed: RevealSpeed = defaultRevealSpeed): RevealStatus & { ending: boolean } {
+export function useReveal(
+  answer: string,
+  busy: boolean,
+  speed: RevealSpeed = defaultRevealSpeed,
+  motion: MotionMode = defaultMotionMode,
+): RevealStatus & { ending: boolean } {
   const [held, setHeld] = useState(answer);
   const [hurry, setHurry] = useState(false);
 
@@ -232,7 +253,7 @@ export function useReveal(answer: string, busy: boolean, speed: RevealSpeed = de
   }, [endStreaming, held]);
 
   const pace = hurry ? (hurrySpeed as RevealSpeed) : speed;
-  const status = useSmoothTextStatus(held, busy || (endStreaming && held.length > 0), pace);
+  const status = useSmoothTextStatus(held, busy || (endStreaming && held.length > 0), pace, motion);
 
   const caughtUp = status.text.length >= held.length;
   const ending = endStreaming && held.length > 0 && !caughtUp;
