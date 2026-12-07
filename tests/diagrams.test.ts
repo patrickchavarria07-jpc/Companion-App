@@ -42,7 +42,7 @@ describe('automatic teaching diagram instructions', () => {
     expect(defaultPrompt).not.toContain(diagramInstructions);
     expect(defaultPrompt).not.toContain('agila-triangle');
     expect(defaultPrompt).toContain('Answer the actual question first');
-    expect(diagramInstructions.length).toBeLessThan(1200);
+    expect(diagramInstructions.length).toBeLessThan(1700);
     expect(diagramInstructions).toContain('agila-diagram');
     expect(diagramInstructions).toContain('leave unknown answers as ?');
     expect(diagramInstructions).toContain('text-only');

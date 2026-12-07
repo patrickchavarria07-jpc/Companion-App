@@ -1,0 +1,177 @@
+import { renderToStaticMarkup } from 'react-dom/server';
+import { describe, expect, it } from 'vitest';
+import { compileExpression, plottable, sampleCurve, autoYRange } from '../shared/expression';
+import { parseDrawing, type Drawing } from '../shared/drawing';
+import { triangleMesh, ticks, trim, sideText } from '../src/diagram-geometry';
+import { Markdown } from '../src/Markdown';
+
+const block = (value: unknown) => '```agila-diagram\n' + JSON.stringify(value) + '\n```';
+const render = (value: unknown) => renderToStaticMarkup(<Markdown text={block(value)} />);
+const valid = (value: unknown) => parseDrawing(JSON.stringify(value)) as Drawing;
+/** Narrows a parsed drawing to the triangle form, for the geometry helpers. */
+const asTriangle = (value: unknown) =>
+  valid(value) as Extract<Drawing, { type: 'triangle' }>;
+
+describe('graphing is computed, not sampled by the model', () => {
+  it('evaluates the expression it is given', () => {
+    const square = compileExpression('x^2')!;
+    expect(square.evaluate(3)).toBe(9);
+    expect(square.evaluate(-4)).toBe(16);
+    // Standard precedence and right-associative powers.
+    expect(compileExpression('2^3^2')!.evaluate(0)).toBe(512);
+    expect(compileExpression('-x^2')!.evaluate(3)).toBe(-9);
+    expect(compileExpression('2x + 1')!.evaluate(4)).toBe(9);
+    expect(compileExpression('3sin(x)')!.evaluate(Math.PI / 2)).toBeCloseTo(3, 12);
+  });
+
+  it('draws a smooth curve for a function, at a resolution a sampled list could not reach', () => {
+    const html = render({ type: 'plot', curves: [{ expression: 'sin(x)' }], xRange: [-7, 7] });
+    const points = /points="([^"]+)"/.exec(html)![1].split(' ').filter(Boolean);
+    // Hundreds of samples, not a handful: the curve is the real shape of sin.
+    expect(points.length).toBeGreaterThan(150);
+    expect(html).not.toMatch(/NaN|Infinity/);
+  });
+
+  it('breaks a curve at its asymptotes instead of drawing a false vertical line', () => {
+    const tan = compileExpression('tan(x)')!;
+    const yRange = autoYRange([tan], -10, 10)!;
+    const segments = sampleCurve(tan, -10, 10, yRange);
+    // tan has a branch between each pair of asymptotes across [-10, 10]: six asymptotes, seven arcs.
+    expect(segments.length).toBe(7);
+    expect(segments.every(segment => segment.length > 10)).toBe(true);
+
+    const reciprocal = compileExpression('1/x')!;
+    expect(sampleCurve(reciprocal, -5, 5, autoYRange([reciprocal], -5, 5)!).length).toBe(2);
+  });
+
+  it('fits the y-range to the curve so an asymptote does not flatten it', () => {
+    const tan = compileExpression('tan(x)')!;
+    const [low, high] = autoYRange([tan], -10, 10)!;
+    expect(high - low).toBeLessThan(60); // raw extremes reach the thousands
+    expect(low).toBeLessThan(0);
+    expect(high).toBeGreaterThan(0);
+  });
+
+  it('uses round tick values, so the axis labels are readable and exact', () => {
+    expect(ticks(-1, 1)).toEqual([-1, -0.5, 0, 0.5, 1]);
+    expect(ticks(0, 10)).toEqual([0, 2, 4, 6, 8, 10]);
+    // Asking for about three ticks gives a step of 2 covering the range, endpoints included.
+    expect(ticks(-3, 3, 3)).toEqual([-2, 0, 2]);
+    expect(ticks(-3, 3)).toEqual([-3, -2, -1, 0, 1, 2, 3]);
+    // No floating-point noise in the labels.
+    expect(trim(0.30000000000000004)).toBe('0.3');
+  });
+
+  it('rejects anything that is not a bounded arithmetic expression', () => {
+    for (const source of ['x+', 'sin(', 'window', 'alert(1)', 'constructor', 'x.y', 'import("fs")', 'a'.repeat(250), '[1,2]']) {
+      expect(compileExpression(source), source).toBeUndefined();
+    }
+    expect(compileExpression('-'.repeat(200) + 'x')).toBeUndefined();
+    expect(compileExpression('('.repeat(60) + 'x' + ')'.repeat(60))).toBeUndefined();
+    // Never throws, whatever it is handed.
+    expect(() => compileExpression('x^x^x^x^x^x^x^x')).not.toThrow();
+  });
+
+  it('keeps a graph whose expression is unusable readable as code, not as a broken figure', () => {
+    const drawing = { type: 'plot', curves: [{ expression: 'sin(x) + (' }], xRange: [-5, 5] };
+    expect(parseDrawing(JSON.stringify(drawing))).toBeUndefined();
+    // And an expression that parses but evaluates to a non-number is simply not plotted as NaN.
+    expect(plottable(compileExpression('sqrt(-1)')!.evaluate(0))).toBe(false);
+  });
+});
+
+describe('geometry is drawn to scale from real measurements', () => {
+  it('gives a 3-4-5 triangle a genuine right angle and the right angles', () => {
+    const mesh = triangleMesh(asTriangle({ type: 'triangle', sides: { a: 3, b: 4, c: 5 } }))!;
+    expect(mesh.accurate).toBe(true);
+    expect(mesh.angles.C).toBeCloseTo(90, 9);
+    expect(mesh.angles.A).toBeCloseTo(Math.asin(3 / 5) * 180 / Math.PI, 6);
+    expect(mesh.angles.B).toBeCloseTo(Math.asin(4 / 5) * 180 / Math.PI, 6);
+    expect(mesh.right).toBe(true);
+
+    // The drawn side lengths keep their ratio, which is what "to scale" means.
+    const [A, B, C] = mesh.points;
+    const length = (p: typeof A, q: typeof A) => Math.hypot(p.x - q.x, p.y - q.y);
+    expect(length(A, B) / length(B, C)).toBeCloseTo(3 / 4, 6);
+    expect(length(A, C) / length(B, C)).toBeCloseTo(5 / 4, 6);
+  });
+
+  it('does not give a scalene triangle a right angle', () => {
+    const mesh = triangleMesh(asTriangle({ type: 'triangle', sides: { a: 4, b: 5, c: 6 } }))!;
+    expect(mesh.right).toBe(false);
+    expect(mesh.angles.C).toBeCloseTo(Math.acos((16 + 25 - 36) / (2 * 4 * 5)) * 180 / Math.PI, 6);
+  });
+
+  it('completes a triangle from two sides and the included angle', () => {
+    // Law of cosines: sides 5 and 6 with 60 degrees between them.
+    const mesh = triangleMesh(asTriangle({ type: 'triangle', sides: { a: 5, b: 6, c: '?' }, angles: { C: 60 } }))!;
+    expect(mesh.accurate).toBe(true);
+    expect(Math.hypot(mesh.points[0].x - mesh.points[2].x, mesh.points[0].y - mesh.points[2].y)).toBeGreaterThan(0);
+    // c = sqrt(25 + 36 - 2*5*6*cos60) = sqrt(31)
+    const lengthC = Math.hypot(mesh.points[1].x - mesh.points[2].x, mesh.points[1].y - mesh.points[2].y);
+    const lengthA = Math.hypot(mesh.points[0].x - mesh.points[1].x, mesh.points[0].y - mesh.points[1].y);
+    expect(lengthC / lengthA).toBeCloseTo(Math.sqrt(31) / 6, 6);
+  });
+
+  it('refuses an impossible triangle rather than drawing a bent line', () => {
+    // 1 + 1 < 3: no such triangle exists.
+    const html = render({ type: 'triangle', sides: { a: 1, b: 1, c: 3 } });
+    expect(html).toContain('can’t be drawn');
+    expect(html).not.toContain('NaN');
+  });
+
+  it('draws an 8 by 2 rectangle four times wider than it is tall', () => {
+    const html = render({ type: 'rectangle', width: 8, height: 2 });
+    const rect = /<rect x="([\d.]+)" y="([\d.]+)" width="([\d.]+)" height="([\d.]+)"/.exec(html)!;
+    expect(Number(rect[3]) / Number(rect[4])).toBeCloseTo(4, 2);
+  });
+
+  it('draws a square when only the area is known', () => {
+    const html = render({ type: 'rectangle', area: 16 });
+    const rect = /<rect x="([\d.]+)" y="([\d.]+)" width="([\d.]+)" height="([\d.]+)"/.exec(html)!;
+    expect(Number(rect[3])).toBeCloseTo(Number(rect[4]), 2);
+    expect(html).toContain('Drawn to scale');
+  });
+
+  it('derives the measures a circle question leaves out', () => {
+    const html = render({ type: 'circle', radius: 5, area: '?' });
+    expect(html).toContain('A ≈ 78.54');
+    expect(html).toContain('Drawn to scale');
+    // From a diameter, the same circle.
+    const fromDiameter = render({ type: 'circle', diameter: 10, area: '?' });
+    expect(fromDiameter).toContain('r = 5');
+    expect(fromDiameter).toContain('A ≈ 78.54');
+  });
+
+  it('keeps the old label-only figures working as schematics', () => {
+    const html = render({ type: 'triangle', a: 'a', b: 'b', c: '?' });
+    expect(html).toContain('<polygon');
+    expect(html).toContain('Schematic');
+    expect(sideText(5)).toBe('5');
+    expect(sideText('?')).toBe('?');
+    expect(sideText(undefined)).toBe('?');
+  });
+});
+
+describe('flowcharts show decisions as decisions', () => {
+  it('draws a decision as a diamond and a step as a box', () => {
+    const html = render({
+      type: 'flowchart',
+      nodes: [
+        { id: 'q', label: 'Is it raining?', shape: 'decision' },
+        { id: 'y', label: 'Take an umbrella' },
+      ],
+      edges: [{ from: 'q', to: 'y', label: 'yes' }],
+    });
+    expect(html).toContain('flow-decision');
+    expect(html).toContain('<polygon');
+    expect(html).toContain('yes');
+    expect(html).not.toMatch(/NaN|Infinity/);
+  });
+
+  it('rejects an unknown shape', () => {
+    expect(parseDrawing(JSON.stringify({
+      type: 'flowchart', nodes: [{ id: 'a', label: 'A', shape: 'star' }], edges: [],
+    }))).toBeUndefined();
+  });
+});

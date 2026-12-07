@@ -1,0 +1,203 @@
+import type { Drawing } from '../shared/drawing';
+
+/**
+ * Turns a diagram's numbers into figures the renderer can draw.
+ *
+ * Everything here is arithmetic the app does itself — no model-supplied coordinates. The point of
+ * these helpers is that a 3-4-5 triangle genuinely has a 90-degree corner on screen, an 8-by-2
+ * rectangle genuinely looks four times wider than it is tall, and a graph's tick marks land on round
+ * numbers. Anything that cannot be drawn honestly returns undefined, and the caller falls back to a
+ * schematic sketch with the labels the model gave.
+ */
+
+export type Side = number | string;
+
+/** True when a side is a real measurement rather than a label for an unknown. */
+export function isMeasurement(side: Side | undefined): side is number {
+  return typeof side === 'number' && Number.isFinite(side);
+}
+
+/** The text to show on a side: the number in the diagram's unit, or the model's own label. */
+export function sideText(side: Side | undefined, unit = ''): string {
+  if (side === undefined) return '?';
+  return isMeasurement(side) ? `${trim(side)}${unit}` : side;
+}
+
+/** Formats a number for display: no trailing zeros, and no scientific notation for ordinary sizes. */
+export function trim(value: number, digits = 3): string {
+  if (!Number.isFinite(value)) return '?';
+  const rounded = Number(value.toPrecision(digits));
+  return Math.abs(rounded) >= 1e6 || (rounded !== 0 && Math.abs(rounded) < 1e-4)
+    ? rounded.toExponential(2)
+    : String(rounded);
+}
+
+type Point = { x: number; y: number };
+
+export type Mesh = {
+  points: [Point, Point, Point];
+  /** Names for the sides opposite A, B and C, matching `sides.a/b/c`. */
+  labels: { a: string; b: string; c: string };
+  angles: { A: number; B: number; C: number };
+  right: boolean;
+  /** True when the drawn shape came from real measurements rather than a default sketch. */
+  accurate: boolean;
+};
+
+const DEG = Math.PI / 180;
+
+/** The angle opposite each side, by the law of cosines. */
+function anglesFor(a: number, b: number, c: number): { A: number; B: number; C: number } {
+  const cosA = Math.min(1, Math.max(-1, (b * b + c * c - a * a) / (2 * b * c)));
+  const cosB = Math.min(1, Math.max(-1, (a * a + c * c - b * b) / (2 * a * c)));
+  const A = Math.acos(cosA) / DEG;
+  const B = Math.acos(cosB) / DEG;
+  return { A, B, C: 180 - A - B };
+}
+
+/**
+ * Resolves a triangle's sides from whatever the model knew, filling in the rest honestly.
+ *
+ * - Three measurements: used as given (if they satisfy the triangle inequality).
+ * - Two measurements and the included angle: the third side by the law of cosines.
+ * - Two or one measurement(s) and no usable angle: a right triangle is assumed only when `right` was
+ *   requested; otherwise the shape is drawn with a default angle and reported as not accurate.
+ */
+function resolveSides(
+  sides: { a: Side; b: Side; c: Side } | undefined,
+  angles: { A?: unknown; B?: unknown; C?: unknown } | undefined,
+  right: boolean,
+): { a: number; b: number; c: number; accurate: boolean } | undefined {
+  const known = {
+    a: isMeasurement(sides?.a) ? sides!.a as number : undefined,
+    b: isMeasurement(sides?.b) ? sides!.b as number : undefined,
+    c: isMeasurement(sides?.c) ? sides!.c as number : undefined,
+  };
+  const degrees = (value: unknown) => (typeof value === 'number' && Number.isFinite(value) ? value : undefined);
+
+  const { a, b, c } = known;
+  if (a && b && c) return { a, b, c, accurate: true };
+
+  // Two sides and the angle between them (the side opposite that angle is the unknown one).
+  const pairs: [number | undefined, number | undefined, number | undefined, 'a' | 'b' | 'c'][] = [
+    [b, c, degrees(angles?.A), 'a'],
+    [a, c, degrees(angles?.B), 'b'],
+    [a, b, degrees(angles?.C), 'c'],
+  ];
+  for (const [first, second, included, missing] of pairs) {
+    if (first && second && included && included > 0 && included < 180) {
+      const opposite = Math.sqrt(Math.max(0, first ** 2 + second ** 2 - 2 * first * second * Math.cos(included * DEG)));
+      if (opposite > 0) return { ...known, [missing]: opposite, accurate: true } as { a: number; b: number; c: number; accurate: boolean };
+    }
+  }
+
+  // One side and one adjacent angle: use the sine rule when a right angle is involved.
+  if (right) {
+    // Treat the two known sides as the legs when both exist; otherwise complete a 3-4-5-free figure.
+    if (a && b) return { a, b, c: Math.hypot(a, b), accurate: true };
+    if (a && c) return { a, b: Math.sqrt(Math.max(0, c * c - a * a)) || 1, c, accurate: true };
+    if (b && c) return { a: Math.sqrt(Math.max(0, c * c - b * b)) || 1, b, c, accurate: true };
+    if (a) return { a, b: a, c: a * Math.SQRT2, accurate: true };
+    if (b) return { a: b, b, c: b * Math.SQRT2, accurate: true };
+    if (c) return { a: c / Math.SQRT2, b: c / Math.SQRT2, c, accurate: true };
+  }
+
+  // Not enough to be exact: draw a proportional sketch and say so. A legacy, label-only figure lands
+  // here too, and must still sketch rather than disappear.
+  if (a && b) return { a, b, c: Math.sqrt(a * a + b * b - a * b), accurate: false };
+  if (a && c) return { a, b: c * 0.8, c, accurate: false };
+  if (b && c) return { a: b * 0.8, b, c, accurate: false };
+  if (a) return { a, b: a, c: a, accurate: false };
+  return { a: 4, b: 4, c: 4, accurate: false };
+}
+
+/**
+ * Builds drawable points for a triangle: a at the top-left going down, b along the bottom, c sloping
+ * back up — the conventional textbook layout — then scaled to fill the view box.
+ */
+export function triangleMesh(drawing: Extract<Drawing, { type: 'triangle' }>): Mesh | undefined {
+  const requestedRight = drawing.right === true || drawing.angles?.C === 90;
+  const resolved = resolveSides(drawing.sides, drawing.angles, Boolean(requestedRight));
+  if (!resolved) return undefined;
+
+  const { accurate } = resolved;
+  const { a, b, c } = resolved;
+  // Reject impossible figures rather than drawing a bent line.
+  if (!(a > 0) || !(b > 0) || !(c > 0)) return undefined;
+  if (a + b <= c || a + c <= b || b + c <= a) return undefined;
+
+  const angles = anglesFor(a, b, c);
+
+  // Lay it out: C is the angle between sides a and b, so put the vertex at the origin.
+  let points: [Point, Point, Point];
+  if (Math.abs(resolved.c - Math.hypot(a, b)) < 1e-6 * Math.max(1, a, b) || angles.C === 90) {
+    // Right angle: legs a (vertical) and b (horizontal), hypotenuse c.
+    points = [{ x: 0, y: a }, { x: 0, y: 0 }, { x: b, y: 0 }];
+  } else {
+    const cAngle = angles.C * DEG;
+    points = [{ x: 0, y: 0 }, { x: b, y: 0 }, { x: a * Math.cos(cAngle), y: -a * Math.sin(cAngle) }];
+  }
+
+  // Rotate if asked, then normalise into a 0-based box.
+  const spin = (drawing.orientation ?? 0) * DEG;
+  if (spin) {
+    const cos = Math.cos(spin), sin = Math.sin(spin);
+    points = points.map(p => ({ x: p.x * cos - p.y * sin, y: p.x * sin + p.y * cos })) as [Point, Point, Point];
+  }
+  const minX = Math.min(...points.map(p => p.x));
+  const minY = Math.min(...points.map(p => p.y));
+  points = points.map(p => ({ x: p.x - minX, y: p.y - minY })) as [Point, Point, Point];
+
+  return {
+    points,
+    labels: {
+      a: sideText(drawing.sides?.a ?? drawing.a),
+      b: sideText(drawing.sides?.b ?? drawing.b),
+      c: sideText(drawing.sides?.c ?? drawing.c),
+    },
+    angles,
+    right: Boolean(requestedRight) || Math.abs(angles.C - 90) < 1e-6 || Math.abs(angles.A - 90) < 1e-6 || Math.abs(angles.B - 90) < 1e-6,
+    accurate,
+  };
+}
+
+/** Scales points into a view box with padding, preserving aspect ratio (so circles stay round). */
+export function fitToBox(points: Point[], box: { width: number; height: number; pad: number }) {
+  const minX = Math.min(...points.map(p => p.x));
+  const maxX = Math.max(...points.map(p => p.x));
+  const minY = Math.min(...points.map(p => p.y));
+  const maxY = Math.max(...points.map(p => p.y));
+  const spanX = maxX - minX || 1;
+  const spanY = maxY - minY || 1;
+  const scale = Math.min((box.width - box.pad * 2) / spanX, (box.height - box.pad * 2) / spanY);
+  const offsetX = (box.width - spanX * scale) / 2;
+  const offsetY = (box.height - spanY * scale) / 2;
+  return {
+    scale,
+    /** Maps model coordinates to view-box coordinates. y is flipped so maths orientation is upright. */
+    map: (p: Point): Point => ({
+      x: offsetX + (p.x - minX) * scale,
+      y: box.height - offsetY - (p.y - minY) * scale,
+    }),
+  };
+}
+
+/**
+ * Chooses round tick values covering a range: 0, 1, 2, 3 … or 0, 0.5, 1 … rather than 0.37 steps.
+ * Using a "nice" step is what makes a graph readable, and it is why the tick labels are trustworthy.
+ */
+export function ticks(from: number, to: number, target = 6): number[] {
+  const span = to - from;
+  if (!(span > 0)) return [];
+  const rough = span / target;
+  const magnitude = 10 ** Math.floor(Math.log10(rough));
+  const normalised = rough / magnitude;
+  const step = (normalised <= 1 ? 1 : normalised <= 2 ? 2 : normalised <= 5 ? 5 : 10) * magnitude;
+  const first = Math.ceil(from / step) * step;
+  const values: number[] = [];
+  for (let value = first; value <= to + step * 1e-6 && values.length < 40; value += step) {
+    // Kill floating-point drift such as 0.30000000000000004.
+    values.push(Number(value.toPrecision(12)) + 0);
+  }
+  return values;
+}

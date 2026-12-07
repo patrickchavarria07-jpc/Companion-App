@@ -531,9 +531,17 @@ button.msg-image:hover { border-color: var(--accent); }
 .app-diagram :is(path, circle, rect, polyline) { fill: none; stroke: var(--accent); stroke-width: 2.5; stroke-linejoin: round; }
 .app-diagram text { fill: var(--text); font: 17px var(--font-ui); }
 .app-diagram .diagram-dot { fill: var(--accent); stroke: none; }
+.app-diagram .triangle-face { fill: rgb(var(--accent-rgb) / 8%); stroke: none; }
+.app-diagram .triangle-outline { stroke-width: 2.5; }
+.app-diagram .triangle-angle { stroke-width: 1.5; stroke: var(--muted); }
+.app-diagram .diagram-derived { font-size: 12px; fill: var(--muted); }
 .app-diagram .plot-frame { stroke: var(--edge); stroke-width: 1; }
 .app-diagram .plot-axis { stroke: var(--muted); stroke-width: 1; }
-.app-diagram .plot-tick { font-size: 13px; }
+.app-diagram .plot-grid { stroke: var(--edge); stroke-width: .75; opacity: .55; }
+.app-diagram .plot-tick { font-size: 12px; fill: var(--muted); }
+.app-diagram .plot-tick-mark { stroke: var(--muted); stroke-width: 1; }
+.app-diagram .plot-line { stroke: var(--accent); stroke-width: 2; stroke-linejoin: round; stroke-linecap: round; fill: none; }
+.app-diagram .flow-decision { fill: rgb(var(--accent-rgb) / 7%); }
 .app-diagram .flow-node { fill: var(--diagram-bg); }
 .app-diagram .flow-node-label { font-size: 13px; }
 .app-diagram .flow-edge-label { font-size: 12px; paint-order: stroke; stroke: var(--diagram-bg); stroke-width: 4px; }

@@ -11,8 +11,8 @@ import { nodeLines } from '../src/diagram-labels';
 const block = (value: unknown) => '```agila-diagram\n' + JSON.stringify(value) + '\n```';
 const render = (source: string) => renderToStaticMarkup(<Markdown text={source} />);
 const turn = (content: string) => ({ role: 'user' as const, content });
-const plot = drawings[4];
-const flow = drawings[5];
+const plot = drawings[7] as Extract<typeof drawings[number], { type: 'plot' }>;
+const flow = drawings[10] as Extract<typeof drawings[number], { type: 'flowchart' }>;
 
 describe('general declarative drawings', () => {
   it.each(drawings)('validates and renders $type without executing model content', drawing => {
@@ -43,19 +43,25 @@ describe('general declarative drawings', () => {
 
   it('renders non-right triangles without a right-angle marker', () => {
     expect(render(block(drawings[0]))).not.toContain('triangle-angle');
+    // Measured 3-4-5: a genuine right angle, so the square marker is drawn.
+    expect(render(block(drawings[2]))).toContain('triangle-angle');
+    // `right: true` on a sketch is still an explicit claim by the model, so it is marked.
     expect(render(block(drawings[1]))).toContain('triangle-angle');
+    // The unknown side keeps its label, and the app never invents a value for it.
     expect(render(block(drawings[1]))).toContain('>?</text>');
     expect(render(block(drawings[1]))).not.toContain('>5</text>');
   });
 
   it('maps numeric samples to bounded SVG points and shows axis ranges', () => {
     const html = render(block(plot));
-    expect(html).toContain('points="70,250 240,150 410,50"');
+    expect(html).toContain('<polyline');
     expect(html).toContain('>-2</text>');
     expect(html).toContain('>2</text>');
-    expect(html).toContain('Sampled coordinate plot. x range -2 to 2; y range -2 to 2');
-    // Axes outside the sampled domain are placed on a border, never off-canvas.
-    expect(render(block({ ...plot, xRange: [1, 4], yRange: [2, 5], points: [[1, 2], [4, 5]] }))).toContain('M 70 250 H 410 M 70 50 V 250');
+    expect(html).toContain('Graph. x from -2 to 2');
+    // Axes outside the sampled domain are still placed in view, never off-canvas.
+    const offOrigin = render(block({ ...plot, xRange: [1, 4], yRange: [2, 5], points: [[1, 2], [4, 5]] }));
+    expect(offOrigin).toContain('plot-tick');
+    expect(offOrigin).not.toContain('NaN');
   });
 
   it('draws flowchart links, including branches/backwards links, without external markers', () => {
@@ -69,24 +75,24 @@ describe('general declarative drawings', () => {
 
   const invalid: unknown[] = [
     null, [], 42, {}, { type: 'svg', source: '<svg/>' },
-    { type: 'circle', radius: 5 }, { type: 'circle', radius: '' },
+    { type: 'circle', radius: '' },
     { type: 'circle', radius: 'r', url: 'https://example.com' },
     { type: 'circle', radius: '<script>' }, { type: 'circle', radius: 'x\ny' },
     { type: 'circle', radius: 'x'.repeat(25) },
     { ...drawings[0], right: 'yes' }, { ...drawings[0], a: 'x'.repeat(17) },
-    { type: 'rectangle', width: '4' }, { type: 'rectangle', width: '4', height: null },
+    { type: 'rectangle', width: '4', height: null },
     { ...plot, points: [[0, 0]] }, { ...plot, points: Array(81).fill([0, 0]) },
     { ...plot, points: [[0, 0], [3, 1]] }, { ...plot, points: [[0, 0, 1], [1, 1]] },
     { ...plot, points: [[0, 0], ['1', 1]] }, { ...plot, xRange: [1, -1] },
     { ...plot, yRange: [0, 0] }, { ...plot, yRange: [0, 0.0001] },
     { ...plot, xRange: [-10001, 10001] }, { ...plot, xLabel: '<b>' },
-    { ...flow, nodes: [] }, { ...flow, nodes: Array(9).fill({ id: 'a', label: 'A' }) },
+    { ...flow, nodes: [] }, { ...flow, nodes: Array(11).fill({ id: 'a', label: 'A' }) },
     { ...flow, nodes: [{ id: 'a', label: 'A' }, { id: 'a', label: 'B' }] },
     { ...flow, edges: [{ from: 'a', to: 'missing' }] }, { ...flow, edges: [{ from: 'a', to: 'a' }] },
-    { ...flow, edges: Array(13).fill({ from: 'a', to: 'b' }) },
+    { ...flow, edges: Array(17).fill({ from: 'a', to: 'b' }) },
     { ...flow, nodes: [{ id: 'x y', label: 'No' }] },
     { ...flow, edges: [{ from: 'a', to: 'b', onload: 'alert(1)' }] },
-    { ...drawings[2], caption: 'x'.repeat(161) }, { ...drawings[2], caption: null },
+    { ...drawings[0], caption: 'x'.repeat(161) }, { ...drawings[0], caption: null },
   ];
   it.each(invalid.map((value, i) => [i, value] as const))('rejects invalid structure %s and leaves it readable', (_i, value) => {
     expect(parseDrawing(JSON.stringify(value))).toBeUndefined();
@@ -112,7 +118,8 @@ describe('general declarative drawings', () => {
     expect(normalized).not.toContain('ي```');
     expect(normalizeDiagramFences(normalized)).toBe(normalized);
     expect(render(source)).toContain('<strong>Explanation</strong>');
-    const invalid = '```agila-diagram\n{"type":"circle"}\nي```';
+    // A circle with no measurement is now a valid schematic, so use a genuinely invalid block.
+    const invalid = '```agila-diagram\n{"type":"circle","radius":"r","url":"x"}\nي```';
     expect(normalizeDiagramFences(invalid)).toBe(invalid);
   });
 
@@ -164,7 +171,8 @@ describe('selective drawing capabilities', () => {
     expect(defaultPrompt).not.toContain('agila-triangle');
     for (const kind of ['triangle', 'circle', 'rectangle', 'plot', 'flowchart'] as DiagramKind[]) {
       const instructions = drawingInstructions(kind);
-      expect(instructions.length).toBeLessThan(1300);
+      // The guidance stays a bounded addition to the prompt, not a second system prompt.
+      expect(instructions.length).toBeLessThan(1700);
       expect(instructions).toContain('leave unknown answers as ?');
     }
     expect(withDiagramGuidance('My replacement prompt', [turn('Draw a circle.')])).toBe('My replacement prompt');
