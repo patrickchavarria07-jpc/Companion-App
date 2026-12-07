@@ -37,6 +37,8 @@ app.setName(appName);
 // The app used to be called Research Buddy; bring its settings, saved keys, and chats along.
 migrateUserData(app.getPath('appData'), previousAppName, appName);
 if (process.platform === 'linux') app.commandLine.appendSwitch('ozone-platform', 'x11');
+// Chromium's Cast/Media Router service runs in every Electron app and is never used by this widget.
+app.commandLine.appendSwitch('disable-features', 'MediaRouter');
 
 const compact = { width: 104, height: 104 };
 const panelSize = { width: 460, height: 650 };

@@ -60,10 +60,16 @@
     "directories": {
       "output": "release"
     },
+    "compression": "maximum",
     "files": [
       "dist/**",
       "dist-electron/**",
-      "assets/**"
+      "assets/**",
+      "!node_modules/pdfjs-dist/build/**",
+      "!node_modules/pdfjs-dist/legacy/web/**",
+      "!node_modules/pdfjs-dist/web/**",
+      "!node_modules/pdfjs-dist/types/**",
+      "!node_modules/pdfjs-dist/**/*.map"
     ],
     "asarUnpack": [
       "node_modules/pdfjs-dist/**"

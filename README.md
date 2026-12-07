@@ -131,7 +131,7 @@ npm run typecheck # renderer and Electron TypeScript projects
 
 The code is split into `electron/` (main process: window, tray, IPC handlers, chat preparation, providers, settings, document extraction), `electron/preload.ts` (the `window.buddy` bridge), `src/` (React UI), and `shared/protocol.ts` (types and helpers shared across the IPC boundary). Tests live in `tests/`. CI (`.github/workflows/ci.yml`) runs lint, tests, the build, and a production dependency audit, then packages and verifies an unpacked app on Windows, macOS, and Linux.
 
-See [CONTRIBUTING.md](CONTRIBUTING.md) for the development workflow and pull request checklist, and [docs/ARCHITECTURE.md](docs/ARCHITECTURE.md) for processes, IPC channels, and the security model.
+See [CONTRIBUTING.md](CONTRIBUTING.md) for the development workflow and pull request checklist, and [docs/ARCHITECTURE.md](docs/ARCHITECTURE.md) for processes, IPC channels, and the security model. [docs/lightweight.md](docs/lightweight.md) records what the app ships, the trimming already in place, and the options for going smaller.
 
 ## Build
 
@@ -141,7 +141,7 @@ npm start
 npm run dist
 ```
 
-`build` cleans old output, type-checks, and compiles the Electron and React code. `start` builds and then runs the app. `dist` packages the app into `release/` with an NSIS installer on Windows, a DMG on macOS, or an AppImage on Linux. Build on the target OS for release packaging. Packaged builds unpack `pdfjs-dist` for the isolated utility process, disable Electron's `RunAsNode`, `NODE_OPTIONS`, and inspector fuses, and only load the app from its asar archive. Code signing and notarization are not configured yet. On Linux the widget uses X11, or XWayland on Wayland desktops, for programmatic window positioning. Always-on-top behavior can depend on the window manager.
+`build` cleans old output, type-checks, and compiles the Electron and React code. `start` builds and then runs the app. `dist` packages the app into `release/` with an NSIS installer on Windows, a DMG on macOS, or an AppImage on Linux. Build on the target OS for release packaging. Packaged builds unpack the parts of `pdfjs-dist` the extractor uses (the legacy build, cMaps, standard fonts, and wasm) for the isolated utility process, compress installers at the maximum level, disable Electron's `RunAsNode`, `NODE_OPTIONS`, and inspector fuses, and only load the app from its asar archive. Code signing and notarization are not configured yet. On Linux the widget uses X11, or XWayland on Wayland desktops, for programmatic window positioning. Always-on-top behavior can depend on the window manager.
 
 ## Troubleshooting
 
