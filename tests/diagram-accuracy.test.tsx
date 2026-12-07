@@ -446,7 +446,7 @@ describe('a plot is drawn, not shown as raw JSON', () => {
     const html = render(transcript);
     expect(html).toContain('<figure class="app-diagram">');
     expect(html).not.toContain('<pre>');
-    expect([...html.matchAll(/class="plot-line"/g)]).toHaveLength(2);
+    expect([...html.matchAll(/class="plot-line[ "]/g)]).toHaveLength(2);
   });
 
   it('derives the window when nothing states one, instead of rejecting the figure', () => {
@@ -467,7 +467,7 @@ describe('a plot is drawn, not shown as raw JSON', () => {
     const html = render(transcript);
     // Curves are wrapped in one clipped group.
     expect(html).toMatch(/<g clip-path="url\(#[^)]+\)">/);
-    const curves = [...html.matchAll(/<polyline class="plot-line" points="([^"]+)"/g)]
+    const curves = [...html.matchAll(/<polyline class="plot-line[^"]*" points="([^"]+)"/g)]
       .map(m => m[1].split(' ').map(pair => pair.split(',').map(Number)));
     expect(curves).toHaveLength(2);
     // Both stay inside the plot frame (top 26, bottom 268): the parabola's peak must not be cut off.
@@ -478,7 +478,7 @@ describe('a plot is drawn, not shown as raw JSON', () => {
     }
     // An asymptote does run off: those samples must be clipped rather than drawn over the caption.
     const tan = render({ type: 'plot', xRange: [-5, 5], curves: [{ expression: 'tan(x)' }] });
-    const tanYs = [...tan.matchAll(/<polyline class="plot-line" points="([^"]+)"/g)]
+    const tanYs = [...tan.matchAll(/<polyline class="plot-line[^"]*" points="([^"]+)"/g)]
       .flatMap(m => m[1].split(' ').map(pair => Number(pair.split(',')[1])));
     expect(Math.max(...tanYs)).toBeLessThan(330);
   });
@@ -498,7 +498,7 @@ describe('a labelled multi-curve plot is drawn with a legend', () => {
   it('accepts a curve label instead of discarding the figure', () => {
     expect(render(labelled)).toContain('<figure class="app-diagram">');
     expect(render(labelled)).not.toContain('<pre>');
-    expect([...render(labelled).matchAll(/class="plot-line"/g)]).toHaveLength(2);
+    expect([...render(labelled).matchAll(/class="plot-line[ "]/g)]).toHaveLength(2);
   });
 
   it('names each curve in a legend, inside the frame', () => {
@@ -525,5 +525,96 @@ describe('a labelled multi-curve plot is drawn with a legend', () => {
       expect(parseDrawing(JSON.stringify({ ...labelled, ...evil }))).toBeUndefined();
       expect(parseDrawing(JSON.stringify({ type: 'plot', xRange: [-1, 1], curves: [{ expression: 'x', ...evil }] }))).toBeUndefined();
     }
+  });
+});
+
+describe('the graph draws the function, not an approximation of it', () => {
+  /** Recovers the pixel-to-value mapping from the axis tick labels, independently of the renderer. */
+  const axes = (html: string) => {
+    // Tick text sits 4 px below its gridline; the baseline offset has to come off first.
+    const ys = [...html.matchAll(/class="plot-tick" x="54" y="([\d.]+)" text-anchor="end">(-?[\d.]+)</g)]
+      .map(m => ({ px: +m[1] - 4, v: +m[2] })).sort((a, b) => a.v - b.v);
+    const xs = [...html.matchAll(/class="plot-tick" x="([\d.]+)" y="286" text-anchor="middle">(-?[\d.]+)</g)]
+      .map(m => ({ px: +m[1], v: +m[2] })).sort((a, b) => a.v - b.v);
+    // Explicit indexing: the first and last tick define the straight-line mapping.
+    const lastX = xs[xs.length - 1];
+    const lastY = ys[ys.length - 1];
+    const sx = (lastX.v - xs[0].v) / (lastX.px - xs[0].px);
+    // Both tick lists store the pixel position in `px`; the vertical one is a y pixel.
+    const sy = (lastY.v - ys[0].v) / (lastY.px - ys[0].px);
+    return {
+      toX: (px: number) => xs[0].v + (px - xs[0].px) * sx,
+      toY: (py: number) => ys[0].v + (py - ys[0].px) * sy,
+    };
+  };
+
+  it('traces both curves through their true values', () => {
+    const html = render({
+      type: 'plot', xRange: [-2, 6],
+      curves: [{ expression: 'x^2 - 3x + 1' }, { expression: '2x - 2' }],
+    });
+    const { toX, toY } = axes(html);
+    const curves = [...html.matchAll(/<polyline class="plot-line[^"]*" points="([^"]+)"/g)]
+      .map(m => m[1].split(' ').map(pair => pair.split(',').map(Number)));
+    expect(curves).toHaveLength(2);
+
+    const exact = [(x: number) => x * x - 3 * x + 1, (x: number) => 2 * x - 2];
+    curves.forEach((points, index) => {
+      // The drawn y must equal the function at the drawn x, to far better than a pixel.
+      for (const [px, py] of points) {
+        expect(Math.abs(toY(py) - exact[index](toX(px))), `curve ${index + 1} at x=${toX(px).toFixed(2)}`).toBeLessThan(0.01);
+      }
+    });
+
+    // And the places a reader checks by eye: the parabola's vertex and both ends.
+    const dot = (px: number, py: number) => `${Math.round(px)},${Math.round(py)}`;
+    const vertex = curves[0].reduce((best, p) => (p[1] > best[1] ? p : best));
+    expect(toX(vertex[0])).toBeCloseTo(1.5, 1);
+    expect(toY(vertex[1])).toBeCloseTo(-1.25, 2);
+    void dot;
+  });
+
+  it('puts the intersections where solving the equations puts them', () => {
+    const html = render({
+      type: 'plot', xRange: [-2, 6],
+      curves: [{ expression: 'x^2 - 3x + 1' }, { expression: '2x - 2' }],
+    });
+    const { toX } = axes(html);
+    const [p, q] = [...html.matchAll(/<polyline class="plot-line[^"]*" points="([^"]+)"/g)]
+      .map(m => m[1].split(' ').map(pair => pair.split(',').map(Number)));
+    const crossings: number[] = [];
+    for (let i = 1; i < p.length; i++) {
+      if ((p[i - 1][1] - q[i - 1][1]) * (p[i][1] - q[i][1]) < 0) crossings.push(toX(p[i][0]));
+    }
+    // x^2 - 5x + 3 = 0  =>  (5 ± sqrt(13)) / 2.
+    const roots = [(5 - Math.sqrt(13)) / 2, (5 + Math.sqrt(13)) / 2];
+    expect(crossings).toHaveLength(2);
+    crossings.forEach((crossing, index) => expect(crossing).toBeCloseTo(roots[index], 1));
+  });
+
+  it('fits the window to the whole curve, so no part of it is cut off', () => {
+    const html = render({ type: 'plot', xRange: [-2, 6], curves: [{ expression: 'x^2 - 3x + 1' }] });
+    const { toY } = axes(html);
+    const ys = [.../<polyline class="plot-line[^"]*" points="([^"]+)"/.exec(html)![1].split(' ')]
+      .map(pair => toY(Number(pair.split(',')[1])));
+    // True extremes over [-2, 6] are -1.25 (vertex) and 19 (at x = 6).
+    expect(Math.min(...ys)).toBeCloseTo(-1.25, 1);
+    expect(Math.max(...ys)).toBeCloseTo(19, 0);
+    // The axis should sit just beyond the data, not far past it: earlier the top tick was 20.6 above a
+    // curve that tops out at 19, which reads as a clipped or mis-scaled plot.
+    const ticks = [...html.matchAll(/class="plot-tick" x="54" y="[\d.]+" text-anchor="end">(-?[\d.]+)</g)].map(m => Number(m[1]));
+    expect(Math.max(...ticks) - 19).toBeLessThan(1.1);
+  });
+
+  it('gives each curve its own colour, matching its legend swatch', () => {
+    const html = render({
+      type: 'plot', xRange: [-2, 6],
+      curves: [{ expression: 'x^2 - 3x + 1', label: 'parabola' }, { expression: '2x - 2', label: 'line' }],
+    });
+    const strokes = [...html.matchAll(/class="plot-line (plot-line-\d)"/g)].map(m => m[1]);
+    const swatches = [...html.matchAll(/class="plot-legend-swatch (plot-line-\d)"/g)].map(m => m[1]);
+    // Two lines sharing one colour cannot be told apart, whatever the legend says.
+    expect(new Set(strokes).size).toBe(2);
+    expect(swatches).toEqual(strokes);
   });
 });
