@@ -92,7 +92,7 @@ describe('general declarative drawings', () => {
     { ...flow, edges: Array(17).fill({ from: 'a', to: 'b' }) },
     { ...flow, nodes: [{ id: 'x y', label: 'No' }] },
     { ...flow, edges: [{ from: 'a', to: 'b', onload: 'alert(1)' }] },
-    { ...drawings[0], caption: 'x'.repeat(161) }, { ...drawings[0], caption: null },
+    { ...drawings[0], caption: 'x'.repeat(601) }, { ...drawings[0], caption: null },
   ];
   it.each(invalid.map((value, i) => [i, value] as const))('rejects invalid structure %s and leaves it readable', (_i, value) => {
     expect(parseDrawing(JSON.stringify(value))).toBeUndefined();
@@ -100,6 +100,46 @@ describe('general declarative drawings', () => {
     expect(html).toContain('<pre><code class="language-agila-diagram">');
     expect(html).not.toContain('<figure');
     expect(html).not.toContain('<script>');
+  });
+
+  it('keeps a figure whose free text is merely too long, shortening the text instead', () => {
+    // A model writing a 300-character caption, or a node label one character over the limit, used to
+    // destroy the whole diagram and leave raw JSON on screen.
+    const longCaption = parseDrawing(JSON.stringify({ ...drawings[0], caption: 'c'.repeat(500) })) as { caption: string };
+    expect(longCaption.caption.length).toBeLessThanOrEqual(160);
+    expect(longCaption.caption.endsWith('…')).toBe(true);
+
+    // Every label the validator accepts is displayable: long ones are shortened for the figure.
+    const clamped = parseDrawing(JSON.stringify({
+      type: 'flowchart', nodes: [{ id: 'a', label: 'x'.repeat(200) }, { id: 'b', label: 'B' }], edges: [],
+    })) as { nodes: { label: string }[] };
+    expect(clamped.nodes[0].label.length).toBeLessThanOrEqual(120);
+    // A label far beyond any real use is still rejected as an unbounded payload.
+    expect(parseDrawing(JSON.stringify({
+      type: 'flowchart', nodes: [{ id: 'a', label: 'x'.repeat(300) }, { id: 'b', label: 'B' }], edges: [],
+    }))).toBeUndefined();
+  });
+
+  it('renders the diagram that was rejected in practice: a 49-character node label', () => {
+    // This exact figure (photosynthesis) was discarded and shown as raw JSON because one node label
+    // ran one character past a 48-character limit. Structural limits must not police prose.
+    const label = 'Chloroplasts capture energy & transform molecules';
+    expect(label.length).toBeGreaterThan(48);
+    const html = render(block({
+      type: 'flowchart',
+      nodes: [
+        { id: 'inputs', label: 'Sunlight, Water, Carbon Dioxide' },
+        { id: 'plant', label, shape: 'process' },
+        { id: 'outputs', label: 'Glucose (sugar) & Oxygen' },
+      ],
+      edges: [{ from: 'inputs', to: 'plant' }, { from: 'plant', to: 'outputs' }],
+      caption: 'The basic recipe for plant food.',
+    }));
+    expect(html).toContain('<figure');
+    expect(html).not.toContain('<pre>');
+    expect(html).toContain('Sunlight');
+    expect(html).toContain('Chloroplasts');
+    expect(html).toContain('<figcaption>');
   });
 
   it.each(['{"type":', ' '.repeat(12001), '{"type":"plot","points":[[0,0],[1,1]],"xRange":[0,1e309],"yRange":[0,1]}', '{"type":"circle","radius":"r","__proto__":{}}'])('rejects partial, oversized or unsafe JSON', source => {

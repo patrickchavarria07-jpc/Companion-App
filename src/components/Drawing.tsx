@@ -2,7 +2,7 @@ import { Fragment } from 'react';
 import { autoYRange, compileExpression, sampleCurve, type CurveSegment } from '../../shared/expression';
 import type { Drawing } from '../../shared/drawing';
 import { fitLabel, nodeLines } from '../diagram-labels';
-import { fitToBox, isMeasurement, sideText, ticks, trim, triangleMesh } from '../diagram-geometry';
+import { isMeasurement, placeWithScale, sideText, ticks, trim, triangleMesh, unitsScale } from '../diagram-geometry';
 
 /** All geometry is computed by the app. Text is escaped by React; no model markup is used. */
 export function Drawing({ diagram }: { diagram: Drawing }) {
@@ -88,13 +88,17 @@ function describe(d: Drawing): string {
 /* ------------------------------------------------------------------ triangle */
 
 /** The view box a triangle is drawn into, with room for labels outside the shape. */
-const triangleBox = { width: 480, height: 310, pad: 78 };
+const triangleBox = { width: 480, height: 310 };
 
 function Triangle({ diagram }: { diagram: Extract<Drawing, { type: 'triangle' }> }) {
   const mesh = triangleMesh(diagram);
   if (!mesh) return <Unavailable diagram={diagram} />;
-  const fit = fitToBox(mesh.points, triangleBox);
-  const [A, B, C] = mesh.points.map(fit.map) as [{ x: number; y: number }, { x: number; y: number }, { x: number; y: number }];
+  // One pixels-per-unit for every figure: a 6-8-10 is drawn twice the size of a 3-4-5, which is what
+  // a scale drawing has to mean. Sizes are capped so a very large figure still fits its box.
+  const { a, b, c } = mesh.lengths;
+  const scale = unitsScale([Math.max(a, b, c)]);
+  const place = placeWithScale(mesh.points, scale, triangleBox);
+  const [A, B, C] = mesh.points.map(place) as [{ x: number; y: number }, { x: number; y: number }, { x: number; y: number }];
   const centre = { x: (A.x + B.x + C.x) / 3, y: (A.y + B.y + C.y) / 3 };
   /** Pushes a label away from the shape's centre, so it sits outside the figure. */
   const outside = (from: { x: number; y: number }, to: { x: number; y: number }, gap = 22) => {
@@ -163,7 +167,10 @@ function circleRadius(diagram: Extract<Drawing, { type: 'circle' }>): number | u
 
 function Circle({ diagram }: { diagram: Extract<Drawing, { type: 'circle' }> }) {
   const radius = circleRadius(diagram);
-  const cx = 240, cy = 150, r = 100;
+  // Drawn to the same pixels-per-unit as every other figure, so radius 5 and radius 10 look it.
+  // The clamp is a last-resort guard against a nonsensical rounding, not a normal path.
+  const r = radius === undefined ? 100 : Math.max(4, Math.min(150, radius * (radius > 150 ? 300 / radius : unitsScale([radius * 2]))));
+  const cx = 240, cy = 150;
   const label = diagram.radius
     ? sideText(diagram.radius)
     : diagram.diameter ? `d = ${sideText(diagram.diameter)}` : diagram.circumference
@@ -210,7 +217,7 @@ function rectangleSize(diagram: Extract<Drawing, { type: 'rectangle' }>): { widt
 
 function Rectangle({ diagram }: { diagram: Extract<Drawing, { type: 'rectangle' }> }) {
   const size = rectangleSize(diagram);
-  const box = { width: 480, height: 300, pad: 70 };
+  const box = { width: 480, height: 340 };
   const widthLabel = diagram.width ? sideText(diagram.width) : diagram.widthLabel ?? 'w';
   const heightLabel = diagram.height ? sideText(diagram.height) : diagram.heightLabel ?? 'h';
   if (!size) {
@@ -223,10 +230,16 @@ function Rectangle({ diagram }: { diagram: Extract<Drawing, { type: 'rectangle' 
       </>
     );
   }
-  // Draw to scale: a 8x2 rectangle must look four times wider than it is tall.
-  const fit = fitToBox([{ x: 0, y: 0 }, { x: size.width, y: size.height }], box);
-  const topLeft = fit.map({ x: 0, y: size.height });
-  const bottomRight = fit.map({ x: size.width, y: 0 });
+  // Draw to the shared scale: an 8x2 rectangle must look four times wider than it is tall, and half
+  // the size of a 16x4 one.
+  const scale = unitsScale([Math.max(size.width, size.height)]);
+  const place = placeWithScale(
+    [{ x: 0, y: 0 }, { x: size.width, y: size.height }],
+    scale,
+    { width: box.width, height: box.height - 40 },
+  );
+  const topLeft = place({ x: 0, y: size.height });
+  const bottomRight = place({ x: size.width, y: 0 });
   const derived: string[] = [];
   if (!isMeasurement(diagram.area) && diagram.area) derived.push(`area = ${trim(size.width * size.height, 4)}`);
   if (!isMeasurement(diagram.perimeter) && diagram.perimeter) derived.push(`perimeter = ${trim(2 * (size.width + size.height), 4)}`);
@@ -316,67 +329,101 @@ function Plot({ diagram }: { diagram: Extract<Drawing, { type: 'plot' }> }) {
 
 /* ----------------------------------------------------------------- flowchart */
 
-const flowNode = { width: 220, height: 44, gap: 46 };
+const flowNode = { width: 236, height: 46, gap: 52, decisionHeight: 64 };
 
 function flowchartHeight(diagram: Extract<Drawing, { type: 'flowchart' }>): number {
-  if (diagram.direction === 'right') return 300;
-  return Math.max(200, diagram.nodes.length * (flowNode.height + flowNode.gap) + 60);
+  if (diagram.direction === 'right') return 320;
+  return Math.max(220, diagram.nodes.length * (flowNode.height + flowNode.gap) + 80);
 }
 
-/** Rows for a downward chart, columns for a rightward one — both evenly spaced. */
-function nodeCentre(diagram: Extract<Drawing, { type: 'flowchart' }>, index: number) {
-  if (diagram.direction === 'right') {
-    const step = (480 - 80) / Math.max(1, diagram.nodes.length);
-    return { x: 40 + step * (index + 0.5), y: 150 };
-  }
-  return { x: 240, y: 56 + index * (flowNode.height + flowNode.gap) };
-}
+type Box = { x: number; y: number; width: number; height: number };
 
+/**
+ * Lays a flowchart out on a grid and routes every edge clear of the nodes.
+ *
+ * The previous version put every node in one centre column and drew every edge down the same centre
+ * line, so each branch ran straight through the nodes it skipped and every arrowhead met the same
+ * x. Here each node owns a column, so a direct top-to-bottom connection is only used when the two
+ * nodes really are consecutive in that column; everything else leaves the side of the source, runs
+ * down a lane, and enters the side of the target. That keeps branches visibly off the boxes.
+ */
 function Flowchart({ diagram }: { diagram: Extract<Drawing, { type: 'flowchart' }> }) {
-  const centreOf = (id: string) => {
-    const index = diagram.nodes.findIndex(n => n.id === id);
-    return index < 0 ? { x: 240, y: 56 } : nodeCentre(diagram, index);
-  };
-  const sizeOf = (node: { shape?: string }) => node.shape === 'decision'
-    ? { width: flowNode.width, height: 62 }
-    : { width: flowNode.width, height: flowNode.height };
+  const horizontal = diagram.direction === 'right';
+  const boxes = new Map<string, Box>();
+  const columnCount = diagram.nodes.length;
+
+  diagram.nodes.forEach((node, index) => {
+    const height = node.shape === 'decision' ? flowNode.decisionHeight : flowNode.height;
+    if (horizontal) {
+      // Left to right: one row, sized to fit however many nodes there are.
+      const step = (480 - 60) / Math.max(1, columnCount);
+      const width = Math.min(flowNode.width, step - 12);
+      boxes.set(node.id, { x: 30 + step * index + (step - width) / 2, y: 150 - height / 2, width, height });
+    } else {
+      boxes.set(node.id, { x: 240 - flowNode.width / 2, y: 44 + index * (flowNode.height + flowNode.gap), width: flowNode.width, height });
+    }
+  });
+
+  const indexOf = (id: string) => diagram.nodes.findIndex(node => node.id === id);
+  const boxOf = (id: string) => boxes.get(id)!;
+  /** True when `to` is the node immediately below `from` in the same column. */
+  const consecutive = (from: string, to: string) => indexOf(to) === indexOf(from) + 1;
 
   return (
     <>
       {diagram.edges.map((edge, index) => {
-        const fromNode = diagram.nodes.find(n => n.id === edge.from)!;
-        const toNode = diagram.nodes.find(n => n.id === edge.to)!;
-        const from = centreOf(edge.from), to = centreOf(edge.to);
-        const fromSize = sizeOf(fromNode), toSize = sizeOf(toNode);
-        const sameColumn = Math.abs(from.x - to.x) < 1;
-        if (sameColumn) {
-          const downward = to.y > from.y;
-          const startY = from.y + (downward ? fromSize.height / 2 : -fromSize.height / 2);
-          const endY = to.y + (downward ? -toSize.height / 2 : toSize.height / 2);
-          const target = endY + (downward ? -1 : 1) * 6;
+        const from = boxOf(edge.from);
+        const to = boxOf(edge.to);
+        if (!from || !to) return null;
+        const fromCentre = { x: from.x + from.width / 2, y: from.y + from.height / 2 };
+        const toCentre = { x: to.x + to.width / 2, y: to.y + to.height / 2 };
+
+        if (!horizontal && consecutive(edge.from, edge.to)) {
+          // A plain downward link between neighbouring nodes: straight down the middle.
+          const startY = from.y + from.height;
+          const endY = to.y;
           return (
             <g key={index}>
-              <path d={`M ${from.x} ${startY} V ${endY + (downward ? 6 : -6)}`} />
-              <path className="diagram-arrow" d={`M ${from.x - 5} ${target + (downward ? 8 : -8)} L ${from.x} ${target} L ${from.x + 5} ${target + (downward ? 8 : -8)}`} />
+              <path d={`M ${fromCentre.x} ${startY} V ${endY - 8}`} />
+              <path className="diagram-arrow" d={arrowHead(fromCentre.x, endY, 'down')} />
               {edge.label && (
-                <text className="flow-edge-label" {...fitLabel(edge.label, 16, 130)} x={from.x + 8} y={(startY + endY) / 2 + 4}>
+                <text className="flow-edge-label" {...fitLabel(edge.label, 16, 150)} x={fromCentre.x + 9} y={(startY + endY) / 2 + 4}>
                   {edge.label}
                 </text>
               )}
             </g>
           );
         }
-        // Side connection (a branch, or a left-to-right flow): leave and enter on the nearer sides.
-        const leftward = to.x < from.x;
-        const startX = from.x + (leftward ? -fromSize.width / 2 : fromSize.width / 2);
-        const endX = to.x + (leftward ? toSize.width / 2 : -toSize.width / 2);
-        const mid = (startX + endX) / 2;
+
+        /*
+         * A branch leaves the side of its source, runs down a lane clear of every box, then enters
+         * the side of its target — so it never crosses a node it doesn't connect.
+         *
+         * Left/right alternates by edge rather than following geometry, because in a single-column
+         * chart every target shares the same x: the first exit from a decision leaves on the right
+         * labelled "yes", the second on the left labelled "no", which is how these read on paper.
+         */
+        const rightward = horizontal ? toCentre.x >= fromCentre.x : index % 2 === 0;
+        const laneGap = flowNode.width / 2 + 14 + Math.floor(index / 2) * 14;
+        const lane = rightward ? 240 + laneGap : 240 - laneGap;
+        const startX = rightward ? from.x + from.width : from.x;
+        const endX = rightward ? to.x + to.width : to.x;
+        const startY = fromCentre.y;
+        const endY = toCentre.y;
+        // Enter the target's side, then step in far enough for the arrowhead to sit on the edge.
+        const approachX = endX + (rightward ? 9 : -9);
         return (
           <g key={index}>
-            <path d={`M ${startX} ${from.y} H ${mid} V ${to.y} H ${endX + (leftward ? 8 : -8)}`} />
-            <path className="diagram-arrow" d={`M ${endX + (leftward ? 16 : -16)} ${to.y - 5} L ${endX + (leftward ? 8 : -8)} ${to.y} L ${endX + (leftward ? 16 : -16)} ${to.y + 5}`} />
+            <path d={`M ${startX} ${startY} H ${lane} V ${endY} H ${approachX}`} />
+            <path className="diagram-arrow" d={arrowHead(endX, endY, rightward ? 'left' : 'right')} />
             {edge.label && (
-              <text className="flow-edge-label" {...fitLabel(edge.label, 10, 110)} x={mid + (leftward ? -6 : 6)} y={from.y + 20} textAnchor={leftward ? 'end' : 'start'}>
+              <text
+                className="flow-edge-label"
+                {...fitLabel(edge.label, 14, 120)}
+                x={lane + (rightward ? 7 : -7)}
+                y={(startY + endY) / 2 + 4}
+                textAnchor={rightward ? 'start' : 'end'}
+              >
                 {edge.label}
               </text>
             )}
@@ -384,20 +431,19 @@ function Flowchart({ diagram }: { diagram: Extract<Drawing, { type: 'flowchart' 
         );
       })}
       {diagram.nodes.map(node => {
-        const centre = centreOf(node.id);
-        const size = sizeOf(node);
-        const lines = nodeLines(node.label, node.shape === 'decision' ? 18 : 20);
+        const box = boxOf(node.id);
+        const centre = { x: box.x + box.width / 2, y: box.y + box.height / 2 };
+        const lines = nodeLines(node.label, node.shape === 'decision' ? 20 : 22);
         if (node.shape === 'decision') {
-          // A diamond, so a question is obviously a question.
-          const polygon = [
-            `${centre.x},${centre.y - size.height / 2}`,
-            `${centre.x + size.width / 2},${centre.y}`,
-            `${centre.x},${centre.y + size.height / 2}`,
-            `${centre.x - size.width / 2},${centre.y}`,
+          const points = [
+            `${centre.x},${box.y}`,
+            `${box.x + box.width},${centre.y}`,
+            `${centre.x},${box.y + box.height}`,
+            `${box.x},${centre.y}`,
           ].join(' ');
           return (
             <g key={node.id}>
-              <polygon className="flow-node flow-decision" points={polygon} />
+              <polygon className="flow-node flow-decision" points={points} />
               <text className="flow-node-label" textAnchor="middle">
                 {lines.map((line, i) => (
                   <tspan key={i} x={centre.x} y={centre.y + (lines.length === 1 ? 5 : -3 + i * 16)}>{line}</tspan>
@@ -408,7 +454,7 @@ function Flowchart({ diagram }: { diagram: Extract<Drawing, { type: 'flowchart' 
         }
         return (
           <g key={node.id}>
-            <rect className="flow-node" x={centre.x - size.width / 2} y={centre.y - size.height / 2} width={size.width} height={size.height} rx="10" />
+            <rect className="flow-node" x={box.x} y={box.y} width={box.width} height={box.height} rx="10" />
             <text className="flow-node-label" textAnchor="middle">
               {lines.map((line, i) => (
                 <tspan key={i} x={centre.x} y={centre.y + (lines.length === 1 ? 5 : -3 + i * 16)}>{line}</tspan>
@@ -419,6 +465,18 @@ function Flowchart({ diagram }: { diagram: Extract<Drawing, { type: 'flowchart' 
       })}
     </>
   );
+}
+
+/** A small open arrowhead pointing in `direction`, with its tip exactly at (x, y). */
+function arrowHead(x: number, y: number, direction: 'up' | 'down' | 'left' | 'right'): string {
+  const size = 7;
+  const half = 4;
+  switch (direction) {
+    case 'down': return `M ${x - half} ${y - size * 1.4} L ${x} ${y} L ${x + half} ${y - size * 1.4}`;
+    case 'up': return `M ${x - half} ${y + size * 1.4} L ${x} ${y} L ${x + half} ${y + size * 1.4}`;
+    case 'left': return `M ${x + size * 1.4} ${y - half} L ${x} ${y} L ${x + size * 1.4} ${y + half}`;
+    case 'right': return `M ${x - size * 1.4} ${y - half} L ${x} ${y} L ${x - size * 1.4} ${y + half}`;
+  }
 }
 
 /** Shown instead of a figure when a drawing is well-formed but geometrically impossible. */

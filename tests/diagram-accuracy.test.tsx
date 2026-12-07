@@ -175,3 +175,145 @@ describe('flowcharts show decisions as decisions', () => {
     }))).toBeUndefined();
   });
 });
+
+describe('figures are comparable to each other', () => {
+  /** The bounding box of a triangle as drawn, in view-box pixels. */
+  const drawn = (sides: { a: number; b: number; c: number }) => {
+    const html = render({ type: 'triangle', sides });
+    const points = /<polygon[^>]*points="([^"]+)"/.exec(html)![1]
+      .split(' ').map(p => p.split(',').map(Number));
+    const xs = points.map(p => p[0]);
+    const ys = points.map(p => p[1]);
+    return { width: Math.max(...xs) - Math.min(...xs), height: Math.max(...ys) - Math.min(...ys) };
+  };
+
+  it('draws a 6-8-10 twice the size of a 3-4-5', () => {
+    const small = drawn({ a: 4, b: 3, c: 5 });
+    const large = drawn({ a: 8, b: 6, c: 10 });
+    // Each figure used to be scaled to fill its own box, so these were pixel-identical.
+    expect(large.width / small.width).toBeCloseTo(2, 1);
+    expect(large.height / small.height).toBeCloseTo(2, 1);
+  });
+
+  it('draws an 8x2 rectangle twice the size of a 4x1 one', () => {
+    const rect = (width: number, height: number) => {
+      const parsed = /<rect[^>]*width="([\d.]+)" height="([\d.]+)"/.exec(render({ type: 'rectangle', width, height }))!;
+      return { width: Number(parsed[1]), height: Number(parsed[2]) };
+    };
+    const big = rect(8, 2);
+    const small = rect(4, 1);
+    expect(big.width / small.width).toBeCloseTo(2, 1);
+    expect(big.height / small.height).toBeCloseTo(2, 1);
+  });
+
+  it('draws a circle of radius 5 two and a half times the radius of one of radius 2', () => {
+    const radiusOf = (radius: number) =>
+      Number(/<circle[^>]*r="([\d.]+)"/.exec(render({ type: 'circle', radius }))![1]);
+    expect(radiusOf(5) / radiusOf(2)).toBeCloseTo(2.5, 1);
+  });
+
+  it('shrinks a figure that would overflow its box, rather than letting it spill out', () => {
+    // 16 units at the shared scale is 416px, wider than the 480px box allows with padding.
+    const html = render({ type: 'rectangle', width: 16, height: 4 });
+    const parsed = /<rect[^>]*x="([\d.]+)" y="([\d.]+)" width="([\d.]+)" height="([\d.]+)"/.exec(html)!;
+    const [x, y, width, height] = parsed.slice(1).map(Number);
+    expect(x).toBeGreaterThanOrEqual(0);
+    expect(y).toBeGreaterThanOrEqual(0);
+    expect(x + width).toBeLessThanOrEqual(480);
+    expect(y + height).toBeLessThanOrEqual(340);
+    // Its proportions are still exact, even though its absolute size had to shrink.
+    expect(width / height).toBeCloseTo(4, 2);
+  });
+
+  it('keeps a very large figure inside its box instead of overflowing', () => {
+    const html = render({ type: 'triangle', sides: { a: 300, b: 400, c: 500 } });
+    const points = /<polygon[^>]*points="([^"]+)"/.exec(html)![1].split(' ').map(p => p.split(',').map(Number));
+    for (const [x, y] of points) {
+      expect(x).toBeGreaterThan(0);
+      expect(x).toBeLessThan(480);
+      expect(y).toBeGreaterThan(0);
+      expect(y).toBeLessThan(330);
+    }
+  });
+});
+
+describe('flowchart branches stay clear of the nodes', () => {
+  const umbrella = {
+    type: 'flowchart',
+    nodes: [
+      { id: 'rain', label: 'Is it raining or forecast to rain?', shape: 'decision' },
+      { id: 'clouds', label: 'Are there dark, threatening clouds?', shape: 'decision' },
+      { id: 'yes', label: 'Bring the umbrella' },
+      { id: 'maybe', label: 'Maybe bring it just in case' },
+      { id: 'no', label: 'Leave it at home' },
+    ],
+    edges: [
+      { from: 'rain', to: 'yes', label: 'yes' },
+      { from: 'rain', to: 'clouds', label: 'no' },
+      { from: 'clouds', to: 'maybe', label: 'yes' },
+      { from: 'clouds', to: 'no', label: 'no' },
+    ],
+  };
+
+  /** Node boxes as drawn: every rect, and the bounding box of every decision diamond. */
+  function nodeBoxes(html: string) {
+    const rects = [...html.matchAll(/<rect class="flow-node" x="([\d.]+)" y="([\d.]+)" width="([\d.]+)" height="([\d.]+)"/g)]
+      .map(m => ({ left: +m[1], top: +m[2], right: +m[1] + +m[3], bottom: +m[2] + +m[4] }));
+    const diamonds = [...html.matchAll(/<polygon class="flow-node[^"]*" points="([^"]+)"/g)].map(m => {
+      const points = m[1].split(' ').map(p => p.split(',').map(Number));
+      const xs = points.map(p => p[0]);
+      const ys = points.map(p => p[1]);
+      return { left: Math.min(...xs), top: Math.min(...ys), right: Math.max(...xs), bottom: Math.max(...ys) };
+    });
+    return [...rects, ...diamonds];
+  }
+
+  /** Every drawn edge path, as the points of its command list. */
+  function edgePaths(html: string) {
+    return [...html.matchAll(/<path d="(M [^"]+)"/g)].map(m => m[1]);
+  }
+
+  /**
+   * Walks an axis-aligned path ("M x y H x V y H x") and reports the interior of every segment.
+   * A vertical lane at x=374 is not crossing anything; a vertical run at x=240 is inside the column
+   * of boxes, which is precisely what the old routing did.
+   */
+  function segments(path: string) {
+    const tokens = path.match(/([MHV])\s*(-?[\d.]+)(?:\s+(-?[\d.]+))?/g) ?? [];
+    let x = 0, y = 0;
+    return tokens.map(token => {
+      const [command] = token;
+      const numbers = token.slice(1).trim().split(/\s+/).map(Number);
+      const from = { x, y };
+      if (command === 'M' || command === 'L') { x = numbers[0]; y = numbers[1]; }
+      else if (command === 'H') x = numbers[0];
+      else if (command === 'V') y = numbers[0];
+      return { from, to: { x, y } };
+    });
+  }
+
+  it('never draws a branch through a node it does not connect', () => {
+    const html = render(umbrella);
+    const boxes = nodeBoxes(html);
+    expect(boxes).toHaveLength(5);
+    for (const path of edgePaths(html)) {
+      for (const segment of segments(path).slice(1)) {
+        for (const box of boxes) {
+          const verticalInside = segment.from.x === segment.to.x
+            && segment.from.x > box.left && segment.from.x < box.right
+            && Math.max(segment.from.y, segment.to.y) > box.top
+            && Math.min(segment.from.y, segment.to.y) < box.bottom;
+          expect(verticalInside, `edge ${path} crosses a node at x=${segment.from.x}`).toBe(false);
+        }
+      }
+    }
+  });
+
+  it('gives every arrowhead its own landing point', () => {
+    const arrows = [...render(umbrella).matchAll(/<path class="diagram-arrow" d="([^"]+)"/g)].map(m => m[1]);
+    expect(arrows).toHaveLength(4);
+    // Each arrow tip is unique, so two edges no longer converge on one point.
+    const tips = arrows.map(arrow => /L (-?[\d.]+) (-?[\d.]+)/.exec(arrow)!.slice(1).join(','));
+    expect(new Set(tips).size).toBe(4);
+  });
+});
