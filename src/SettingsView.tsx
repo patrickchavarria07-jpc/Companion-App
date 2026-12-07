@@ -7,6 +7,13 @@ import { ThemeSettings } from './components/ThemeSettings';
 import type { Theme } from '../shared/themes';
 import { PromptSettings } from './components/PromptSettings';
 
+const geminiFreeModels = [
+  'gemini-2.5-flash',
+  'gemini-2.5-flash-lite',
+  'gemini-2.0-flash',
+  'gemini-2.0-flash-lite',
+];
+
 type ProviderDraft = {
   model: string;
   keySource: KeySource;
@@ -159,11 +166,19 @@ export function SettingsView({
               <input
                 required
                 maxLength={200}
+                list={provider === 'gemini' ? 'gemini-free-models' : undefined}
                 value={active.model}
                 placeholder={models[provider] || 'For example gpt-4o-mini or the model loaded in your server'}
                 onChange={event => patchActive({ model: event.target.value })}
               />
+              {provider === 'gemini' && <datalist id="gemini-free-models">
+                {geminiFreeModels.map(model => <option key={model} value={model} />)}
+              </datalist>}
             </label>
+            {provider === 'gemini' && <p className="hint">
+              Common Gemini models that may be available on the free API tier: {geminiFreeModels.join(', ')}.
+              Choose one from the suggestions or enter another model ID. Free-tier access and quotas depend on Google’s current availability for your account and region.
+            </p>}
             {usesApiKey(provider) ? (
               <>
                 <label>{requiresApiKey(provider) ? 'API key' : 'API key (optional)'}
