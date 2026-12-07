@@ -57,12 +57,18 @@ export type Drawing = Caption & (
 export const drawingLanguage = 'agila-diagram';
 export const drawingLimit = 12000;
 
+/**
+ * Longest node label accepted. Labels are wrapped over two lines and shrink to fit when they are
+ * wide, so the limit is generous: it bounds the payload, it does not police the prose.
+ */
+export const NODE_LABEL_LIMIT = 240;
+
 const formats: Record<DiagramKind, string> = {
   triangle: '{"type":"triangle","sides":{"a":3,"b":4,"c":"?"},"angles":{"C":90}}. Give every side you know as a NUMBER in one consistent unit, and any side the user is asked to find as a string such as "?" — the app draws the figure to scale from the numbers. Optionally give interior angles opposite each side, in degrees as a number (e.g. 90) or a label. a is the side opposite angle A, and so on; c is the longest side in a right triangle. An angle of 90 marks the right angle itself. Optional "orientation" in degrees rotates the drawing. Labels <=16 chars.',
   circle: '{"type":"circle","radius":5} or {"type":"circle","diameter":10} or {"type":"circle","area":"?"}. Give one known measure as a NUMBER — radius, diameter, circumference or area — and the app computes and draws the rest; further measures can be strings naming what to find. Unknowns are strings such as "?" or "r = ?". Optional radiusLabel/radius text <=24 chars.',
   rectangle: '{"type":"rectangle","width":8,"height":2} or {"type":"rectangle","width":8,"area":24}. Give known width/height/area/perimeter as NUMBERS so the figure is drawn to scale; unknowns are strings such as "w = ?". Optional widthLabel/heightLabel text <=24 chars. Squares are rectangles with equal sides.',
   plot: '{"type":"plot","curves":[{"expression":"x^2 - 3x + 1"}],"xRange":[-5,5]}. ALWAYS prefer "expression": the app evaluates it itself at high resolution, so the curve is exact — use + - * / ^ parentheses, the variable x, the constants pi and e, and functions sin cos tan asin acos atan sinh cosh tanh sqrt cbrt abs exp ln log log10 log2 floor ceil. Implicit multiplication such as 2x or 3sin(x) works. Add "from"/"to" to draw a curve over part of the range (e.g. a piecewise function needs one curve per piece). Multiple curves plot together, up to 4. Give "yRange":[a,b] only when you want a specific window; otherwise the app fits the curve. Legacy "points":[[x,y],...] is still accepted for arbitrary data, 2-80 samples, but use expression for functions. Optional xLabel/yLabel <=16 chars. No LaTeX, no code, no variables other than x.',
-  flowchart: '{"type":"flowchart","nodes":[{"id":"a","label":"Is it raining?","shape":"decision"},{"id":"b","label":"Take an umbrella"}],"edges":[{"from":"a","to":"b","label":"yes"},{"from":"a","to":"c","label":"no"}]}. 1-10 nodes, unique alphanumeric ids <=16 chars, labels <=48 chars. Use "shape":"decision" for a question with two or more labelled exits (drawn as a diamond) and omit shape or use "process" for a step. 0-16 directed edges referencing these ids, optional label <=16 chars; a decision needs outgoing edges labelled yes/no or similar. No self-edges. Optional "direction":"right" for a left-to-right flow; the default is top-to-bottom.',
+  flowchart: '{"type":"flowchart","nodes":[{"id":"a","label":"Is it raining?","shape":"decision"},{"id":"b","label":"Take an umbrella"}],"edges":[{"from":"a","to":"b","label":"yes"},{"from":"a","to":"c","label":"no"}]}. 1-10 nodes, unique alphanumeric ids <=16 chars, labels <=240 chars (they wrap onto two lines and shrink to fit). Use "shape":"decision" for a question with two or more labelled exits (drawn as a diamond) and omit shape or use "process" for a step. 0-16 directed edges referencing these ids, optional label <=16 chars; a decision needs outgoing edges labelled yes/no or similar. No self-edges. Optional "direction":"right" for a left-to-right flow; the default is top-to-bottom.',
 };
 
 /** Only the selected format travels with a relevant request, never the entire catalog. */
@@ -138,12 +144,36 @@ function points(value: unknown): boolean {
   return Array.isArray(value) && value.length >= 2 && value.length <= 80 && value.every(pair);
 }
 
+/**
+ * Fits a parsed drawing to what can be displayed.
+ *
+ * Free text that is merely too long (a 70-character caption, a wide axis label) is shortened rather
+ * than used as grounds to throw the figure away — losing a whole diagram over one over-long caption
+ * is a worse outcome than a trimmed caption. Structural problems are still rejected outright.
+ */
+function clampText(drawing: Drawing): Drawing {
+  const clamp = (value: string | undefined, max: number) =>
+    value !== undefined && value.length > max ? value.slice(0, max - 1) + '…' : value;
+  const result: Drawing = { ...drawing };
+  if (result.caption) result.caption = clamp(result.caption, 160);
+  if (result.type === 'plot') {
+    if (result.xLabel) result.xLabel = clamp(result.xLabel, 16);
+    if (result.yLabel) result.yLabel = clamp(result.yLabel, 16);
+  }
+  if (result.type === 'flowchart') {
+    // Structural limits are checked against NODE_LABEL_LIMIT; what is *displayed* is shorter.
+    result.nodes = result.nodes.map(node => ({ ...node, label: clamp(node.label, 120)! }));
+    result.edges = result.edges.map(edge => ({ ...edge, ...(edge.label ? { label: clamp(edge.label, 16) } : {}) }));
+  }
+  return result;
+}
+
 /** Partial, unknown, unsafe, and over-budget drawings stay copyable code. */
 export function parseDrawing(source: string): Drawing | undefined {
   if (source.length > drawingLimit) return undefined;
   try {
     const v: unknown = JSON.parse(source);
-    if (!record(v) || !optionalText(v.caption, 160)) return undefined;
+    if (!record(v) || (v.caption !== undefined && !text(v.caption, 600))) return undefined;
     const base = ['type', 'caption'];
     switch (v.type) {
       case 'triangle': {
@@ -181,7 +211,7 @@ export function parseDrawing(source: string): Drawing | undefined {
         if (!keys(v, [...base, 'curves', 'points', 'xRange', 'yRange', 'xLabel', 'yLabel'])) return undefined;
         if (!range(v.xRange)) return undefined;
         if (v.yRange !== undefined && !range(v.yRange)) return undefined;
-        if (!optionalText(v.xLabel, 16) || !optionalText(v.yLabel, 16)) return undefined;
+        if (!optionalText(v.xLabel, 80) || !optionalText(v.yLabel, 80)) return undefined;
         if (v.curves !== undefined) {
           if (!Array.isArray(v.curves) || v.curves.length < 1 || v.curves.length > 4) return undefined;
           if (!v.curves.every(parseCurve)) return undefined;
@@ -204,7 +234,7 @@ export function parseDrawing(source: string): Drawing | undefined {
         const ids = new Set<string>();
         for (const n of v.nodes) {
           if (!record(n) || !keys(n, ['id', 'label', 'shape']) || typeof n.id !== 'string' || !/^[a-zA-Z0-9_-]{1,16}$/.test(n.id) ||
-            !text(n.label, 48) || ids.has(n.id)) return undefined;
+            !text(n.label, NODE_LABEL_LIMIT) || ids.has(n.id)) return undefined;
           if (n.shape !== undefined && n.shape !== 'process' && n.shape !== 'decision') return undefined;
           ids.add(n.id);
         }
@@ -217,7 +247,7 @@ export function parseDrawing(source: string): Drawing | undefined {
       default: return undefined;
     }
     // Every nested field has been validated; return data, never executable instructions.
-    return v as Drawing;
+    return clampText(v as Drawing);
   } catch {
     return undefined;
   }

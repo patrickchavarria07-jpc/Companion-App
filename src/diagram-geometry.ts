@@ -36,6 +36,8 @@ type Point = { x: number; y: number };
 
 export type Mesh = {
   points: [Point, Point, Point];
+  /** The resolved side lengths in diagram units, in `sides.a/b/c` order. */
+  lengths: { a: number; b: number; c: number };
   /** Names for the sides opposite A, B and C, matching `sides.a/b/c`. */
   labels: { a: string; b: string; c: string };
   angles: { A: number; B: number; C: number };
@@ -150,6 +152,7 @@ export function triangleMesh(drawing: Extract<Drawing, { type: 'triangle' }>): M
 
   return {
     points,
+    lengths: { a, b, c },
     labels: {
       a: sideText(drawing.sides?.a ?? drawing.a),
       b: sideText(drawing.sides?.b ?? drawing.b),
@@ -159,6 +162,68 @@ export function triangleMesh(drawing: Extract<Drawing, { type: 'triangle' }>): M
     right: Boolean(requestedRight) || Math.abs(angles.C - 90) < 1e-6 || Math.abs(angles.A - 90) < 1e-6 || Math.abs(angles.B - 90) < 1e-6,
     accurate,
   };
+}
+
+/**
+ * The drawing scale shared by geometry figures.
+ *
+ * Figures used to be scaled to fill their own box, so a 6-8-10 triangle came out exactly the same
+ * size as a 3-4-5 — "drawn to scale" that only held within one picture and lied between pictures.
+ * Every geometry figure now maps the diagram's own units through the same pixels-per-unit, so a
+ * double-sized shape is drawn double-sized, and two figures in one reply can be compared by eye.
+ */
+export const GEOMETRY_SCALE = {
+  /** View-box pixels per diagram unit. */
+  pxPerUnit: 26,
+  /** Longest drawn side, in pixels; figures beyond this shrink uniformly rather than overflowing. */
+  maxSpan: 300,
+  /** Smallest drawn span, so a tiny figure (millimetres) is still visible. */
+  minSpan: 36,
+};
+
+/**
+ * The pixel length one diagram unit maps to, given this figure's longest span.
+ *
+ * Every figure uses the same pixels-per-unit, so a 6-8-10 is drawn twice the size of a 3-4-5. Past
+ * the point where a figure would overflow its view box (about 11 units of longest side) the scale
+ * shrinks, because a figure that doesn't fit is worse than one that isn't to scale with its
+ * neighbour. Beyond that ceiling figures stop growing — the honest limit of a fixed-size picture.
+ */
+export function unitsScale(spans: number[]): number {
+  const longest = Math.max(...spans.filter(span => Number.isFinite(span) && span > 0), 0);
+  const natural = GEOMETRY_SCALE.pxPerUnit;
+  if (!longest) return natural;
+  /*
+   * Shrinking is sub-linear (`maxSpan / sqrt(span)`), not an exact fit: an exact fit would make every
+   * large figure the same size again — a 16-wide rectangle and an 8-wide one would both be drawn
+   * across the whole box. A square-root falloff keeps a bigger figure drawn bigger, which is the
+   * property that matters, and the hard ceiling below keeps it inside the view box besides.
+   */
+  const fitted = GEOMETRY_SCALE.maxSpan / Math.sqrt(longest);
+  return Math.min(natural, fitted, GEOMETRY_SCALE.maxSpan / longest);
+}
+
+/**
+ * Places a shape at a fixed pixels-per-unit scale, centred in the box.
+ *
+ * Unlike `fitToBox`, this is not normalised: passing the same scale for two figures makes their
+ * drawn sizes comparable, which is the whole point of a scale drawing.
+ */
+export function placeWithScale(
+  points: Point[],
+  scale: number,
+  box: { width: number; height: number },
+) {
+  const minX = Math.min(...points.map(p => p.x));
+  const maxX = Math.max(...points.map(p => p.x));
+  const minY = Math.min(...points.map(p => p.y));
+  const maxY = Math.max(...points.map(p => p.y));
+  const offsetX = (box.width - (maxX - minX) * scale) / 2;
+  const offsetY = (box.height - (maxY - minY) * scale) / 2;
+  return (p: Point): Point => ({
+    x: offsetX + (p.x - minX) * scale,
+    y: box.height - offsetY - (p.y - minY) * scale,
+  });
 }
 
 /** Scales points into a view box with padding, preserving aspect ratio (so circles stay round). */
