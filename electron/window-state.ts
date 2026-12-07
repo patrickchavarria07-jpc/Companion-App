@@ -23,7 +23,13 @@ export function computeWindowBounds(
 ): Area {
   const width = open ? Math.min(panel.width, workArea.width) : compact.width;
   const height = open ? Math.min(panel.height, workArea.height) : compact.height;
-  const target = open ? { x: anchor.x + compact.width - width, y: anchor.y + compact.height - height } : anchor;
+  // Keep the panel attached to whichever monitor edge the compact widget is nearest.
+  const leftDistance = Math.abs(anchor.x - workArea.x);
+  const rightDistance = Math.abs((anchor.x + compact.width) - (workArea.x + workArea.width));
+  const onLeft = leftDistance <= rightDistance;
+  const target = open
+    ? { x: onLeft ? anchor.x : anchor.x + compact.width - width, y: anchor.y + compact.height - height }
+    : anchor;
   return { ...clampToArea(target, { width, height }, workArea), width, height };
 }
 

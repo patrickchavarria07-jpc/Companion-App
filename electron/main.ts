@@ -388,6 +388,10 @@ ipcMain.on('buddy:drag', (event, phase: unknown) => {
         y: raw.y + Math.round(raw.height / 2),
       });
       const clamped = clampToArea(raw, { width: raw.width, height: raw.height }, workArea);
+      // Dock the floating companion to the nearest monitor edge after a drag.
+      const left = Math.abs(clamped.x - workArea.x);
+      const right = Math.abs((clamped.x + raw.width) - (workArea.x + workArea.width));
+      clamped.x = left <= right ? workArea.x : workArea.x + workArea.width - raw.width;
       if (clamped.x !== raw.x || clamped.y !== raw.y) {
         window.setBounds({ ...clamped, width: raw.width, height: raw.height });
       }
