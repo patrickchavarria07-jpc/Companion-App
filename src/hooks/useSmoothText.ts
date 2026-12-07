@@ -225,19 +225,40 @@ export function useSmoothTextStatus(
  * would be invisible. Instead the last non-empty answer is held here, revealed to completion while
  * the committed copy of the same reply is hidden, then handed over cleanly.
  */
+/** Everything the reveal needs from the turn it belongs to. */
+export type RevealTurn = {
+  /** The committed transcript, so the reply being revealed can be matched to its message. */
+  messages?: Array<{ id: string; role: string; content: string }>;
+  /** Changes for every turn, so a reveal that never finished can't leak into the next one. */
+  turnId?: string;
+  speed?: RevealSpeed;
+  motion?: MotionMode;
+};
+
 export function useReveal(
   answer: string,
   busy: boolean,
-  speed: RevealSpeed = defaultRevealSpeed,
-  motion: MotionMode = defaultMotionMode,
-): RevealStatus & { ending: boolean } {
+  { messages = [], turnId = '', speed = defaultRevealSpeed, motion = defaultMotionMode }: RevealTurn = {},
+): RevealStatus & { ending: boolean; endingId: string } {
   const [held, setHeld] = useState(answer);
+  /**
+   * The exact committed reply the held text belongs to. Only that one message may be held back while
+   * the reveal finishes: hiding every assistant message instead blanked earlier replies out of the
+   * transcript for the length of the animation.
+   */
+  const [heldId, setHeldId] = useState('');
   const [hurry, setHurry] = useState(false);
 
   // Keep the last non-empty answer, so clearing it at the end of a turn doesn't blank the reveal.
   useEffect(() => {
     if (answer) setHeld(answer);
   }, [answer]);
+
+  // A new turn starts a fresh reveal: whatever was left over from the last one stops being hidden,
+  // so a reply that never finished revealing can't keep a message hidden behind the new one.
+  useEffect(() => {
+    setHeldId('');
+  }, [turnId]);
 
   const endStreaming = !busy;
 
@@ -260,8 +281,24 @@ export function useReveal(
 
   // Once the held reply has been fully revealed, let it go so the committed message takes over.
   useEffect(() => {
-    if (endStreaming && caughtUp) setHeld('');
+    if (endStreaming && caughtUp) {
+      setHeld('');
+      setHeldId('');
+    }
   }, [endStreaming, caughtUp]);
 
-  return { ...status, ending };
+  /**
+   * Adopts the committed copy of the reply that is being revealed, so the hand-off hides exactly
+   * that message. It is always the last one, because a turn appends its reply as it ends, and only
+   * a reply whose text matches the held text can be the same reply. Discovering it here — instead
+   * of making callers report when a reveal has landed — means retrying an older reply needs no
+   * special case: its message is replaced, so there is nothing to hide and nothing goes stale.
+   */
+  useEffect(() => {
+    if (busy || !held || heldId) return;
+    const last = messages.at(-1);
+    if (last?.role === 'assistant' && last.content === held) setHeldId(last.id);
+  }, [busy, held, heldId, messages]);
+
+  return { ...status, ending, endingId: ending ? heldId : '' };
 }

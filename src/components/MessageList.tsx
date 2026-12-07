@@ -55,10 +55,12 @@ function Lightbox({ image, onClose }: { image: AttachedImage; onClose: () => voi
 }
 
 /** The conversation transcript: messages with Copy/Retry/Edit/Delete tools and the streaming reply. */
-export function MessageList({ messages, answer, busy, revealSpeed, motion, empty, onRetry, onResend, onRemove, onCopyError }: {
+export function MessageList({ messages, answer, busy, turnId, revealSpeed, motion, empty, onRetry, onResend, onRemove, onCopyError }: {
   messages: ChatMessage[];
   answer: string;
   busy: boolean;
+  /** Changes for every turn, so a reveal that never finished can't leak into the next one. */
+  turnId: string;
   /** Characters per second revealed while a reply streams. */
   revealSpeed?: RevealSpeed;
   /** Whether the reveal animates, or follows the OS reduce-motion setting. */
@@ -81,7 +83,9 @@ export function MessageList({ messages, answer, busy, revealSpeed, motion, empty
   // Ease streamed tokens in instead of snapping whole chunks into place. `answer` is cleared the
   // instant a turn ends, so the last non-empty answer is held here until its reveal has finished —
   // otherwise a fast reply would jump straight to the committed message with no animation at all.
-  const { text: visibleAnswer, streaming, ending } = useReveal(answer, busy, revealSpeed, motion);
+  const { text: visibleAnswer, streaming, endingId } = useReveal(answer, busy, {
+    messages, turnId, speed: revealSpeed, motion,
+  });
 
   useEffect(() => {
     const request = copyRequest.current;
@@ -130,7 +134,8 @@ export function MessageList({ messages, answer, busy, revealSpeed, motion, empty
       {!messages.length && empty}
       {messages.map(message => (
         <article
-          className={'message ' + message.role + (ending && message.role === 'assistant' ? ' reveal-handoff' : '')}
+          className={'message ' + message.role
+            + (message.id === endingId ? ' reveal-handoff' : '')}
           key={message.id}
         >
           <div className="message-head">
@@ -178,7 +183,15 @@ export function MessageList({ messages, answer, busy, revealSpeed, motion, empty
             </div>
           </div>
           {!!message.images?.length && <MessageImages images={message.images} onOpen={image => setPreviewId(image.id)} />}
-          {message.role === 'user' && editingId === message.id ? (
+          {message.id === endingId ? (
+            /*
+             * The committed copy of the reply being revealed: the reveal is painted here, in the
+             * message's own place, so the animation happens where the reply belongs. Leaving the
+             * committed copy occupying its full height and drawing the reveal underneath it put the
+             * new text below a blank gap, which then jumped shut when the hand-off finished.
+             */
+            <Markdown text={visibleAnswer} />
+          ) : message.role === 'user' && editingId === message.id ? (
             <div className="edit-box">
               <textarea
                 aria-label="Edit your message"
@@ -228,7 +241,7 @@ export function MessageList({ messages, answer, busy, revealSpeed, motion, empty
           )}
         </article>
       ))}
-      {visibleAnswer && (
+      {visibleAnswer && !endingId && (
         <article className={'message assistant' + (streaming ? ' streaming' : '')}>
           <strong>{appName}</strong>
           <Markdown text={visibleAnswer} streaming={streaming} />

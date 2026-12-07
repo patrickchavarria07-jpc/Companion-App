@@ -46,6 +46,8 @@ export function useChat(activity: Activity, settings: Settings | undefined, onTu
   const [sending, setSending] = useState(false);
   const [usage, setUsage] = useState<Usage>();
   const [activeModel, setActiveModel] = useState('');
+  /** Identifies the current turn, so the reveal animation can reset for each new reply. */
+  const [turnId, setTurnId] = useState('');
   const request = useRef<ActiveRequest | null>(null);
   const frame = useRef<number | null>(null);
   const setStatus = activity.setStatus;
@@ -106,6 +108,7 @@ export function useChat(activity: Activity, settings: Settings | undefined, onTu
     setError('');
     setUsage(undefined);
     setActiveModel(settings ? providerNames[settings.provider] + ' · ' + settings.model : '');
+    setTurnId(active.id);
     setStatus(search ? 'Searching the web and preparing a reply…' : 'Thinking…');
     setBusy(true);
     setSending(true);
@@ -194,7 +197,7 @@ export function useChat(activity: Activity, settings: Settings | undefined, onTu
   }
 
   return {
-    messages, answer, sending, usage, activeModel,
+    messages, answer, sending, usage, activeModel, turnId,
     send, regenerate, resend, removeMessage, stop, replace,
   };
 }
