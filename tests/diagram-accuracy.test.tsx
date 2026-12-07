@@ -366,3 +366,59 @@ describe('every label sits on the side it measures', () => {
     expect(angles.sort()).toEqual(['36.9°', '53.1°', '90°']);
   });
 });
+
+describe('figures fill their card without lying about size', () => {
+  /** The drawn width and height of a triangle, from its rendered vertices. */
+  const drawn = (value: unknown) => {
+    const html = render(value);
+    const points = /<polygon[^>]*points="([^"]+)"/.exec(html)![1]
+      .split(' ')
+      .map(pair => pair.split(',').map(Number));
+    const width = Math.max(...points.map(p => p[0])) - Math.min(...points.map(p => p[0]));
+    const height = Math.max(...points.map(p => p[1])) - Math.min(...points.map(p => p[1]));
+    const viewHeight = Number(/viewBox="0 0 480 (\d+)"/.exec(html)![1]);
+    return { width, height, viewHeight, html };
+  };
+
+  it('draws an ordinary 3-4-5 large enough to read', () => {
+    const { width } = drawn({ type: 'triangle', sides: { a: 3, b: 4, c: 5 } });
+    // 5 units of hypotenuse at the shared scale. Below ~160 px the figure looked lost in its card.
+    expect(width).toBeGreaterThanOrEqual(155);
+  });
+
+  it('still draws a 6-8-10 at exactly twice a 3-4-5', () => {
+    const small = drawn({ type: 'triangle', sides: { a: 3, b: 4, c: 5 } });
+    const large = drawn({ type: 'triangle', sides: { a: 6, b: 8, c: 10 } });
+    expect(large.width / small.width).toBeCloseTo(2, 2);
+    expect(large.height / small.height).toBeCloseTo(2, 2);
+    // The bigger figure has to fit its frame, not be cropped by it.
+    expect(large.height).toBeLessThan(large.viewHeight - 40);
+  });
+
+  it('keeps the 4x1 to 8x2 rectangle doubling, and fits a tall one', () => {
+    const rect = (width: number, height: number) => {
+      const html = render({ type: 'rectangle', width, height });
+      const match = /<rect x="([\d.]+)" y="([\d.]+)" width="([\d.]+)" height="([\d.]+)"/.exec(html)!;
+      return { w: +match[3], h: +match[4], y: +match[2], viewHeight: Number(/viewBox="0 0 480 (\d+)"/.exec(html)![1]) };
+    };
+    const small = rect(4, 1);
+    const large = rect(8, 2);
+    expect(large.w / small.w).toBeCloseTo(2, 2);
+    expect(large.h / small.h).toBeCloseTo(2, 2);
+    // A portrait rectangle gets a taller frame rather than spilling out of a landscape one.
+    const tall = rect(1, 8);
+    expect(tall.y + tall.h).toBeLessThan(tall.viewHeight);
+  });
+
+  it('draws a radius-5 circle twice a radius-2.5 one and never crops it', () => {
+    const circle = (radius: number) => {
+      const html = render({ type: 'circle', radius });
+      const match = /<circle cx="([\d.]+)" cy="([\d.]+)" r="([\d.]+)"/.exec(html)!;
+      return { r: +match[3], cy: +match[2], viewHeight: Number(/viewBox="0 0 480 (\d+)"/.exec(html)![1]) };
+    };
+    const small = circle(2.5);
+    const large = circle(5);
+    expect(large.r / small.r).toBeCloseTo(2, 2);
+    expect(large.cy + large.r).toBeLessThan(large.viewHeight);
+  });
+});

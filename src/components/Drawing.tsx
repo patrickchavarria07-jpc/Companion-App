@@ -6,7 +6,12 @@ import { isMeasurement, placeWithScale, sideText, ticks, trim, triangleMesh, uni
 
 /** All geometry is computed by the app. Text is escaped by React; no model markup is used. */
 export function Drawing({ diagram }: { diagram: Drawing }) {
-  const height = diagram.type === 'flowchart' ? flowchartHeight(diagram) : diagram.type === 'plot' ? 340 : 330;
+  const height = diagram.type === 'flowchart' ? flowchartHeight(diagram)
+    : diagram.type === 'plot' ? 340
+    : diagram.type === 'circle' ? circleHeight(diagram)
+    : diagram.type === 'triangle' ? triangleHeight(diagram)
+    : diagram.type === 'rectangle' ? rectangleHeight(diagram)
+    : 330;
   const description = describe(diagram);
   return (
     <figure className="app-diagram">
@@ -89,6 +94,27 @@ function describe(d: Drawing): string {
 
 /** The view box a triangle is drawn into, with room for labels outside the shape. */
 const triangleBox = { width: 480, height: 310 };
+
+/** Drawn size of a triangle, in view-box pixels, from its shared-scale side lengths. */
+function triangleSpan(diagram: Extract<Drawing, { type: 'triangle' }>) {
+  const mesh = triangleMesh(diagram);
+  if (!mesh) return undefined;
+  const { A, B, C } = mesh.vertices;
+  const scale = unitsScale([Math.max(mesh.lengths.a, mesh.lengths.b, mesh.lengths.c)]);
+  const px = (p: { x: number; y: number }, q: { x: number; y: number }) => Math.hypot(p.x - q.x, p.y - q.y) * scale;
+  return {
+    width: Math.max(px(A, B), px(B, C), px(A, C)),
+    // The height of the figure is its tallest vertex above the baseline, not the longest side.
+    height: Math.max(A.y, B.y, C.y) - Math.min(A.y, B.y, C.y),
+  };
+}
+
+/** Room a triangle needs in its frame: the figure, its side labels and the caption row below. */
+function triangleHeight(diagram: Extract<Drawing, { type: 'triangle' }>): number {
+  const span = triangleSpan(diagram);
+  if (!span) return 330;
+  return Math.max(330, Math.round(span.height + 170));
+}
 
 function Triangle({ diagram }: { diagram: Extract<Drawing, { type: 'triangle' }> }) {
   const mesh = triangleMesh(diagram);
@@ -196,6 +222,17 @@ function angleLabel(vertex: { x: number; y: number }, first: { x: number; y: num
 
 /* -------------------------------------------------------------------- circle */
 
+/**
+ * The drawn radius in pixels, at the shared pixels-per-unit.
+ *
+ * A circle's "longest side" is its diameter, which is what the shared scale is measured from. The
+ * minimum keeps a tenth-of-a-unit circle visible; nothing else is clamped any more, because the view
+ * box now grows to fit instead of cropping the circle.
+ */
+function circleDrawRadius(radius: number): number {
+  return Math.max(8, radius * unitsScale([radius * 2]));
+}
+
 /** The radius a circle should be drawn at, from whichever single measure the model supplied. */
 function circleRadius(diagram: Extract<Drawing, { type: 'circle' }>): number | undefined {
   if (isMeasurement(diagram.radius)) return diagram.radius;
@@ -205,12 +242,20 @@ function circleRadius(diagram: Extract<Drawing, { type: 'circle' }>): number | u
   return undefined;
 }
 
+/** How tall a circle's frame has to be: room for the circle, its label and any derived measures. */
+function circleHeight(diagram: Extract<Drawing, { type: 'circle' }>): number {
+  const radius = circleRadius(diagram);
+  if (radius === undefined) return 330;
+  const r = circleDrawRadius(radius);
+  // Circle, the label above it, and room for up to four derived lines below, plus a margin.
+  return Math.max(330, Math.round(r * 2 + 150));
+}
+
 function Circle({ diagram }: { diagram: Extract<Drawing, { type: 'circle' }> }) {
   const radius = circleRadius(diagram);
   // Drawn to the same pixels-per-unit as every other figure, so radius 5 and radius 10 look it.
-  // The clamp is a last-resort guard against a nonsensical rounding, not a normal path.
-  const r = radius === undefined ? 100 : Math.max(4, Math.min(150, radius * (radius > 150 ? 300 / radius : unitsScale([radius * 2]))));
-  const cx = 240, cy = 150;
+  const r = radius === undefined ? 100 : circleDrawRadius(radius);
+  const cx = 240, cy = Math.max(150, Math.round(r + 60));
   const label = diagram.radius
     ? sideText(diagram.radius)
     : diagram.diameter ? `d = ${sideText(diagram.diameter)}` : diagram.circumference
@@ -255,9 +300,17 @@ function rectangleSize(diagram: Extract<Drawing, { type: 'rectangle' }>): { widt
   return undefined;
 }
 
+/** Room a rectangle needs: its drawn height plus its two labels. */
+function rectangleHeight(diagram: Extract<Drawing, { type: 'rectangle' }>): number {
+  const size = rectangleSize(diagram);
+  if (!size) return 330;
+  const drawn = Math.max(size.width, size.height) === 0 ? 0 : size.height * unitsScale([Math.max(size.width, size.height)]);
+  return Math.max(330, Math.round(drawn + 170));
+}
+
 function Rectangle({ diagram }: { diagram: Extract<Drawing, { type: 'rectangle' }> }) {
   const size = rectangleSize(diagram);
-  const box = { width: 480, height: 340 };
+  const box = { width: 480, height: rectangleHeight(diagram) };
   const widthLabel = diagram.width ? sideText(diagram.width) : diagram.widthLabel ?? 'w';
   const heightLabel = diagram.height ? sideText(diagram.height) : diagram.heightLabel ?? 'h';
   if (!size) {
