@@ -201,10 +201,18 @@ export function triangleMesh(drawing: Extract<Drawing, { type: 'triangle' }>): M
  * double-sized shape is drawn double-sized, and two figures in one reply can be compared by eye.
  */
 export const GEOMETRY_SCALE = {
-  /** View-box pixels per diagram unit. */
-  pxPerUnit: 26,
-  /** Longest drawn side, in pixels; figures beyond this shrink uniformly rather than overflowing. */
-  maxSpan: 300,
+  /**
+   * View-box pixels per diagram unit. Every figure shares it, so relative sizes stay honest. Sized so
+   * an ordinary school figure fills its card: a 3-4-5 is about 200 px across the hypotenuse, and a
+   * 6-8-10 about 400 px, rather than sitting small in the middle of a mostly empty frame.
+   */
+  pxPerUnit: 40,
+  /**
+   * Longest drawn side, in pixels. Chosen so the double-size versions of ordinary school figures still
+   * get their full scale — a 6-8-10 triangle and an 8x2 rectangle both land inside it — while a much
+   * larger figure shrinks uniformly instead of overflowing the 480-unit-wide box.
+   */
+  maxSpan: 400,
   /** Smallest drawn span, so a tiny figure (millimetres) is still visible. */
   minSpan: 36,
 };
