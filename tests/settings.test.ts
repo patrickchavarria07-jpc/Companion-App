@@ -2,7 +2,7 @@ import { mkdtemp, readdir, readFile, rm, writeFile } from 'node:fs/promises';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
-import { defaultPrompt, models, userInstructionsHeading } from '../shared/protocol';
+import { defaultPrompt, defaultRevealSpeed, models, userInstructionsHeading } from '../shared/protocol';
 
 const state = vi.hoisted(() => ({ dir: '', encryption: true }));
 
@@ -36,6 +36,7 @@ describe('settings', () => {
   it('returns defaults when no settings file exists', async () => {
     expect(await getSettings()).toEqual({
       theme: 'default',
+      revealSpeed: defaultRevealSpeed,
       provider: 'gemini',
       model: models.gemini,
       prompts: [],
@@ -88,6 +89,7 @@ describe('settings', () => {
     });
     expect(saved).toEqual({
       theme: 'default',
+      revealSpeed: defaultRevealSpeed,
       provider: 'groq',
       model: 'llama-3',
       prompts: [tagalog],
@@ -290,10 +292,33 @@ describe('settings', () => {
   });
 });
 
+describe('reveal speed setting', () => {
+  it('saves and reads back a chosen speed, preserving it when omitted', async () => {
+    const saved = await saveSettings({ ...update, revealSpeed: 20 });
+    expect(saved.revealSpeed).toBe(20);
+    // Omitting it (an older caller) keeps the stored value rather than resetting it.
+    expect((await saveSettings(update)).revealSpeed).toBe(20);
+  });
+
+  it('rejects a speed outside the offered presets', async () => {
+    await expect(saveSettings({ ...update, revealSpeed: 17 })).rejects.toThrow('Choose a valid text speed.');
+    await expect(saveSettings({ ...update, revealSpeed: 'fast' })).rejects.toThrow('Choose a valid text speed.');
+    await expect(saveSettings({ ...update, revealSpeed: Number.NaN })).rejects.toThrow('Choose a valid text speed.');
+  });
+
+  it('falls back to the default for settings saved before it existed', () => {
+    expect(parseConfig({ theme: 'eagle', provider: 'groq' })?.revealSpeed).toBe(defaultRevealSpeed);
+    // A corrupt value in the file must not lock the user out.
+    expect(parseConfig({ revealSpeed: -1 })?.revealSpeed).toBe(defaultRevealSpeed);
+    expect(parseConfig({ revealSpeed: 999 })?.revealSpeed).toBe(defaultRevealSpeed);
+    expect(parseConfig({ revealSpeed: 35 })?.revealSpeed).toBe(35);
+  });
+});
+
 describe('parseConfig', () => {
   it('returns undefined for non-objects and fills missing profiles', () => {
     expect(parseConfig(null)).toBeUndefined();
     expect(parseConfig([])).toBeUndefined();
-    expect(parseConfig({})).toEqual({ theme: 'default', provider: 'gemini', profiles: {}, prompts: [] });
+    expect(parseConfig({})).toEqual({ theme: 'default', revealSpeed: defaultRevealSpeed, provider: 'gemini', profiles: {}, prompts: [] });
   });
 });

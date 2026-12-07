@@ -329,6 +329,7 @@ export default function App() {
           messages={chat.messages}
           answer={chat.answer}
           busy={busy}
+          revealSpeed={settings?.revealSpeed}
           empty={(
             <div className="welcome">
               <div className="welcome-avatar"><Bot /></div>

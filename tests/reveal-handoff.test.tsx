@@ -1,7 +1,7 @@
 // @vitest-environment happy-dom
 import { act, createElement } from 'react';
 import { createRoot } from 'react-dom/client';
-import { beforeEach, describe, expect, it } from 'vitest';
+import { beforeEach, describe, expect, it, vi } from 'vitest';
 import { useReveal } from '../src/hooks/useSmoothText';
 
 (globalThis as Record<string, unknown>).IS_REACT_ACT_ENVIRONMENT = true;
@@ -79,6 +79,39 @@ describe('useReveal at the end of a turn', () => {
     expect(done.ending).toBe(false);
     expect(done.shown).toBe(0);               // the committed message owns the text now
     await probe.unmount();
+  });
+
+  it('hurries to the end rather than holding the transcript for a long time', async () => {
+    vi.useFakeTimers();
+    try {
+      const frames = installFrames();
+      const node = document.createElement('div');
+      document.body.replaceChildren(node);
+      let latest: Snap = { shown: 0, streaming: false, ending: false };
+      function Probe({ answer, busy }: { answer: string; busy: boolean }) {
+        const { text, streaming, ending } = useReveal(answer, busy, 20); // slowest setting
+        latest = { shown: text.length, streaming, ending };
+        return null;
+      }
+      const root = createRoot(node);
+      const render = (answer: string, busy: boolean) => act(async () => { root.render(createElement(Probe, { answer, busy })); });
+
+      await render('', true);
+      await render('h'.repeat(900), true);
+      await act(async () => { frames.step(3); });
+      await render('', false); // turn ends
+      expect(latest.ending).toBe(true);
+
+      // After the grace period the reveal speeds up instead of crawling for ~45s.
+      await act(async () => { vi.advanceTimersByTime(4100); });
+      const before = latest.shown;
+      // 60 frames at 16ms is just under a second; at 20 chars/s that would be ~19 characters.
+      await act(async () => { frames.step(60); });
+      expect(latest.shown - before).toBeGreaterThan(19 * 10);
+      await act(async () => { root.unmount(); });
+    } finally {
+      vi.useRealTimers();
+    }
   });
 
   it('shows the whole reply immediately when there is nothing to animate', async () => {

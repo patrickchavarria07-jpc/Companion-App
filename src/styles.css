@@ -355,6 +355,7 @@ textarea { resize: vertical; }
   .composer, .welcome-starters button { transition: none; }
   .message.streaming { animation: none; }
   .message.streaming .markdown > :last-child::after { animation: none; }
+  .reveal-caret { animation: none; }
 }
 .attachments { display: flex; gap: 6px; flex-wrap: wrap; margin-bottom: 5px; max-height: 82px; overflow: auto; }
 .attachment { display: inline-flex; align-items: center; max-width: 100%; border-radius: 6px; font-size: 11px; background: var(--chip-bg); padding: 2px 4px 2px 7px; }
@@ -489,6 +490,35 @@ button.msg-image:hover { border-color: var(--accent); }
 .theme-swatches i:nth-child(3) { background: var(--edge); }
 .theme-option strong { margin: 4px 2px 0; font-size: 12px; }
 .theme-description { margin: 0 2px 3px; font-size: 11px; color: var(--muted); }
+
+/* Text-reveal speed: named presets plus a sample that plays at the chosen pace. */
+.reveal-settings { margin: 8px 0 12px; }
+.reveal-options { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 8px; }
+.reveal-option {
+  position: relative; display: grid; gap: 2px; padding: 8px 10px 8px 32px;
+  border: 1px solid var(--edge); border-radius: 10px; background: var(--prompt-bg); cursor: pointer;
+}
+.reveal-option:has(input:checked) { border-color: var(--accent); box-shadow: 0 0 0 1px var(--accent); }
+.reveal-option:has(input:focus-visible) { outline: 2px solid var(--accent); outline-offset: 3px; }
+.reveal-option input { position: absolute; top: 11px; left: 10px; margin: 0; width: 14px; height: 14px; accent-color: var(--accent); }
+.reveal-name { display: flex; align-items: baseline; gap: 5px; font-size: 12px; font-weight: 600; }
+.reveal-name small { color: var(--subtle-text); font-size: 10px; font-weight: 500; }
+.reveal-detail { color: var(--muted); font-size: 10px; line-height: 1.35; }
+.reveal-rate { color: var(--subtle-text); font-size: 10px; font-variant-numeric: tabular-nums; }
+.reveal-preview {
+  display: flex; align-items: center; gap: 8px; margin-top: 10px; padding: 8px 10px;
+  border: 1px solid var(--edge); border-radius: 10px; background: var(--diagram-bg);
+}
+.reveal-preview p {
+  flex: 1; min-height: 2.6em; margin: 0; font-family: var(--font-reply);
+  font-size: 13px; line-height: 1.35; color: var(--text);
+}
+.reveal-preview .secondary { flex: none; padding: 4px 8px; font-size: 11px; }
+.reveal-caret {
+  display: inline-block; width: 2px; height: .95em; margin-left: 3px;
+  border-radius: 1px; background: var(--accent); vertical-align: text-bottom;
+  animation: caret-breathe 1.4s ease-in-out infinite;
+}
 
 /* General declarative diagrams share the theme and never load remote assets. */
 .app-diagram { margin: 10px 0; padding: 8px; border: 1px solid var(--edge); border-radius: 10px; background: var(--diagram-bg); text-align: center; }
