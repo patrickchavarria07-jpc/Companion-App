@@ -13,6 +13,33 @@ export function clampToArea(point: Point, size: Size, area: Area): Point {
   };
 }
 
+/**
+ * How near a monitor edge the companion must be released for it to dock there. The window is only
+ * snapped when it is left this close, so it can otherwise be parked anywhere — including the middle
+ * of the screen, where it stays put.
+ */
+export const dockDistance = 24;
+
+/** True when `point` is within `dockDistance` of the left or right edge of `workArea`. */
+export function isNearEdgeSide(point: Point, size: Size, area: Area, distance = dockDistance): boolean {
+  const left = Math.abs(point.x - area.x);
+  const right = Math.abs((point.x + size.width) - (area.x + area.width));
+  return Math.min(left, right) <= distance;
+}
+
+/**
+ * Docks the companion flush to the left or right monitor edge after a drag, but only if it was
+ * released near that edge. Everywhere else the position is kept exactly where it was dropped (just
+ * clamped so the window stays fully visible), so the app can sit in the centre of the screen.
+ */
+export function dockToEdgeSide(point: Point, size: Size, area: Area, distance = dockDistance): Point {
+  const clamped = clampToArea(point, size, area);
+  if (!isNearEdgeSide(clamped, size, area, distance)) return clamped;
+  const left = Math.abs(clamped.x - area.x);
+  const right = Math.abs((clamped.x + size.width) - (area.x + area.width));
+  return { ...clamped, x: left <= right ? area.x : area.x + area.width - size.width };
+}
+
 /** Computes clamped bounds for either the collapsed widget or expanded panel from the widget anchor. */
 export function computeWindowBounds(
   anchor: Point,
