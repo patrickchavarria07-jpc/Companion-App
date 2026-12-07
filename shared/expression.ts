@@ -337,9 +337,20 @@ export function autoYRange(expressions: Expression[], from: number, to: number):
     low = Math.min(low, 0);
     high = Math.max(high, 0);
   }
+  /*
+   * Padding. The percentile cut above ignores a lone spike (an asymptote, say), but it must never
+   * cut a curve that is on screen throughout: with two curves present the 98th percentile can fall
+   * below the top of the wider one, and the figure would be cropped. So also respect the true
+   * extremes when they are within a sane multiple of the percentile window, and take the larger.
+   */
   const pad = (high - low) * 0.12;
   low -= pad;
   high += pad;
+  const window = high - low;
+  const trueLow = values[0];
+  const trueHigh = values[values.length - 1];
+  if (trueHigh > high && trueHigh - high < window * 2) high = trueHigh + window * 0.06;
+  if (trueLow < low && low - trueLow < window * 2) low = trueLow - window * 0.06;
   if (!Number.isFinite(low) || !Number.isFinite(high) || high - low < 1e-9) return undefined;
   return [Number(low.toPrecision(6)), Number(high.toPrecision(6))];
 }

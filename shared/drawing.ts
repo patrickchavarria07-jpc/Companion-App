@@ -45,7 +45,11 @@ export type Drawing = Caption & (
   | {
     type: 'plot';
     curves?: Curve[];
-    xRange: [number, number];
+    /**
+     * The x-window. Optional: when the model leaves it out the app derives it from the curves'
+     * `from`/`to`, or from the sampled points — a plot without it is still a plot.
+     */
+    xRange?: [number, number];
     yRange?: [number, number];
     xLabel?: string;
     yLabel?: string;
@@ -67,13 +71,13 @@ const formats: Record<DiagramKind, string> = {
   triangle: '{"type":"triangle","sides":{"a":3,"b":4,"c":"?"},"angles":{"C":90}}. Give every side you know as a NUMBER in one consistent unit, and any side the user is asked to find as a string such as "?" — the app draws the figure to scale from the numbers. Optionally give interior angles opposite each side, in degrees as a number (e.g. 90) or a label. a is the side opposite angle A, and so on; c is the longest side in a right triangle. An angle of 90 marks the right angle itself. Optional "orientation" in degrees rotates the drawing. Labels <=16 chars.',
   circle: '{"type":"circle","radius":5} or {"type":"circle","diameter":10} or {"type":"circle","area":"?"}. Give one known measure as a NUMBER — radius, diameter, circumference or area — and the app computes and draws the rest; further measures can be strings naming what to find. Unknowns are strings such as "?" or "r = ?". Optional radiusLabel/radius text <=24 chars.',
   rectangle: '{"type":"rectangle","width":8,"height":2} or {"type":"rectangle","width":8,"area":24}. Give known width/height/area/perimeter as NUMBERS so the figure is drawn to scale; unknowns are strings such as "w = ?". Optional widthLabel/heightLabel text <=24 chars. Squares are rectangles with equal sides.',
-  plot: '{"type":"plot","curves":[{"expression":"x^2 - 3x + 1"}],"xRange":[-5,5]}. ALWAYS prefer "expression": the app evaluates it itself at high resolution, so the curve is exact — use + - * / ^ parentheses, the variable x, the constants pi and e, and functions sin cos tan asin acos atan sinh cosh tanh sqrt cbrt abs exp ln log log10 log2 floor ceil. Implicit multiplication such as 2x or 3sin(x) works. Add "from"/"to" to draw a curve over part of the range (e.g. a piecewise function needs one curve per piece). Multiple curves plot together, up to 4. Give "yRange":[a,b] only when you want a specific window; otherwise the app fits the curve. Legacy "points":[[x,y],...] is still accepted for arbitrary data, 2-80 samples, but use expression for functions. Optional xLabel/yLabel <=16 chars. No LaTeX, no code, no variables other than x.',
+  plot: '{"type":"plot","xRange":[-2,6],"curves":[{"expression":"x^2 - 3x + 1"}]}. "xRange":[minX,maxX] xRange is REQUIRED — it is the window to draw — when the user says "from -2 to 6", that is xRange, NOT a per-curve from/to. "expression" is evaluated by the app at high resolution, so the curve is exact — use + - * / ^ parentheses, the variable x, the constants pi and e, and functions sin cos tan asin acos atan sinh cosh tanh sqrt cbrt abs exp ln log log10 log2 floor ceil. Implicit multiplication such as 2x or 3sin(x) works. Put several expressions in "curves" to plot them on the same axes, up to 4. Add "from"/"to" to a curve only to draw it over part of xRange (a piecewise function needs one curve per piece). Give "yRange":[a,b] only when you want a specific window; otherwise the app fits the curve. Legacy "points":[[x,y],...] is also accepted, 2-80 samples. Optional xLabel/yLabel <=16 chars. No LaTeX, no code, no variables other than x.',
   flowchart: '{"type":"flowchart","nodes":[{"id":"a","label":"Is it raining?","shape":"decision"},{"id":"b","label":"Take an umbrella"}],"edges":[{"from":"a","to":"b","label":"yes"},{"from":"a","to":"c","label":"no"}]}. 1-10 nodes, unique alphanumeric ids <=16 chars, labels <=240 chars (they wrap onto two lines and shrink to fit). Use "shape":"decision" for a question with two or more labelled exits (drawn as a diamond) and omit shape or use "process" for a step. 0-16 directed edges referencing these ids, optional label <=16 chars; a decision needs outgoing edges labelled yes/no or similar. No self-edges. Optional "direction":"right" for a left-to-right flow; the default is top-to-bottom.',
 };
 
 /** Only the selected format travels with a relevant request, never the entire catalog. */
 export function drawingInstructions(kind: DiagramKind): string {
-  return `Optional app drawing capability for this request: emit a fenced ${drawingLanguage} JSON block on its own lines near the relevant explanation. ${formats[kind]} Optional caption <=160 chars. Use only these fields and plain text labels (no HTML, LaTeX, line breaks, SVG, URLs, or scripts). Geometry figures and graphs are drawn to scale by the app from the numbers you give, so numbers must be real measurements, not guesses; if a length is genuinely unknown write a string like "?". Stay on the user's topic; do not invent a reason to draw. Honor no-diagram/text-only requests. For geometry lessons include a useful diagram; for quizzes use a separate diagram per relevant question and leave unknown answers as ? unless solutions are requested. Keep prose outside the fence; close with three backticks alone.`;
+  return `Optional app drawing capability for this request: emit a fenced ${drawingLanguage} JSON block on its own lines near the relevant explanation. ${formats[kind]} Optional caption <=160 chars. Plain text labels only (no HTML, LaTeX, SVG, URLs or scripts). Figures and graphs are drawn to scale by the app from the numbers you give, so numbers must be real measurements; write a string like "?" for a genuinely unknown length. Stay on the user's topic; never invent a reason to draw. Honor no-diagram/text-only requests. For geometry lessons include a useful diagram; for quizzes use a separate diagram per relevant question and leave unknown answers as ? unless solutions are requested. Keep prose outside the fence; close with three backticks alone.`;
 }
 
 function record(value: unknown): value is Record<string, unknown> {
@@ -123,6 +127,33 @@ function anglesSum(triangle: Record<string, unknown>): boolean {
   if (parts.length < 1) return true;
   const total = parts.reduce((sum, part) => sum + part, 0);
   return total < 180;
+}
+
+type PlotCurve = { points: [number, number][] } | { expression: string; from?: number; to?: number };
+
+/**
+ * The x-window a plot needs when the model did not give one: the union of the curves' own
+ * `from`/`to` bounds, or the extent of the legacy samples, padded a little so the ends are visible.
+ */
+function deriveXRange(curves: PlotCurve[] | undefined, samples: [number, number][] | undefined): [number, number] | undefined {
+  const starts: number[] = [];
+  const ends: number[] = [];
+  for (const curve of curves ?? []) {
+    if ('expression' in curve) {
+      if (typeof curve.from === 'number' && Number.isFinite(curve.from)) starts.push(curve.from);
+      if (typeof curve.to === 'number' && Number.isFinite(curve.to)) ends.push(curve.to);
+    }
+  }
+  if (!starts.length && !ends.length && samples?.length) {
+    starts.push(Math.min(...samples.map(sample => sample[0])));
+    ends.push(Math.max(...samples.map(sample => sample[0])));
+  }
+  // Nothing stated anywhere: a sensible default window rather than a rejected figure.
+  const lo = starts.length ? Math.min(...starts) : -5;
+  const hi = ends.length ? Math.max(...ends) : 5;
+  if (!(hi > lo)) return undefined;
+  // A curve that only states one end gets a window around the part it did state.
+  return [lo, hi];
 }
 
 function parseCurve(value: unknown): boolean {
@@ -209,7 +240,7 @@ export function parseDrawing(source: string): Drawing | undefined {
         break;
       case 'plot': {
         if (!keys(v, [...base, 'curves', 'points', 'xRange', 'yRange', 'xLabel', 'yLabel'])) return undefined;
-        if (!range(v.xRange)) return undefined;
+        if (v.xRange !== undefined && !range(v.xRange)) return undefined;
         if (v.yRange !== undefined && !range(v.yRange)) return undefined;
         if (!optionalText(v.xLabel, 80) || !optionalText(v.yLabel, 80)) return undefined;
         if (v.curves !== undefined) {
@@ -219,6 +250,16 @@ export function parseDrawing(source: string): Drawing | undefined {
         if (v.points !== undefined && !points(v.points)) return undefined;
         // Something has to be plotted. Points are checked against the ranges below, as before.
         if (v.curves === undefined && v.points === undefined) return undefined;
+        /*
+         * A missing x-window is derived, not grounds for rejection. The model routinely puts the
+         * requested domain on each curve's `from`/`to` and omits `xRange`, and throwing the whole
+         * figure away over that showed the reader raw JSON instead of their graph.
+         */
+        if (v.xRange === undefined) {
+          const derived = deriveXRange(v.curves as PlotCurve[] | undefined, v.points as [number, number][] | undefined);
+          if (!derived) return undefined;
+          v.xRange = derived;
+        }
         if (v.points !== undefined && v.yRange !== undefined) {
           const [xmin, xmax] = v.xRange as [number, number];
           const [ymin, ymax] = v.yRange as [number, number];
