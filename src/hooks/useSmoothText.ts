@@ -46,6 +46,18 @@ export function revealStep(shown: number, target: number): number {
  * remainder is shown at once, so a finished reply is always complete.
  */
 export function useSmoothText(target: string, streaming: boolean): string {
+  return useSmoothTextStatus(target, streaming).text;
+}
+
+/** What the reveal is doing, for callers that need to know when it has caught up. */
+export type RevealStatus = {
+  /** The text to paint right now. */
+  text: string;
+  /** True while characters are still being revealed. */
+  streaming: boolean;
+};
+
+export function useSmoothTextStatus(target: string, streaming: boolean): RevealStatus {
   const [shown, setShown] = useState(target.length);
   const shownRef = useRef(shown);
   const frame = useRef<number | null>(null);
@@ -128,5 +140,40 @@ export function useSmoothText(target: string, streaming: boolean): string {
     };
   }, [target, streaming]);
 
-  return streaming ? target.slice(0, Math.min(shown, target.length)) : target;
+  const text = streaming ? target.slice(0, Math.min(shown, target.length)) : target;
+  return { text, streaming: streaming && text.length < target.length };
+}
+
+/**
+ * Reveals the streamed answer, and keeps showing it until the reveal has caught up with the text
+ * that arrived before the turn ended.
+ *
+ * `answer` is cleared the moment a turn finishes — in the same batch that commits the reply to the
+ * transcript. A fast model can deliver a whole reply in a fraction of a second, so the reveal would
+ * be cut off with most of the text still unseen: the reply would simply appear, and the animation
+ * would be invisible. Instead the last non-empty answer is held here, revealed to completion while
+ * the committed copy of the same reply is hidden, then handed over cleanly.
+ */
+export function useReveal(answer: string, busy: boolean): RevealStatus & { ending: boolean } {
+  const [held, setHeld] = useState(answer);
+
+  // Keep the last non-empty answer, so clearing it at the end of a turn doesn't blank the reveal.
+  useEffect(() => {
+    if (answer) setHeld(answer);
+  }, [answer]);
+
+  const endStreaming = !busy;
+
+  // Keep revealing while busy, and while an ended turn still has text left to reveal.
+  const status = useSmoothTextStatus(held, busy || (endStreaming && held.length > 0));
+
+  const caughtUp = status.text.length >= held.length;
+  const ending = endStreaming && held.length > 0 && !caughtUp;
+
+  // Once the held reply has been fully revealed, let it go so the committed message takes over.
+  useEffect(() => {
+    if (endStreaming && caughtUp) setHeld('');
+  }, [endStreaming, caughtUp]);
+
+  return { ...status, ending };
 }
