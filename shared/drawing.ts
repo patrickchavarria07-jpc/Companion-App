@@ -1,27 +1,73 @@
+import { compileExpression } from './expression';
+
 /** Bounded declarative drawings. No model-supplied markup, code, paths, styles, or URLs. */
 export type DiagramKind = 'triangle' | 'circle' | 'rectangle' | 'plot' | 'flowchart';
+
+/**
+ * A side or other length: a real number in the diagram's own unit (the figure is then drawn to
+ * scale), or a string label standing in for an unknown such as `"?"` or `"r = ?"`.
+ */
+type Side = number | string;
+/** An angle: degrees as a number, or a label for an unknown angle. */
+type Angle = number | string;
+
 type Caption = { caption?: string };
+
+/** One drawn curve. Either a sampled point list or an expression the app evaluates itself. */
+type Curve =
+  | { points: [number, number][] }
+  | { expression: string; from?: number; to?: number };
+
+type FlowingNode = {
+  id: string;
+  label: string;
+  /** `process` is a plain step, `decision` a question with two or more exits. */
+  shape?: 'process' | 'decision';
+};
+
 export type Drawing = Caption & (
-  | { type: 'triangle'; a: string; b: string; c: string; right?: boolean }
-  | { type: 'circle'; radius: string }
-  | { type: 'rectangle'; width: string; height: string }
-  | { type: 'plot'; points: [number, number][]; xRange: [number, number]; yRange: [number, number]; xLabel?: string; yLabel?: string }
-  | { type: 'flowchart'; nodes: { id: string; label: string }[]; edges: { from: string; to: string; label?: string }[] }
+  | {
+    type: 'triangle';
+    sides?: { a: Side; b: Side; c: Side };
+    /** Interior angles opposite a, b and c, in degrees. */
+    angles?: { A?: Angle; B?: Angle; C?: Angle };
+    /** Forces the right-angle marker on; implied when an angle is 90 degrees. */
+    right?: boolean;
+    /** Degrees to rotate the drawn triangle, so orientation can be shown. */
+    orientation?: number;
+    /** Legacy plain labels, still accepted so older conversations keep rendering. */
+    a?: string;
+    b?: string;
+    c?: string;
+  }
+  | { type: 'circle'; radius?: Side; diameter?: Side; circumference?: Side; area?: Side; radiusLabel?: string }
+  | { type: 'rectangle'; width?: Side; height?: Side; area?: Side; perimeter?: Side; widthLabel?: string; heightLabel?: string }
+  | {
+    type: 'plot';
+    curves?: Curve[];
+    xRange: [number, number];
+    yRange?: [number, number];
+    xLabel?: string;
+    yLabel?: string;
+    /** Legacy point list, still accepted. */
+    points?: [number, number][];
+  }
+  | { type: 'flowchart'; direction?: 'down' | 'right'; nodes: FlowingNode[]; edges: { from: string; to: string; label?: string }[] }
 );
 export const drawingLanguage = 'agila-diagram';
 export const drawingLimit = 12000;
 
 const formats: Record<DiagramKind, string> = {
-  triangle: '{"type":"triangle","a":"3 cm","b":"4 cm","c":"?","right":true}. Labels a,b,c <=16 chars; a is left side, b bottom, c right/sloping side. Set right:true only for a right triangle (a,b meet at 90 degrees); otherwise omit it.',
-  circle: '{"type":"circle","radius":"r = ?"}. radius is a plain label <=24 chars, not a geometric size.',
-  rectangle: '{"type":"rectangle","width":"w = ?","height":"h = ?"}. width,height are plain labels <=24 chars, not geometric sizes. Also usable for squares with equal labels.',
-  plot: '{"type":"plot","points":[[-1,-1],[0,0],[1,1]],"xRange":[-2,2],"yRange":[-2,2],"xLabel":"x","yLabel":"y"}. Supply 2-80 finite numeric [x,y] samples, in drawing order, within ascending axis ranges (absolute values <=10000, span >=0.001). Optional axis labels <=16 chars. Samples are connected by straight lines; sample curves sufficiently. No expressions/code.',
-  flowchart: '{"type":"flowchart","nodes":[{"id":"a","label":"Start"},{"id":"b","label":"Finish"}],"edges":[{"from":"a","to":"b"}]}. 1-8 nodes in top-to-bottom display order, unique alphanumeric ids <=16 chars, labels <=32 chars. 0-12 directed edges referencing these ids, optional label <=16 chars; no self-edges. Best for simple processes, not complex networks.',
+  triangle: '{"type":"triangle","sides":{"a":3,"b":4,"c":"?"},"angles":{"C":90}}. Give every side you know as a NUMBER in one consistent unit, and any side the user is asked to find as a string such as "?" — the app draws the figure to scale from the numbers. Optionally give interior angles opposite each side, in degrees as a number (e.g. 90) or a label. a is the side opposite angle A, and so on; c is the longest side in a right triangle. An angle of 90 marks the right angle itself. Optional "orientation" in degrees rotates the drawing. Labels <=16 chars.',
+  circle: '{"type":"circle","radius":5} or {"type":"circle","diameter":10} or {"type":"circle","area":"?"}. Give one known measure as a NUMBER — radius, diameter, circumference or area — and the app computes and draws the rest; further measures can be strings naming what to find. Unknowns are strings such as "?" or "r = ?". Optional radiusLabel/radius text <=24 chars.',
+  rectangle: '{"type":"rectangle","width":8,"height":2} or {"type":"rectangle","width":8,"area":24}. Give known width/height/area/perimeter as NUMBERS so the figure is drawn to scale; unknowns are strings such as "w = ?". Optional widthLabel/heightLabel text <=24 chars. Squares are rectangles with equal sides.',
+  plot: '{"type":"plot","curves":[{"expression":"x^2 - 3x + 1"}],"xRange":[-5,5]}. ALWAYS prefer "expression": the app evaluates it itself at high resolution, so the curve is exact — use + - * / ^ parentheses, the variable x, the constants pi and e, and functions sin cos tan asin acos atan sinh cosh tanh sqrt cbrt abs exp ln log log10 log2 floor ceil. Implicit multiplication such as 2x or 3sin(x) works. Add "from"/"to" to draw a curve over part of the range (e.g. a piecewise function needs one curve per piece). Multiple curves plot together, up to 4. Give "yRange":[a,b] only when you want a specific window; otherwise the app fits the curve. Legacy "points":[[x,y],...] is still accepted for arbitrary data, 2-80 samples, but use expression for functions. Optional xLabel/yLabel <=16 chars. No LaTeX, no code, no variables other than x.',
+  flowchart: '{"type":"flowchart","nodes":[{"id":"a","label":"Is it raining?","shape":"decision"},{"id":"b","label":"Take an umbrella"}],"edges":[{"from":"a","to":"b","label":"yes"},{"from":"a","to":"c","label":"no"}]}. 1-10 nodes, unique alphanumeric ids <=16 chars, labels <=48 chars. Use "shape":"decision" for a question with two or more labelled exits (drawn as a diamond) and omit shape or use "process" for a step. 0-16 directed edges referencing these ids, optional label <=16 chars; a decision needs outgoing edges labelled yes/no or similar. No self-edges. Optional "direction":"right" for a left-to-right flow; the default is top-to-bottom.',
 };
 
 /** Only the selected format travels with a relevant request, never the entire catalog. */
 export function drawingInstructions(kind: DiagramKind): string {
-  return `Optional app drawing capability for this request: emit a fenced ${drawingLanguage} JSON block on its own lines near the relevant explanation. ${formats[kind]} Optional caption <=160 chars. Use only these fields and plain text labels (no HTML, LaTeX, line breaks, SVG, URLs, or scripts). Shapes are schematic, not to scale; plots use the given numeric axes. Stay on the user's topic; do not invent a reason to draw. Honor no-diagram/text-only requests. For geometry lessons include a useful diagram; for quizzes use a separate diagram per relevant question and leave unknown answers as ? unless solutions are requested. Keep prose outside the fence; close with three backticks alone.`;
+  return `Optional app drawing capability for this request: emit a fenced ${drawingLanguage} JSON block on its own lines near the relevant explanation. ${formats[kind]} Optional caption <=160 chars. Use only these fields and plain text labels (no HTML, LaTeX, line breaks, SVG, URLs, or scripts). Geometry figures and graphs are drawn to scale by the app from the numbers you give, so numbers must be real measurements, not guesses; if a length is genuinely unknown write a string like "?". Stay on the user's topic; do not invent a reason to draw. Honor no-diagram/text-only requests. For geometry lessons include a useful diagram; for quizzes use a separate diagram per relevant question and leave unknown answers as ? unless solutions are requested. Keep prose outside the fence; close with three backticks alone.`;
 }
 
 function record(value: unknown): value is Record<string, unknown> {
@@ -47,6 +93,51 @@ function range(value: unknown): value is [number, number] {
   return pair(value) && value[1] - value[0] >= 0.001;
 }
 
+/** A positive, sane measurement. Geometry is meaningless with zero, negative or infinite lengths. */
+function measurement(value: unknown): value is number {
+  return typeof value === 'number' && Number.isFinite(value) && value > 0 && value <= 1e7;
+}
+/** A side is a known measurement, or a label standing in for an unknown. */
+function side(value: unknown): boolean {
+  return measurement(value) || text(value, 16);
+}
+function optionalSide(value: unknown): boolean {
+  return value === undefined || side(value);
+}
+function angle(value: unknown): boolean {
+  return (typeof value === 'number' && Number.isFinite(value) && value > 0 && value < 180) || text(value, 16);
+}
+function optionalAngle(value: unknown): boolean {
+  return value === undefined || angle(value);
+}
+/** Every angle of a triangle must total 180 degrees; anything else cannot be drawn honestly. */
+function anglesSum(triangle: Record<string, unknown>): boolean {
+  if (!record(triangle.angles)) return true;
+  const parts = Object.values(triangle.angles).filter((value): value is number => typeof value === 'number');
+  if (parts.length < 1) return true;
+  const total = parts.reduce((sum, part) => sum + part, 0);
+  return total < 180;
+}
+
+function parseCurve(value: unknown): boolean {
+  if (!record(value)) return false;
+  if ('expression' in value) {
+    if (!keys(value, ['expression', 'from', 'to'])) return false;
+    if (!text(value.expression, 200) || !compileExpression(value.expression)) return false;
+    if (!optionalText(value.from, 24) && !number(value.from)) return false;
+    return (value.from === undefined || (typeof value.from === 'number' && Number.isFinite(value.from)))
+      && (value.to === undefined || (typeof value.to === 'number' && Number.isFinite(value.to)))
+      && (value.from === undefined || value.to === undefined || (value.to as number) > (value.from as number));
+  }
+  if (!keys(value, ['points'])) return false;
+  return points(value.points);
+}
+
+/** 2-80 finite samples, the legacy arbitrary-data form. */
+function points(value: unknown): boolean {
+  return Array.isArray(value) && value.length >= 2 && value.length <= 80 && value.every(pair);
+}
+
 /** Partial, unknown, unsafe, and over-budget drawings stay copyable code. */
 export function parseDrawing(source: string): Drawing | undefined {
   if (source.length > drawingLimit) return undefined;
@@ -55,30 +146,66 @@ export function parseDrawing(source: string): Drawing | undefined {
     if (!record(v) || !optionalText(v.caption, 160)) return undefined;
     const base = ['type', 'caption'];
     switch (v.type) {
-      case 'triangle':
-        if (!keys(v, [...base, 'a', 'b', 'c', 'right']) || !text(v.a, 16) || !text(v.b, 16) || !text(v.c, 16) ||
-          (v.right !== undefined && typeof v.right !== 'boolean')) return undefined;
+      case 'triangle': {
+        // Two accepted forms: the current scaled one, and the legacy label-only one.
+        const scaled = ['sides', 'angles', 'right', 'orientation'];
+        if (!keys(v, [...base, ...scaled, 'a', 'b', 'c'])) return undefined;
+        if (v.right !== undefined && typeof v.right !== 'boolean') return undefined;
+        if (v.orientation !== undefined && !(typeof v.orientation === 'number' && Number.isFinite(v.orientation))) return undefined;
+        if (v.sides !== undefined) {
+          if (!record(v.sides) || !keys(v.sides, ['a', 'b', 'c'])) return undefined;
+          if (!side(v.sides.a) || !side(v.sides.b) || !side(v.sides.c)) return undefined;
+        }
+        if (v.angles !== undefined) {
+          if (!record(v.angles) || !keys(v.angles, ['A', 'B', 'C'])) return undefined;
+          if (!optionalAngle(v.angles.A) || !optionalAngle(v.angles.B) || !optionalAngle(v.angles.C)) return undefined;
+          if (!anglesSum(v)) return undefined;
+        }
+        // The legacy form needs all three labels, as it always did.
+        if (v.sides === undefined) {
+          if (!text(v.a, 16) || !text(v.b, 16) || !text(v.c, 16)) return undefined;
+        }
         break;
+      }
       case 'circle':
-        if (!keys(v, [...base, 'radius']) || !text(v.radius, 24)) return undefined;
+        if (!keys(v, [...base, 'radius', 'diameter', 'circumference', 'area', 'radiusLabel'])) return undefined;
+        if (!optionalSide(v.radius) || !optionalSide(v.diameter) || !optionalSide(v.circumference) || !optionalSide(v.area)) return undefined;
+        if (!optionalText(v.radiusLabel, 24)) return undefined;
         break;
       case 'rectangle':
-        if (!keys(v, [...base, 'width', 'height']) || !text(v.width, 24) || !text(v.height, 24)) return undefined;
+        if (!keys(v, [...base, 'width', 'height', 'area', 'perimeter', 'widthLabel', 'heightLabel'])) return undefined;
+        if (!optionalSide(v.width) || !optionalSide(v.height) || !optionalSide(v.area) || !optionalSide(v.perimeter)) return undefined;
+        if (!optionalText(v.widthLabel, 24) || !optionalText(v.heightLabel, 24)) return undefined;
         break;
       case 'plot': {
-        if (!keys(v, [...base, 'points', 'xRange', 'yRange', 'xLabel', 'yLabel']) || !range(v.xRange) || !range(v.yRange) ||
-          !optionalText(v.xLabel, 16) || !optionalText(v.yLabel, 16) || !Array.isArray(v.points) || v.points.length < 2 || v.points.length > 80) return undefined;
-        const [xmin, xmax] = v.xRange, [ymin, ymax] = v.yRange;
-        if (!v.points.every(p => pair(p) && p[0] >= xmin && p[0] <= xmax && p[1] >= ymin && p[1] <= ymax)) return undefined;
+        if (!keys(v, [...base, 'curves', 'points', 'xRange', 'yRange', 'xLabel', 'yLabel'])) return undefined;
+        if (!range(v.xRange)) return undefined;
+        if (v.yRange !== undefined && !range(v.yRange)) return undefined;
+        if (!optionalText(v.xLabel, 16) || !optionalText(v.yLabel, 16)) return undefined;
+        if (v.curves !== undefined) {
+          if (!Array.isArray(v.curves) || v.curves.length < 1 || v.curves.length > 4) return undefined;
+          if (!v.curves.every(parseCurve)) return undefined;
+        }
+        if (v.points !== undefined && !points(v.points)) return undefined;
+        // Something has to be plotted. Points are checked against the ranges below, as before.
+        if (v.curves === undefined && v.points === undefined) return undefined;
+        if (v.points !== undefined && v.yRange !== undefined) {
+          const [xmin, xmax] = v.xRange as [number, number];
+          const [ymin, ymax] = v.yRange as [number, number];
+          const samples = v.points as [number, number][];
+          if (!samples.every(p => p[0] >= xmin && p[0] <= xmax && p[1] >= ymin && p[1] <= ymax)) return undefined;
+        }
         break;
       }
       case 'flowchart': {
-        if (!keys(v, [...base, 'nodes', 'edges']) || !Array.isArray(v.nodes) || !Array.isArray(v.edges) ||
-          v.nodes.length < 1 || v.nodes.length > 8 || v.edges.length > 12) return undefined;
+        if (!keys(v, [...base, 'direction', 'nodes', 'edges'])) return undefined;
+        if (v.direction !== undefined && v.direction !== 'down' && v.direction !== 'right') return undefined;
+        if (!Array.isArray(v.nodes) || !Array.isArray(v.edges) || v.nodes.length < 1 || v.nodes.length > 10 || v.edges.length > 16) return undefined;
         const ids = new Set<string>();
         for (const n of v.nodes) {
-          if (!record(n) || !keys(n, ['id', 'label']) || typeof n.id !== 'string' || !/^[a-zA-Z0-9_-]{1,16}$/.test(n.id) ||
-            !text(n.label, 32) || ids.has(n.id)) return undefined;
+          if (!record(n) || !keys(n, ['id', 'label', 'shape']) || typeof n.id !== 'string' || !/^[a-zA-Z0-9_-]{1,16}$/.test(n.id) ||
+            !text(n.label, 48) || ids.has(n.id)) return undefined;
+          if (n.shape !== undefined && n.shape !== 'process' && n.shape !== 'decision') return undefined;
           ids.add(n.id);
         }
         for (const e of v.edges) {
@@ -95,3 +222,4 @@ export function parseDrawing(source: string): Drawing | undefined {
     return undefined;
   }
 }
+
