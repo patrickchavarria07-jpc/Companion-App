@@ -23,6 +23,9 @@
     "dist": "npm run build && electron-builder"
   },
   "dependencies": {
+    "@fontsource-variable/instrument-sans": "^5.3.1",
+    "@fontsource-variable/jetbrains-mono": "^5.3.1",
+    "@fontsource-variable/newsreader": "^5.3.1",
     "pdfjs-dist": "^6.5.438"
   },
   "devDependencies": {
