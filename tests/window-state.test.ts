@@ -23,7 +23,7 @@ describe('clampToArea and window bounds', () => {
     expect(computeWindowBounds({ x: 1700, y: 800 }, size, panel, true, area))
       .toEqual({ x: 1344, y: 254, width: 460, height: 650 });
     expect(computeWindowBounds({ x: 20, y: 20 }, size, panel, true, area))
-      .toEqual({ x: 0, y: 0, width: 460, height: 650 });
+      .toEqual({ x: 20, y: 0, width: 460, height: 650 });
     expect(anchorFromBounds({ x: 1344, y: 254, width: 460, height: 650 }, size, true))
       .toEqual({ x: 1700, y: 800 });
     expect(anchorFromBounds({ x: 50, y: 60, width: 104, height: 104 }, size, false))

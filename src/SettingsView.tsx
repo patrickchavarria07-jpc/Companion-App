@@ -175,10 +175,20 @@ export function SettingsView({
                 {geminiFreeModels.map(model => <option key={model} value={model} />)}
               </datalist>}
             </label>
-            {provider === 'gemini' && <p className="hint">
-              Common Gemini models that may be available on the free API tier: {geminiFreeModels.join(', ')}.
-              Choose one from the suggestions or enter another model ID. Free-tier access and quotas depend on Google’s current availability for your account and region.
-            </p>}
+            {provider === 'gemini' && <>
+              <label>Free Gemini model options
+                <select
+                  value={geminiFreeModels.includes(active.model) ? active.model : ''}
+                  onChange={event => { if (event.target.value) patchActive({ model: event.target.value }); }}
+                >
+                  <option value="">Choose a model…</option>
+                  {geminiFreeModels.map(model => <option key={model} value={model}>{model}</option>)}
+                </select>
+              </label>
+              <p className="hint">
+                Free-tier access and quotas depend on Google’s availability for your account and region. You can also enter any model ID above.
+              </p>
+            </>}
             {usesApiKey(provider) ? (
               <>
                 <label>{requiresApiKey(provider) ? 'API key' : 'API key (optional)'}
