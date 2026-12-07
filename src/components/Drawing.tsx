@@ -1,4 +1,4 @@
-import { Fragment } from 'react';
+import { Fragment, useId } from 'react';
 import { autoYRange, compileExpression, sampleCurve, type CurveSegment } from '../../shared/expression';
 import type { Drawing } from '../../shared/drawing';
 import { fitLabel, nodeLines } from '../diagram-labels';
@@ -82,7 +82,8 @@ function describe(d: Drawing): string {
       const curves = d.curves ?? [];
       const names = curves.map(c => ('expression' in c ? `y = ${c.expression}` : `${c.points.length} sampled points`));
       const y = d.yRange ? `y ${d.yRange.join(' to ')}` : 'y fitted to the curve';
-      return `Graph. ${d.xLabel || 'x'} from ${d.xRange[0]} to ${d.xRange[1]}; ${y}.`
+      const xRange = d.xRange ?? [-5, 5];
+      return `Graph. ${d.xLabel || 'x'} from ${xRange[0]} to ${xRange[1]}; ${y}.`
         + (names.length ? ` Curves: ${names.join('; ')}.` : '');
     }
     case 'flowchart': return `Flowchart. Nodes: ${d.nodes.map(n => `${n.label}${n.shape === 'decision' ? ' (decision)' : ''}`).join('; ')}.`
@@ -353,7 +354,10 @@ function Rectangle({ diagram }: { diagram: Extract<Drawing, { type: 'rectangle' 
 const plotBox = { left: 62, right: 462, top: 26, bottom: 268 };
 
 function Plot({ diagram }: { diagram: Extract<Drawing, { type: 'plot' }> }) {
-  const [xMin, xMax] = diagram.xRange;
+  const [xMin, xMax] = diagram.xRange ?? [-5, 5];
+  // Curves are clipped to the frame: near an asymptote (`1/x`, `tan`) a sample can land far outside
+  // the window, and an unclipped line would streak across the caption below the figure.
+  const clip = `plot-clip-${useId().replace(/:/g, '')}`;
   /** Compiled expressions, plus any legacy point list, ready to draw. */
   const curves = (diagram.curves ?? [])
     .map(curve => ('expression' in curve ? compileExpression(curve.expression) : undefined))
@@ -382,6 +386,11 @@ function Plot({ diagram }: { diagram: Extract<Drawing, { type: 'plot' }> }) {
   const showOrigin = yMin < 0 && yMax > 0;
   return (
     <>
+      <defs>
+        <clipPath id={clip}>
+          <rect x={plotBox.left} y={plotBox.top} width={plotBox.right - plotBox.left} height={plotBox.bottom - plotBox.top} />
+        </clipPath>
+      </defs>
       <rect className="plot-frame" x={plotBox.left} y={plotBox.top} width={plotBox.right - plotBox.left} height={plotBox.bottom - plotBox.top} />
       {xTicks.map(value => (
         <line className="plot-grid" key={`gx${value}`} x1={x(value)} y1={plotBox.top} x2={x(value)} y2={plotBox.bottom} />
@@ -403,13 +412,15 @@ function Plot({ diagram }: { diagram: Extract<Drawing, { type: 'plot' }> }) {
           <text className="plot-tick" x={plotBox.left - 8} y={y(value) + 4} textAnchor="end">{trim(value, 4)}</text>
         </Fragment>
       ))}
-      {segments.map((segment, index) => (
-        <polyline
-          className="plot-line"
-          key={index}
-          points={segment.map(p => `${x(p.x)},${y(p.y)}`).join(' ')}
-        />
-      ))}
+      <g clipPath={`url(#${clip})`}>
+        {segments.map((segment, index) => (
+          <polyline
+            className="plot-line"
+            key={index}
+            points={segment.map(p => `${x(p.x)},${y(p.y)}`).join(' ')}
+          />
+        ))}
+      </g>
       {!diagram.curves?.length && segments.flat().length <= 40 && segments.flat().map((p, index) => (
         <circle className="diagram-dot" key={index} cx={x(p.x)} cy={y(p.y)} r="2.5" />
       ))}

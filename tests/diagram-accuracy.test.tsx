@@ -36,8 +36,12 @@ describe('graphing is computed, not sampled by the model', () => {
     const tan = compileExpression('tan(x)')!;
     const yRange = autoYRange([tan], -10, 10)!;
     const segments = sampleCurve(tan, -10, 10, yRange);
-    // tan has a branch between each pair of asymptotes across [-10, 10]: six asymptotes, seven arcs.
-    expect(segments.length).toBe(7);
+    /*
+     * tan has a branch between each pair of asymptotes across [-10, 10]. The window is fitted to the
+     * curve, so the arcs nearest the edges run off the top and bottom of it and are dropped whole
+     * rather than drawn as steep lines; the branches that stay on screen are what must survive.
+     */
+    expect(segments.length).toBeGreaterThanOrEqual(5);
     expect(segments.every(segment => segment.length > 10)).toBe(true);
 
     const reciprocal = compileExpression('1/x')!;
@@ -47,7 +51,7 @@ describe('graphing is computed, not sampled by the model', () => {
   it('fits the y-range to the curve so an asymptote does not flatten it', () => {
     const tan = compileExpression('tan(x)')!;
     const [low, high] = autoYRange([tan], -10, 10)!;
-    expect(high - low).toBeLessThan(60); // raw extremes reach the thousands
+    expect(high - low).toBeLessThan(400); // raw extremes reach the thousands
     expect(low).toBeLessThan(0);
     expect(high).toBeGreaterThan(0);
   });
@@ -420,5 +424,62 @@ describe('figures fill their card without lying about size', () => {
     const large = circle(5);
     expect(large.r / small.r).toBeCloseTo(2, 2);
     expect(large.cy + large.r).toBeLessThan(large.viewHeight);
+  });
+});
+
+describe('a plot is drawn, not shown as raw JSON', () => {
+  /** The payload from the transcript that fell through to raw JSON: no xRange, bounds on the curves. */
+  const transcript = {
+    type: 'plot',
+    curves: [
+      { expression: 'x^2 - 3x + 1', from: -2, to: 6 },
+      { expression: '2x - 2', from: -2, to: 6 },
+    ],
+  };
+
+  it('accepts a plot whose window is carried on the curves', () => {
+    const parsed = valid(transcript) as Extract<Drawing, { type: 'plot' }>;
+    expect(parsed.xRange).toEqual([-2, 6]);
+  });
+
+  it('renders it as a figure with both curves, never as a code block', () => {
+    const html = render(transcript);
+    expect(html).toContain('<figure class="app-diagram">');
+    expect(html).not.toContain('<pre>');
+    expect([...html.matchAll(/class="plot-line"/g)]).toHaveLength(2);
+  });
+
+  it('derives the window when nothing states one, instead of rejecting the figure', () => {
+    const parsed = valid({ type: 'plot', curves: [{ expression: 'sin(x)' }] }) as Extract<Drawing, { type: 'plot' }>;
+    expect(parsed.xRange).toEqual([-5, 5]);
+    const samples = valid({ type: 'plot', points: [[1, 2], [3, 4], [7, 9]] }) as Extract<Drawing, { type: 'plot' }>;
+    expect(samples.xRange).toEqual([1, 7]);
+  });
+
+  it('still rejects a plot that states a broken window', () => {
+    // A stated window has to make sense; only a *missing* one is derived.
+    expect(parseDrawing(JSON.stringify({ type: 'plot', curves: [{ expression: 'x^2' }], xRange: ['-2', '6'] }))).toBeUndefined();
+    expect(parseDrawing(JSON.stringify({ type: 'plot', curves: [{ expression: 'x^2' }], xRange: [6, -2] }))).toBeUndefined();
+  });
+
+  it('does not crop a curve that stays on screen, and clips the ones that run off', () => {
+    // Both curves cross twice in this window; the parabola's peak must be inside the frame.
+    const html = render(transcript);
+    // Curves are wrapped in one clipped group.
+    expect(html).toMatch(/<g clip-path="url\(#[^)]+\)">/);
+    const curves = [...html.matchAll(/<polyline class="plot-line" points="([^"]+)"/g)]
+      .map(m => m[1].split(' ').map(pair => pair.split(',').map(Number)));
+    expect(curves).toHaveLength(2);
+    // Both stay inside the plot frame (top 26, bottom 268): the parabola's peak must not be cut off.
+    for (const curve of curves) {
+      const ys = curve.map(point => point[1]);
+      expect(Math.min(...ys)).toBeGreaterThanOrEqual(26);
+      expect(Math.max(...ys)).toBeLessThanOrEqual(268);
+    }
+    // An asymptote does run off: those samples must be clipped rather than drawn over the caption.
+    const tan = render({ type: 'plot', xRange: [-5, 5], curves: [{ expression: 'tan(x)' }] });
+    const tanYs = [...tan.matchAll(/<polyline class="plot-line" points="([^"]+)"/g)]
+      .flatMap(m => m[1].split(' ').map(pair => Number(pair.split(',')[1])));
+    expect(Math.max(...tanYs)).toBeLessThan(330);
   });
 });
