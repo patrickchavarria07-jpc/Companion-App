@@ -51,6 +51,12 @@ export type Mesh = {
   right: boolean;
   /** True when the drawn shape came from real measurements rather than a default sketch. */
   accurate: boolean;
+  /**
+   * Set when the figure's own statements contradict each other — e.g. sides 3, 4, 5 with `C` given
+   * as 60° when it is really 90°. The figure is still drawn, but silently overriding one of the
+   * reader's numbers and drawing a picture that claims to match them is worse than saying so.
+   */
+  conflict?: string;
 };
 
 const DEG = Math.PI / 180;
@@ -76,7 +82,7 @@ function resolveSides(
   sides: { a: Side; b: Side; c: Side } | undefined,
   angles: { A?: unknown; B?: unknown; C?: unknown } | undefined,
   right: boolean,
-): { a: number; b: number; c: number; accurate: boolean } | undefined {
+): { a: number; b: number; c: number; accurate: boolean; conflict?: string } | undefined {
   const known = {
     a: isMeasurement(sides?.a) ? sides!.a as number : undefined,
     b: isMeasurement(sides?.b) ? sides!.b as number : undefined,
@@ -85,7 +91,25 @@ function resolveSides(
   const degrees = (value: unknown) => (typeof value === 'number' && Number.isFinite(value) ? value : undefined);
 
   const { a, b, c } = known;
-  if (a && b && c) return { a, b, c, accurate: true };
+  /**
+   * Three sides fix all three angles, so any stated angle has to agree with them. A model writing
+   * "a 3-4-5 right triangle with angle C = 60°" has made a mistake; drawing the 3-4-5 and printing
+   * the computed 36.9/53.1/90 while the reply says 60° is the figure quietly contradicting the text.
+   */
+  if (a && b && c) {
+    const computed = anglesFor(a, b, c);
+    for (const [name, stated] of [['A', degrees(angles?.A)], ['B', degrees(angles?.B)], ['C', degrees(angles?.C)]] as const) {
+      if (stated === undefined) continue;
+      // One degree of slack: a rounded "37°" next to a computed 36.87° is not a contradiction.
+      if (Math.abs(computed[name as 'A' | 'B' | 'C'] - stated) > 1) {
+        return {
+          a, b, c, accurate: true,
+          conflict: `angle ${name} given as ${trim(stated)}° but the sides make it ${trim(computed[name as 'A' | 'B' | 'C'], 4)}°`,
+        };
+      }
+    }
+    return { a, b, c, accurate: true };
+  }
 
   // Two sides and the angle between them (the side opposite that angle is the unknown one).
   const pairs: [number | undefined, number | undefined, number | undefined, 'a' | 'b' | 'c'][] = [
@@ -174,6 +198,7 @@ export function triangleMesh(drawing: Extract<Drawing, { type: 'triangle' }>): M
   return {
     vertices: { A: points[0], B: points[1], C: points[2] },
     lengths: { a, b, c },
+    ...(resolved.conflict ? { conflict: resolved.conflict } : {}),
     labels: {
       a: sideText(drawing.sides?.a ?? drawing.a),
       b: sideText(drawing.sides?.b ?? drawing.b),

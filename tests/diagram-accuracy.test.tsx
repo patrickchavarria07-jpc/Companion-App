@@ -618,3 +618,106 @@ describe('the graph draws the function, not an approximation of it', () => {
     expect(swatches).toEqual(strokes);
   });
 });
+
+describe('audit defects stay fixed', () => {
+  /** Node boxes (rects and decision diamonds) as the renderer drew them. */
+  const nodeBoxes = (html: string) => {
+    const boxes = [...html.matchAll(/<rect class="flow-node" x="([\d.]+)" y="([\d.]+)" width="([\d.]+)" height="([\d.]+)"/g)]
+      .map(m => ({ x: +m[1], y: +m[2], w: +m[3], h: +m[4] }));
+    for (const m of html.matchAll(/<polygon class="flow-node flow-decision" points="([^"]+)"/g)) {
+      const points = m[1].split(' ').map(pair => pair.split(',').map(Number));
+      const xs = points.map(p => p[0]), ys = points.map(p => p[1]);
+      boxes.push({ x: Math.min(...xs), y: Math.min(...ys), w: Math.max(...xs) - Math.min(...xs), h: Math.max(...ys) - Math.min(...ys) });
+    }
+    return boxes;
+  };
+
+  /** Every path segment, tested against every node box it does not belong to. */
+  const crossings = (html: string) => {
+    const boxes = nodeBoxes(html);
+    const paths = [...html.matchAll(/<path d="(M [^"]+)"/g)].map(m => m[1]);
+    const hits: string[] = [];
+    for (const d of paths) {
+      const tokens = d.match(/[MHV]|-?[\d.]+/g)!;
+      let cx = 0, cy = 0, i = 0;
+      while (i < tokens.length) {
+        const command = tokens[i++];
+        if (command === 'M') { cx = +tokens[i++]; cy = +tokens[i++]; }
+        else if (command === 'H') {
+          const nx = +tokens[i++];
+          const lo = Math.min(cx, nx) + 1, hi = Math.max(cx, nx) - 1;
+          if (boxes.some(b => cy > b.y + 1 && cy < b.y + b.h - 1 && hi > b.x + 1 && lo < b.x + b.w - 1)) hits.push(`H in ${d}`);
+          cx = nx;
+        } else if (command === 'V') {
+          const ny = +tokens[i++];
+          const lo = Math.min(cy, ny) + 1, hi = Math.max(cy, ny) - 1;
+          if (boxes.some(b => cx > b.x + 1 && cx < b.x + b.w - 1 && hi > b.y + 1 && lo < b.y + b.h - 1)) hits.push(`V in ${d}`);
+          cy = ny;
+        }
+      }
+    }
+    return hits;
+  };
+
+  it('routes horizontal flowchart edges clear of every node', () => {
+    // Every horizontal edge used to run straight through each intermediate box: 15 crossings for five
+    // nodes. Both directions have to route through the gutters.
+    for (const count of [2, 3, 5]) {
+      const nodes = Array.from({ length: count }, (_, index) => ({ id: `n${index}`, label: `Step ${index}` }));
+      const edges = Array.from({ length: count - 1 }, (_, index) => ({ from: `n${index}`, to: `n${index + 1}` }));
+      const html = render({ type: 'flowchart', direction: 'right', nodes, edges });
+      expect(crossings(html), `horizontal chart with ${count} nodes`).toEqual([]);
+      // Every link must still be drawn, with its arrowhead.
+      expect([...html.matchAll(/class="diagram-arrow"/g)]).toHaveLength(count - 1);
+    }
+  });
+
+  it('routes vertical flowchart edges clear of every node, including loops', () => {
+    const html = render({
+      type: 'flowchart',
+      nodes: [
+        { id: 'a', label: 'Start' }, { id: 'b', label: 'Is it ok?', shape: 'decision' },
+        { id: 'c', label: 'Fix it' }, { id: 'd', label: 'Ship it' }, { id: 'e', label: 'Done' },
+      ],
+      edges: [
+        { from: 'a', to: 'b' }, { from: 'b', to: 'd', label: 'yes' }, { from: 'b', to: 'c', label: 'no' },
+        { from: 'c', to: 'b' }, { from: 'd', to: 'e' },
+      ],
+    });
+    expect(crossings(html)).toEqual([]);
+  });
+
+  it('never draws part of a triangle outside its own frame', () => {
+    // An equilateral triangle of side 10 is 346 px tall; the fixed 330 px frame used to cut its apex
+    // off at y = -18.
+    for (const sides of [{ a: 10, b: 10, c: 10 }, { a: 100, b: 100, c: 100 }, { a: 6, b: 8, c: 10 }, { a: 4, b: 3, c: 5 }]) {
+      const html = render({ type: 'triangle', sides });
+      const points = /<polygon[^>]*points="([^"]+)"/.exec(html)![1].split(' ').map(p => p.split(',').map(Number));
+      const viewHeight = Number(/viewBox="0 0 480 (\d+)"/.exec(html)![1]);
+      const labelYs = [...html.matchAll(/<text[^>]*y="([\d.]+)"[^>]*>/g)].map(m => +m[1]);
+      const xs = points.map(p => p[0]);
+      expect(Math.min(...points.map(p => p[1])), `top of ${JSON.stringify(sides)}`).toBeGreaterThanOrEqual(0);
+      expect(Math.max(...points.map(p => p[1]), ...labelYs)).toBeLessThanOrEqual(viewHeight);
+      expect(Math.min(...xs)).toBeGreaterThanOrEqual(0);
+      expect(Math.max(...xs)).toBeLessThanOrEqual(480);
+    }
+  });
+
+  it('says so when the measurements contradict each other', () => {
+    // React escapes the apostrophe in "can't", so compare on the decoded text.
+    const note = (value: unknown) => (/<small>([^<]*)<\/small>/.exec(render(value))?.[1] ?? '').replace(/&#x27;/g, "'");
+    // A stated angle that the sides contradict used to be silently replaced by the computed one.
+    expect(note({ type: 'triangle', sides: { a: 3, b: 4, c: 5 }, angles: { C: 60 } })).toMatch(/given as 60.*make it 90/);
+    expect(note({ type: 'triangle', sides: { a: 3, b: 4, c: 5 }, angles: { C: 90 } })).toContain('Drawn to scale');
+    // Rounded values within a degree must not be reported as a conflict.
+    expect(note({ type: 'triangle', sides: { a: 3, b: 4, c: 5 }, angles: { A: 37 } })).toContain('Drawn to scale');
+
+    expect(note({ type: 'circle', radius: 5, diameter: 20 })).toContain("can't");
+    expect(note({ type: 'circle', radius: 5, diameter: 10 })).toContain('Drawn to scale');
+    expect(note({ type: 'rectangle', width: 8, height: 2, area: 100 })).toContain("can't");
+    expect(note({ type: 'rectangle', width: 8, height: 2, area: 16 })).toContain('Drawn to scale');
+    // Width and height are independent: a 4:1 rectangle is not a contradiction.
+    expect(note({ type: 'rectangle', width: 8, height: 2 })).toContain('Drawn to scale');
+    expect(note({ type: 'rectangle', width: 8, height: 2, perimeter: 20 })).toContain('Drawn to scale');
+  });
+});

@@ -29,20 +29,88 @@ export function Drawing({ diagram }: { diagram: Drawing }) {
   );
 }
 
+/**
+ * Cross-checks a circle's measures for a reader.
+ *
+ * Every stated measure implies a radius, so one measure contradicted by another (`radius = 5` and
+ * `diameter = 20`) is caught by comparing them all. The tolerance is 2%, so ordinary rounding in the
+ * reply is not reported as an error.
+ */
+function circleProblem(diagram: Extract<Drawing, { type: 'circle' }>): string | undefined {
+  const stated: { name: string; radius: number; spoken: number }[] = [];
+  if (isMeasurement(diagram.radius)) stated.push({ name: 'radius', radius: diagram.radius as number, spoken: diagram.radius as number });
+  if (isMeasurement(diagram.diameter)) stated.push({ name: 'diameter', radius: (diagram.diameter as number) / 2, spoken: diagram.diameter as number });
+  if (isMeasurement(diagram.circumference)) stated.push({ name: 'circumference', radius: (diagram.circumference as number) / (2 * Math.PI), spoken: diagram.circumference as number });
+  if (isMeasurement(diagram.area)) stated.push({ name: 'area', radius: Math.sqrt((diagram.area as number) / Math.PI), spoken: diagram.area as number });
+  for (let i = 0; i < stated.length; i++) {
+    for (let j = i + 1; j < stated.length; j++) {
+      const a = stated[i], b = stated[j];
+      if (Math.abs(a.radius - b.radius) / Math.max(a.radius, b.radius, 1e-9) > 0.02) {
+        return `${a.name} = ${trim(a.spoken, 4)} and ${b.name} = ${trim(b.spoken, 4)} can't both be right`;
+      }
+    }
+  }
+  return undefined;
+}
+
+/**
+ * Cross-checks a rectangle's measures.
+ *
+ * Width and height are independent, so only the derived measures are checked: with both sides known,
+ * a stated area must equal w×h and a stated perimeter must equal 2(w+h). With one side known, each
+ * derived measure is turned into the other side it implies and compared with what was stated.
+ */
+function rectangleProblem(diagram: Extract<Drawing, { type: 'rectangle' }>): string | undefined {
+  const width = isMeasurement(diagram.width) ? diagram.width as number : undefined;
+  const height = isMeasurement(diagram.height) ? diagram.height as number : undefined;
+  const area = isMeasurement(diagram.area) ? diagram.area as number : undefined;
+  const perimeter = isMeasurement(diagram.perimeter) ? diagram.perimeter as number : undefined;
+  const disagrees = (a: number, b: number) => Math.abs(a - b) / Math.max(Math.abs(a), Math.abs(b), 1e-9) > 0.02;
+
+  if (width !== undefined && height !== undefined) {
+    if (area !== undefined && disagrees(area, width * height)) {
+      return `width = ${trim(width, 4)}, height = ${trim(height, 4)} and area = ${trim(area, 4)} can't all be right`;
+    }
+    if (perimeter !== undefined && disagrees(perimeter, 2 * (width + height))) {
+      return `width = ${trim(width, 4)}, height = ${trim(height, 4)} and perimeter = ${trim(perimeter, 4)} can't all be right`;
+    }
+    return undefined;
+  }
+  // One side plus a derived measure: convert the derived one into the missing side and compare.
+  const known = width ?? height;
+  const knownName = width !== undefined ? 'width' : 'height';
+  if (known !== undefined && area !== undefined) {
+    const implied = area / known;
+    if (implied <= 0) return `area = ${trim(area, 4)} with ${knownName} = ${trim(known, 4)} gives an impossible side`;
+  }
+  if (known !== undefined && perimeter !== undefined) {
+    const implied = perimeter / 2 - known;
+    if (implied <= 0) return `perimeter = ${trim(perimeter, 4)} with ${knownName} = ${trim(known, 4)} gives an impossible side`;
+  }
+  return undefined;
+}
+
 /** Tells the reader whether they are looking at a measured figure or a sketch. */
 function scaleNote(diagram: Drawing): string {
   switch (diagram.type) {
     case 'plot': return 'Exact curve · axes to scale';
     case 'triangle': {
       const mesh = triangleMesh(diagram);
+      // A figure whose own numbers disagree says so, rather than quietly dismissing one of them.
+      if (mesh?.conflict) return `Check these measurements: ${mesh.conflict}`;
       return mesh?.accurate ? 'Drawn to scale from the given measurements' : 'Schematic · not to scale';
     }
-    case 'circle':
+    case 'circle': {
+      const stated = [diagram.radius, diagram.diameter, diagram.circumference, diagram.area];
+      const problem = circleProblem(diagram);
+      if (problem) return `Check these measurements: ${problem}`;
+      return stated.some(isMeasurement) ? 'Drawn to scale from the given measurements' : 'Schematic · not to scale';
+    }
     case 'rectangle': {
-      const sides = diagram.type === 'circle'
-        ? [diagram.radius, diagram.diameter, diagram.circumference, diagram.area]
-        : [diagram.width, diagram.height, diagram.area, diagram.perimeter];
-      return sides.some(isMeasurement) ? 'Drawn to scale from the given measurements' : 'Schematic · not to scale';
+      const stated = [diagram.width, diagram.height, diagram.area, diagram.perimeter];
+      const problem = rectangleProblem(diagram);
+      if (problem) return `Check these measurements: ${problem}`;
+      return stated.some(isMeasurement) ? 'Drawn to scale from the given measurements' : 'Schematic · not to scale';
     }
     default: return 'Flowchart';
   }
@@ -94,19 +162,23 @@ function describe(d: Drawing): string {
 /* ------------------------------------------------------------------ triangle */
 
 /** The view box a triangle is drawn into, with room for labels outside the shape. */
-const triangleBox = { width: 480, height: 310 };
+const triangleBox = { width: 480, height: 380 };
+/** Vertical room a triangle frame gives to labels and margins, above and below the figure. */
+const TRIANGLE_CHROME = 170;
+/** Tallest a triangle may be drawn, in view-box pixels; beyond this the scale shrinks it. */
+const TRIANGLE_MAX_DRAWN = 600;
 
 /** Drawn size of a triangle, in view-box pixels, from its shared-scale side lengths. */
 function triangleSpan(diagram: Extract<Drawing, { type: 'triangle' }>) {
   const mesh = triangleMesh(diagram);
   if (!mesh) return undefined;
   const { A, B, C } = mesh.vertices;
-  const scale = unitsScale([Math.max(mesh.lengths.a, mesh.lengths.b, mesh.lengths.c)]);
+  const scale = triangleScale(diagram);
   const px = (p: { x: number; y: number }, q: { x: number; y: number }) => Math.hypot(p.x - q.x, p.y - q.y) * scale;
   return {
     width: Math.max(px(A, B), px(B, C), px(A, C)),
-    // The height of the figure is its tallest vertex above the baseline, not the longest side.
-    height: Math.max(A.y, B.y, C.y) - Math.min(A.y, B.y, C.y),
+    // Its drawn height, scaled like everything else — not the raw coordinate span.
+    height: (Math.max(A.y, B.y, C.y) - Math.min(A.y, B.y, C.y)) * scale,
   };
 }
 
@@ -114,7 +186,34 @@ function triangleSpan(diagram: Extract<Drawing, { type: 'triangle' }>) {
 function triangleHeight(diagram: Extract<Drawing, { type: 'triangle' }>): number {
   const span = triangleSpan(diagram);
   if (!span) return 330;
-  return Math.max(330, Math.round(span.height + 170));
+  /*
+   * Room for the figure plus its labels above and below. The 170 of chrome is what the height ceiling
+   * in `triangleScale` reserves, so the two numbers have to agree: sizing the frame from a different
+   * allowance is how a 6-8-10 ended up drawn at 1.94x a 3-4-5 instead of 2x.
+   */
+  return Math.max(330, Math.round(span.height + TRIANGLE_CHROME));
+}
+
+/**
+ * The scale a triangle is drawn at. The shared pixels-per-unit respects the longest side, but a
+ * triangle's height can be larger than any of its sides relative to a short one — an equilateral
+ * triangle of side 10 is 346 px tall — so the height ceiling is applied here as well.
+ */
+function triangleScale(diagram: Extract<Drawing, { type: 'triangle' }>): number {
+  const mesh = triangleMesh(diagram);
+  if (!mesh) return 1;
+  const { a, b, c } = mesh.lengths;
+  const shared = unitsScale([Math.max(a, b, c)]);
+  const { A, B, C } = mesh.vertices;
+  const height = Math.max(A.y, B.y, C.y) - Math.min(A.y, B.y, C.y);
+  /*
+   * The ceiling only has to stop a figure taller than the box can ever show; the frame grows to fit
+   * what is actually drawn (see `triangleHeight`), so this is a limit on absurdity, not on ordinary
+   * figures. Capping at the *frame* height instead shrank a 6-8-10 to 1.3x a 3-4-5 and broke the very
+   * property the shared scale exists for.
+   */
+  const ceil = TRIANGLE_MAX_DRAWN / Math.max(height, 1e-9);
+  return Math.min(shared, ceil);
 }
 
 function Triangle({ diagram }: { diagram: Extract<Drawing, { type: 'triangle' }> }) {
@@ -122,8 +221,7 @@ function Triangle({ diagram }: { diagram: Extract<Drawing, { type: 'triangle' }>
   if (!mesh) return <Unavailable diagram={diagram} />;
   // One pixels-per-unit for every figure: a 6-8-10 is drawn twice the size of a 3-4-5, which is what
   // a scale drawing has to mean. Sizes are capped so a very large figure still fits its box.
-  const { a, b, c } = mesh.lengths;
-  const scale = unitsScale([Math.max(a, b, c)]);
+  const scale = triangleScale(diagram);
   const place = placeWithScale([mesh.vertices.A, mesh.vertices.B, mesh.vertices.C], scale, triangleBox);
   const A = place(mesh.vertices.A);
   const B = place(mesh.vertices.B);
@@ -537,16 +635,49 @@ function Flowchart({ diagram }: { diagram: Extract<Drawing, { type: 'flowchart' 
         }
 
         /*
-         * A branch leaves the side of its source, runs down a lane clear of every box, then enters
+         * A branch leaves the side of its source, runs along a lane clear of every box, then enters
          * the side of its target — so it never crosses a node it doesn't connect.
          *
-         * Left/right alternates by edge rather than following geometry, because in a single-column
-         * chart every target shares the same x: the first exit from a decision leaves on the right
-         * labelled "yes", the second on the left labelled "no", which is how these read on paper.
+         * Vertical charts run lanes in the gutters beside the column; horizontal charts run lanes in
+         * the gutters above and below the single row, since the boxes are spread across the width.
          */
-        const rightward = horizontal ? toCentre.x >= fromCentre.x : index % 2 === 0;
+        if (horizontal) {
+          // Rightward unless this is a back edge; lanes alternate above/below the row.
+          const rightward = toCentre.x > fromCentre.x;
+          const above = index % 2 === 0;
+          const lane = from.y < 150 ? from.y - 16 - Math.floor(index / 2) * 14 : from.y + from.height + 16 + Math.floor(index / 2) * 14;
+          const startX = rightward ? from.x + from.width : from.x;
+          const endX = rightward ? to.x : to.x + to.width;
+          const startY = above ? from.y : from.y + from.height;
+          const endY = above ? to.y : to.y + to.height;
+          const approachY = endY + (above ? -9 : 9);
+          return (
+            <g key={index}>
+              <path d={`M ${startX} ${startY} V ${lane} H ${endX} V ${approachY}`} />
+              <path className="diagram-arrow" d={arrowHead(endX, endY, above ? 'up' : 'down')} />
+              {edge.label && (
+                <text
+                  className="flow-edge-label"
+                  {...fitLabel(edge.label, 14, 120)}
+                  x={(startX + endX) / 2}
+                  y={lane + (above ? -6 : 12)}
+                  textAnchor="middle"
+                >
+                  {edge.label}
+                </text>
+              )}
+            </g>
+          );
+        }
+
+        /*
+         * Vertical chart. Left/right alternates by edge rather than following geometry, because in a
+         * single-column chart every target shares the same x: the first exit from a decision leaves
+         * on the right labelled "yes", the second on the left labelled "no", as these read on paper.
+         */
+        const rightward = index % 2 === 0;
         const laneGap = flowNode.width / 2 + 14 + Math.floor(index / 2) * 14;
-        const lane = rightward ? 240 + laneGap : 240 - laneGap;
+        const lane = 240 + (rightward ? laneGap : -laneGap);
         const startX = rightward ? from.x + from.width : from.x;
         const endX = rightward ? to.x + to.width : to.x;
         const startY = fromCentre.y;
@@ -620,14 +751,35 @@ function arrowHead(x: number, y: number, direction: 'up' | 'down' | 'left' | 'ri
   }
 }
 
-/** Shown instead of a figure when a drawing is well-formed but geometrically impossible. */
+/**
+ * Shown instead of a figure when a drawing is well-formed but geometrically impossible.
+ *
+ * The second line says *why* in the reader's numbers, rather than a flat "check the measurements":
+ * a triangle whose sides break the triangle inequality can be named exactly.
+ */
 function Unavailable({ diagram }: { diagram: Drawing }) {
+  const detail = impossibleReason(diagram);
   return (
     <>
       <text className="diagram-derived" x="240" y="150" textAnchor="middle">This figure can’t be drawn</text>
-      <text className="diagram-derived" x="240" y="176" textAnchor="middle">
-        {'side' in diagram ? '' : 'check the measurements'}
-      </text>
+      {detail && <text className="diagram-derived" x="240" y="176" textAnchor="middle">{detail}</text>}
     </>
   );
+}
+
+/** A one-line explanation of why a figure has no valid shape, from its own numbers. */
+function impossibleReason(diagram: Drawing): string | undefined {
+  if (diagram.type === 'triangle') {
+    const sides = [diagram.sides?.a, diagram.sides?.b, diagram.sides?.c].map(value => (isMeasurement(value) ? value : undefined));
+    if (sides.every((value): value is number => value !== undefined)) {
+      const sorted = [...sides].sort((x, y) => x - y);
+      if (sorted[0] + sorted[1] <= sorted[2]) {
+        return `${trim(sorted[0], 4)} + ${trim(sorted[1], 4)} is not longer than ${trim(sorted[2], 4)}`;
+      }
+    }
+    if (diagram.right && sides[0] !== undefined && sides[2] !== undefined && sides[0] >= sides[2]) {
+      return 'the side marked as a hypotenuse is shorter than the other side';
+    }
+  }
+  return undefined;
 }
