@@ -539,6 +539,7 @@ button.msg-image:hover { border-color: var(--accent); }
 .app-diagram .plot-axis { stroke: var(--muted); stroke-width: 1; }
 .app-diagram .plot-grid { stroke: var(--edge); stroke-width: .75; opacity: .55; }
 .app-diagram .plot-tick { font-size: 12px; fill: var(--muted); }
+.app-diagram .plot-legend { font-size: 12px; fill: var(--text); }
 .app-diagram .plot-tick-mark { stroke: var(--muted); stroke-width: 1; }
 .app-diagram .plot-line { stroke: var(--accent); stroke-width: 2; stroke-linejoin: round; stroke-linecap: round; fill: none; }
 .app-diagram .flow-decision { fill: rgb(var(--accent-rgb) / 7%); }
