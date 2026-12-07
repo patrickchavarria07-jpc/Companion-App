@@ -101,10 +101,9 @@ export function RevealSpeedSettings({ value, motion, onChange, onMotionChange }:
         </span>
       </label>
       <p className="hint">
-        This sample uses the same reveal as a real reply, and replies are revealed at exactly this
-        pace. The one exception: if a long reply is still being revealed four seconds after the model
-        finished, it gently speeds up so it doesn’t keep you waiting — you never have to sit through
-        a minute of text at the slowest setting.
+        This sample uses the same reveal as a real reply: a reply is revealed at this exact pace from
+        the first character to the last, with nothing that speeds it up part-way through. A long
+        reply at a slow setting therefore takes a while — pick a faster speed if that gets tedious.
       </p>
       <p className="hint">Save settings to keep it.</p>
     </section>

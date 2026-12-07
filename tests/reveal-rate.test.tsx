@@ -2,7 +2,7 @@
 import { act, createElement } from 'react';
 import { createRoot } from 'react-dom/client';
 import { beforeEach, describe, expect, it, vi } from 'vitest';
-import { useSmoothText } from '../src/hooks/useSmoothText';
+import { useReveal, useSmoothText } from '../src/hooks/useSmoothText';
 import { RevealSpeedSettings } from '../src/components/RevealSpeedSettings';
 import type { RevealSpeed } from '../shared/protocol';
 
@@ -72,13 +72,14 @@ async function measureRate(
  */
 async function measureWindows(
   speed: RevealSpeed,
-  { chunk = 60, windowFrames = 31 }: { chunk?: number; windowFrames?: number } = {},
+  { chunk = 60, windowFrames = 31, endAfterWindow = false }: { chunk?: number; windowFrames?: number; endAfterWindow?: boolean } = {},
 ) {
   const frames = installFrames();
   const full = 'The Wild West era is generally pinned to 1865 through 1890. '.repeat(20);
   let shown = 0;
+  let busy = true;
   function Probe({ text }: { text: string }) {
-    shown = useSmoothText(text, true, speed).length;
+    shown = useReveal(text, busy, { speed }).text.length;
     return null;
   }
   const root = createRoot(document.createElement('div'));
@@ -86,11 +87,22 @@ async function measureWindows(
   await render('');
   const rates: number[] = [];
   let previous = 0;
-  for (let arrival = 1; arrival * chunk <= full.length && rates.length < 8; arrival++) {
+  const arrivals = endAfterWindow ? 4 : 8;
+  for (let arrival = 1; arrival * chunk <= full.length && rates.length < arrivals; arrival++) {
     await render(full.slice(0, arrival * chunk));
     await act(async () => { frames.step(windowFrames); });
     rates.push((shown - previous) / (windowFrames / 60));
     previous = shown;
+  }
+  if (endAfterWindow) {
+    // The turn ends — as it does in the app, where the reveal keeps going to finish the reply.
+    busy = false;
+    for (let window = 0; window < 8; window++) {
+      await render(full);
+      await act(async () => { frames.step(windowFrames); });
+      rates.push((shown - previous) / (windowFrames / 60));
+      previous = shown;
+    }
   }
   await act(async () => { root.unmount(); });
   return rates;
@@ -131,6 +143,46 @@ describe('the chosen speed is the rate actually painted', () => {
     // reveal to twice the pace for the rest of the reply: "Novel" started slow, then ran fast.
     const { gained, seconds } = await measureRate(20, { burst: true });
     expect(gained / seconds).toBeLessThanOrEqual(20 * 1.1);
+  });
+
+  it('does not speed up after the turn ends either', async () => {
+    // The reveal used to accelerate a few seconds after the model finished, so a slow setting read
+    // slowly and then ran to the end. The end of a turn must change nothing about the pace.
+    vi.useFakeTimers();
+    try {
+      const frames = installFrames();
+      const reply = 'The Wild West era is generally pinned to 1865 through 1890. '.repeat(20);
+      let shown = 0;
+      let busy = true;
+      function Probe({ text }: { text: string }) {
+        shown = useReveal(text, busy, { speed: 20 }).text.length;
+        return null;
+      }
+      const root = createRoot(document.createElement('div'));
+      const render = (text: string) => act(async () => { root.render(createElement(Probe, { text })); });
+
+      await render('');
+      await render(reply); // the whole reply arrives at once, then the turn ends straight away
+      await act(async () => { frames.step(30); });
+      busy = false;
+      await render(reply);
+
+      const rates: number[] = [];
+      let previous = shown;
+      for (let second = 0; second < 40 && shown < reply.length; second++) {
+        await act(async () => { vi.advanceTimersByTime(1000); frames.step(62); });
+        rates.push(shown - previous);
+        previous = shown;
+      }
+      // Well past any old grace period and ramp, every second must still be the chosen pace.
+      for (const [second, chars] of rates.entries()) {
+        expect(chars, `second ${second} painted ${chars} chars`).toBeLessThanOrEqual(20 * 1.15);
+      }
+      expect(rates.some(chars => chars > 0)).toBe(true); // still revealing, not stalled
+      await act(async () => { root.unmount(); });
+    } finally {
+      vi.useRealTimers();
+    }
   });
 
   it('does not speed up mid-reply when text keeps arriving faster than the chosen pace', async () => {
