@@ -114,6 +114,9 @@
   --lightbox-bg: #05080fe6;
   --widget-glow: #96d9c611;
   --accent-rgb: 184 245 219;
+  --plot-2: #8ec5ff;
+  --plot-3: #e8a0d0;
+  --plot-4: #c8e08a;
   color: var(--text);
 }
 /* Colors sampled and balanced for readable dark UI from the supplied eagle artwork. */
@@ -164,6 +167,9 @@
   --lightbox-bg: #0f0c09e6;
   --widget-glow: #dfb96711;
   --accent-rgb: 223 185 103;
+  --plot-2: #8fc7d8;
+  --plot-3: #d99bb5;
+  --plot-4: #b9c98d;
   color: var(--text);
 }
 * { box-sizing: border-box; }
@@ -542,6 +548,18 @@ button.msg-image:hover { border-color: var(--accent); }
 .app-diagram .plot-legend { font-size: 12px; fill: var(--text); }
 .app-diagram .plot-tick-mark { stroke: var(--muted); stroke-width: 1; }
 .app-diagram .plot-line { stroke: var(--accent); stroke-width: 2; stroke-linejoin: round; stroke-linecap: round; fill: none; }
+/*
+ * One colour per curve, so a legend naming two lines can actually be matched to them. Only four
+ * curves are ever plotted, and the two extra colours are theme-independent accents chosen to stay
+ * distinguishable on both canvases.
+ */
+.app-diagram .plot-line-1 { stroke: var(--plot-2); }
+.app-diagram .plot-line-2 { stroke: var(--plot-3); }
+.app-diagram .plot-line-3 { stroke: var(--plot-4); }
+.app-diagram .plot-legend-swatch { stroke-width: 3; stroke-linecap: round; fill: none; stroke: var(--accent); }
+.app-diagram .plot-legend-swatch.plot-line-1 { stroke: var(--plot-2); }
+.app-diagram .plot-legend-swatch.plot-line-2 { stroke: var(--plot-3); }
+.app-diagram .plot-legend-swatch.plot-line-3 { stroke: var(--plot-4); }
 .app-diagram .flow-decision { fill: rgb(var(--accent-rgb) / 7%); }
 .app-diagram .flow-node { fill: var(--diagram-bg); }
 .app-diagram .flow-node-label { font-size: 13px; }

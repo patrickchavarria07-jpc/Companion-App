@@ -349,8 +349,9 @@ export function autoYRange(expressions: Expression[], from: number, to: number):
   const window = high - low;
   const trueLow = values[0];
   const trueHigh = values[values.length - 1];
-  if (trueHigh > high && trueHigh - high < window * 2) high = trueHigh + window * 0.06;
-  if (trueLow < low && low - trueLow < window * 2) low = trueLow - window * 0.06;
+  // The curve's own extent, with the same proportion of padding as the percentile window got.
+  if (trueHigh > high && trueHigh - high < window * 4) high = trueHigh + (trueHigh - trueLow) * 0.06;
+  if (trueLow < low && low - trueLow < window * 4) low = trueLow - (trueHigh - trueLow) * 0.06;
   if (!Number.isFinite(low) || !Number.isFinite(high) || high - low < 1e-9) return undefined;
   return [Number(low.toPrecision(6)), Number(high.toPrecision(6))];
 }

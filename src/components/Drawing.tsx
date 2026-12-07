@@ -375,20 +375,20 @@ function Plot({ diagram }: { diagram: Extract<Drawing, { type: 'plot' }> }) {
   const x = (v: number) => plotBox.left + ((v - xMin) / (xMax - xMin)) * (plotBox.right - plotBox.left);
   const y = (v: number) => plotBox.bottom - ((v - yMin) / (yMax - yMin)) * (plotBox.bottom - plotBox.top);
 
-  const segments: CurveSegment[] = [];
+  /** Each sampled run, tagged with the curve it belongs to so it can be drawn in that curve's colour. */
+  const segments: { points: CurveSegment; curve: number }[] = [];
   (diagram.curves ?? []).forEach((curve, index) => {
     if ('expression' in curve) {
       const compiled = compileExpression(curve.expression);
       if (!compiled) return;
       const from = typeof curve.from === 'number' ? Math.max(xMin, curve.from) : xMin;
       const to = typeof curve.to === 'number' ? Math.min(xMax, curve.to) : xMax;
-      if (to > from) segments.push(...sampleCurve(compiled, from, to, [yMin, yMax]));
-      void index;
+      if (to > from) segments.push(...sampleCurve(compiled, from, to, [yMin, yMax]).map(points => ({ points, curve: index })));
     } else {
-      segments.push(curve.points.map(([px, py]) => ({ x: px, y: py })));
+      segments.push({ points: curve.points.map(([px, py]) => ({ x: px, y: py })), curve: index });
     }
   });
-  if (!segments.length && diagram.points) segments.push(diagram.points.map(([px, py]) => ({ x: px, y: py })));
+  if (!segments.length && diagram.points) segments.push({ points: diagram.points.map(([px, py]) => ({ x: px, y: py })), curve: 0 });
 
   const xTicks = ticks(xMin, xMax);
   const yTicks = ticks(yMin, yMax);
@@ -424,15 +424,16 @@ function Plot({ diagram }: { diagram: Extract<Drawing, { type: 'plot' }> }) {
       <g clipPath={`url(#${clip})`}>
         {segments.map((segment, index) => (
           <polyline
-            className="plot-line"
+            className={`plot-line plot-line-${segment.curve % 4}`}
             key={index}
-            points={segment.map(p => `${x(p.x)},${y(p.y)}`).join(' ')}
+            points={segment.points.map(p => `${x(p.x)},${y(p.y)}`).join(' ')}
           />
         ))}
       </g>
-      {!diagram.curves?.length && segments.flat().length <= 40 && segments.flat().map((p, index) => (
-        <circle className="diagram-dot" key={index} cx={x(p.x)} cy={y(p.y)} r="2.5" />
-      ))}
+      {!diagram.curves?.length && segments.flatMap(segment => segment.points).length <= 40
+        && segments.flatMap(segment => segment.points).map((p, index) => (
+          <circle className="diagram-dot" key={index} cx={x(p.x)} cy={y(p.y)} r="2.5" />
+        ))}
       <text {...fitLabel(diagram.xLabel || 'x', 12, 160)} x={(plotBox.left + plotBox.right) / 2} y={plotBox.bottom + 44} textAnchor="middle">{diagram.xLabel || 'x'}</text>
       <text {...fitLabel(diagram.yLabel || 'y', 12, 160)} x={plotBox.left - 44} y={plotBox.top - 8}>{diagram.yLabel || 'y'}</text>
       {showOrigin && <text className="plot-tick" x={x(0) - 6} y={y(0) + 16} textAnchor="end">0</text>}
@@ -442,7 +443,16 @@ function Plot({ diagram }: { diagram: Extract<Drawing, { type: 'plot' }> }) {
         model's `label`; curves without one are named by their expression.
       */}
       {(diagram.curves ?? []).length > 1 && listCurves(diagram).map((entry, index) => (
-        <text className="plot-legend" key={entry} x={plotBox.left} y={plotBox.bottom + 74 + index * 18}>{entry}</text>
+        <g key={entry}>
+          <line
+            className={`plot-legend-swatch plot-line-${index}`}
+            x1={plotBox.left}
+            y1={plotBox.bottom + 74 + index * 18 - 4}
+            x2={plotBox.left + 18}
+            y2={plotBox.bottom + 74 + index * 18 - 4}
+          />
+          <text className="plot-legend" x={plotBox.left + 26} y={plotBox.bottom + 74 + index * 18}>{entry}</text>
+        </g>
       ))}
     </>
   );
