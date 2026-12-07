@@ -483,3 +483,47 @@ describe('a plot is drawn, not shown as raw JSON', () => {
     expect(Math.max(...tanYs)).toBeLessThan(330);
   });
 });
+
+describe('a labelled multi-curve plot is drawn with a legend', () => {
+  /** The second reported payload: correct xRange, but each curve carries a "label". */
+  const labelled = {
+    type: 'plot',
+    xRange: [-2, 6],
+    curves: [
+      { expression: 'x^2 - 3x + 1', label: 'y = x² - 3x + 1' },
+      { expression: '2x - 2', label: 'y = 2x - 2' },
+    ],
+  };
+
+  it('accepts a curve label instead of discarding the figure', () => {
+    expect(render(labelled)).toContain('<figure class="app-diagram">');
+    expect(render(labelled)).not.toContain('<pre>');
+    expect([...render(labelled).matchAll(/class="plot-line"/g)]).toHaveLength(2);
+  });
+
+  it('names each curve in a legend, inside the frame', () => {
+    const html = render(labelled);
+    const legend = [...html.matchAll(/class="plot-legend"[^>]*y="([\d.]+)"[^>]*>([^<]+)</g)];
+    expect(legend.map(match => match[2])).toEqual(['y = x² - 3x + 1', 'y = 2x - 2']);
+    // Two curves share one stroke colour, so an unlabelled line is indistinguishable.
+    const viewHeight = Number(/viewBox="0 0 480 (\d+)"/.exec(html)![1]);
+    for (const [, y] of legend) expect(Number(y)).toBeLessThan(viewHeight);
+  });
+
+  it('falls back to the expression when a curve has no label, and needs no legend for one curve', () => {
+    const html = render({ type: 'plot', xRange: [-1, 1], curves: [{ expression: 'x^2' }, { expression: 'x^3' }] });
+    expect([...html.matchAll(/class="plot-legend"[^>]*>([^<]+)</g)].map(m => m[1])).toEqual(['y = x^2', 'y = x^3']);
+    expect(render({ type: 'plot', xRange: [-1, 1], curves: [{ expression: 'x^2' }] })).not.toContain('plot-legend');
+  });
+
+  it('ignores harmless unknown fields but still refuses dangerous ones', () => {
+    // An unrecognised field must not destroy the figure: this is what broke the reported graph.
+    const odd = parseDrawing(JSON.stringify({ type: 'plot', xRange: [-1, 1], curves: [{ expression: 'x', color: 'red', width: 2 }] }));
+    expect(odd).toBeDefined();
+    // Fields that smuggle markup, code or the prototype stay fatal.
+    for (const evil of [{ svg: '<svg onload="alert(1)"/>' }, { onload: 'alert(1)' }, { url: 'https://x/y.png' }, { ['__proto__' as string]: { polluted: true } }]) {
+      expect(parseDrawing(JSON.stringify({ ...labelled, ...evil }))).toBeUndefined();
+      expect(parseDrawing(JSON.stringify({ type: 'plot', xRange: [-1, 1], curves: [{ expression: 'x', ...evil }] }))).toBeUndefined();
+    }
+  });
+});

@@ -7,7 +7,7 @@ import { isMeasurement, placeWithScale, sideText, ticks, trim, triangleMesh, uni
 /** All geometry is computed by the app. Text is escaped by React; no model markup is used. */
 export function Drawing({ diagram }: { diagram: Drawing }) {
   const height = diagram.type === 'flowchart' ? flowchartHeight(diagram)
-    : diagram.type === 'plot' ? 340
+    : diagram.type === 'plot' ? plotHeight(diagram)
     : diagram.type === 'circle' ? circleHeight(diagram)
     : diagram.type === 'triangle' ? triangleHeight(diagram)
     : diagram.type === 'rectangle' ? rectangleHeight(diagram)
@@ -353,6 +353,15 @@ function Rectangle({ diagram }: { diagram: Extract<Drawing, { type: 'rectangle' 
 
 const plotBox = { left: 62, right: 462, top: 26, bottom: 268 };
 
+/**
+ * Frame height for a graph: the plot box, the x-axis label below it, and — when more than one curve
+ * is drawn — one legend line each. The legend has to be inside the frame or it is simply not there.
+ */
+function plotHeight(diagram: Extract<Drawing, { type: 'plot' }>): number {
+  const legendLines = (diagram.curves ?? []).length > 1 ? (diagram.curves ?? []).length : 0;
+  return Math.max(340, plotBox.bottom + 92 + legendLines * 18);
+}
+
 function Plot({ diagram }: { diagram: Extract<Drawing, { type: 'plot' }> }) {
   const [xMin, xMax] = diagram.xRange ?? [-5, 5];
   // Curves are clipped to the frame: near an asymptote (`1/x`, `tan`) a sample can land far outside
@@ -427,8 +436,26 @@ function Plot({ diagram }: { diagram: Extract<Drawing, { type: 'plot' }> }) {
       <text {...fitLabel(diagram.xLabel || 'x', 12, 160)} x={(plotBox.left + plotBox.right) / 2} y={plotBox.bottom + 44} textAnchor="middle">{diagram.xLabel || 'x'}</text>
       <text {...fitLabel(diagram.yLabel || 'y', 12, 160)} x={plotBox.left - 44} y={plotBox.top - 8}>{diagram.yLabel || 'y'}</text>
       {showOrigin && <text className="plot-tick" x={x(0) - 6} y={y(0) + 16} textAnchor="end">0</text>}
+      {/*
+        With two or more curves on one set of axes, a line with no name is not much use: they share a
+        stroke colour, so the legend is the only thing telling them apart. Labels come from the
+        model's `label`; curves without one are named by their expression.
+      */}
+      {(diagram.curves ?? []).length > 1 && listCurves(diagram).map((entry, index) => (
+        <text className="plot-legend" key={entry} x={plotBox.left} y={plotBox.bottom + 74 + index * 18}>{entry}</text>
+      ))}
     </>
   );
+}
+
+/** One readable name per curve, for the legend under the axes. */
+function listCurves(diagram: Extract<Drawing, { type: 'plot' }>): string[] {
+  return (diagram.curves ?? []).map(curve => {
+    if (!('expression' in curve)) return `${curve.points.length} sampled points`;
+    if (curve.label) return curve.label;
+    // Written the way a reader expects to see it, not as raw input.
+    return `y = ${curve.expression.trim()}`;
+  });
 }
 
 /* ----------------------------------------------------------------- flowchart */

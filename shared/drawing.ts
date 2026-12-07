@@ -16,7 +16,7 @@ type Caption = { caption?: string };
 /** One drawn curve. Either a sampled point list or an expression the app evaluates itself. */
 type Curve =
   | { points: [number, number][] }
-  | { expression: string; from?: number; to?: number };
+  | { expression: string; from?: number; to?: number; /** Legend text, e.g. "y = x^2 - 3x + 1". */ label?: string };
 
 type FlowingNode = {
   id: string;
@@ -71,7 +71,7 @@ const formats: Record<DiagramKind, string> = {
   triangle: '{"type":"triangle","sides":{"a":3,"b":4,"c":"?"},"angles":{"C":90}}. Give every side you know as a NUMBER in one consistent unit, and any side the user is asked to find as a string such as "?" — the app draws the figure to scale from the numbers. Optionally give interior angles opposite each side, in degrees as a number (e.g. 90) or a label. a is the side opposite angle A, and so on; c is the longest side in a right triangle. An angle of 90 marks the right angle itself. Optional "orientation" in degrees rotates the drawing. Labels <=16 chars.',
   circle: '{"type":"circle","radius":5} or {"type":"circle","diameter":10} or {"type":"circle","area":"?"}. Give one known measure as a NUMBER — radius, diameter, circumference or area — and the app computes and draws the rest; further measures can be strings naming what to find. Unknowns are strings such as "?" or "r = ?". Optional radiusLabel/radius text <=24 chars.',
   rectangle: '{"type":"rectangle","width":8,"height":2} or {"type":"rectangle","width":8,"area":24}. Give known width/height/area/perimeter as NUMBERS so the figure is drawn to scale; unknowns are strings such as "w = ?". Optional widthLabel/heightLabel text <=24 chars. Squares are rectangles with equal sides.',
-  plot: '{"type":"plot","xRange":[-2,6],"curves":[{"expression":"x^2 - 3x + 1"}]}. "xRange":[minX,maxX] xRange is REQUIRED — it is the window to draw — when the user says "from -2 to 6", that is xRange, NOT a per-curve from/to. "expression" is evaluated by the app at high resolution, so the curve is exact — use + - * / ^ parentheses, the variable x, the constants pi and e, and functions sin cos tan asin acos atan sinh cosh tanh sqrt cbrt abs exp ln log log10 log2 floor ceil. Implicit multiplication such as 2x or 3sin(x) works. Put several expressions in "curves" to plot them on the same axes, up to 4. Add "from"/"to" to a curve only to draw it over part of xRange (a piecewise function needs one curve per piece). Give "yRange":[a,b] only when you want a specific window; otherwise the app fits the curve. Legacy "points":[[x,y],...] is also accepted, 2-80 samples. Optional xLabel/yLabel <=16 chars. No LaTeX, no code, no variables other than x.',
+  plot: '{"type":"plot","xRange":[-2,6],"curves":[{"expression":"x^2 - 3x + 1"}]}. "xRange":[minX,maxX] xRange is REQUIRED — it is the window to draw — when the user says "from -2 to 6", that is xRange, NOT a per-curve from/to. "expression" is evaluated by the app exactly — use + - * / ^ parentheses, the variable x, pi, e, and sin cos tan asin acos atan sinh cosh tanh sqrt cbrt abs exp ln log log10 log2 floor ceil; implicit multiplication (2x, 3sin(x)) works. Each curve may carry "label" (<=40 chars) for a legend under the axes — give one per curve when drawing several. Put several expressions in "curves" to plot them on the same axes, up to 4. Add "from"/"to" only to draw that curve over part of xRange (a piecewise function needs one curve per piece). Give "yRange":[a,b] only to force a window; otherwise the app fits the curve. Legacy "points":[[x,y],...], 2-80 samples. Optional xLabel/yLabel <=16 chars. No LaTeX, no code, no variables other than x.',
   flowchart: '{"type":"flowchart","nodes":[{"id":"a","label":"Is it raining?","shape":"decision"},{"id":"b","label":"Take an umbrella"}],"edges":[{"from":"a","to":"b","label":"yes"},{"from":"a","to":"c","label":"no"}]}. 1-10 nodes, unique alphanumeric ids <=16 chars, labels <=240 chars (they wrap onto two lines and shrink to fit). Use "shape":"decision" for a question with two or more labelled exits (drawn as a diamond) and omit shape or use "process" for a step. 0-16 directed edges referencing these ids, optional label <=16 chars; a decision needs outgoing edges labelled yes/no or similar. No self-edges. Optional "direction":"right" for a left-to-right flow; the default is top-to-bottom.',
 };
 
@@ -83,8 +83,28 @@ export function drawingInstructions(kind: DiagramKind): string {
 function record(value: unknown): value is Record<string, unknown> {
   return !!value && typeof value === 'object' && !Array.isArray(value);
 }
-function keys(value: Record<string, unknown>, allowed: string[]): boolean {
-  return Object.keys(value).every(key => allowed.includes(key));
+/**
+ * Fields present that the app does not use.
+ *
+ * These are dropped, not fatal. Rejecting the whole figure over one unrecognised field is how a
+ * perfectly good graph became a block of raw JSON: the model added `label` to each curve, which is a
+ * reasonable thing to write, and the entire plot disappeared. Nothing is lost by ignoring it — the
+ * renderer only ever reads fields it knows — and an unknown field is never a safety problem, because
+ * no model text is ever interpolated as markup.
+ */
+function extraKeys(value: Record<string, unknown>, allowed: string[]): string[] {
+  return Object.keys(value).filter(key => !allowed.includes(key));
+}
+
+/**
+ * A field an app drawing may never carry: something that would be a vector for turning text into
+ * live markup or code, or an attempt to reach the object prototype. Extra fields are otherwise
+ * ignored, but these still reject the figure outright.
+ */
+const dangerous = /^(url|href|src|srcset|image|img|svg|markup|html|action|formaction|style|on[a-z]*|dangerouslysetinnerhtml|innerhtml|__proto__|constructor|prototype)$/i;
+
+function hasDangerousKey(value: Record<string, unknown>, allowed: string[]): boolean {
+  return extraKeys(value, allowed).some(key => dangerous.test(key));
 }
 function text(value: unknown, max: number): value is string {
   return typeof value === 'string' && value.trim().length > 0 && value.length <= max &&
@@ -129,7 +149,7 @@ function anglesSum(triangle: Record<string, unknown>): boolean {
   return total < 180;
 }
 
-type PlotCurve = { points: [number, number][] } | { expression: string; from?: number; to?: number };
+type PlotCurve = { points: [number, number][] } | { expression: string; from?: number; to?: number; label?: string };
 
 /**
  * The x-window a plot needs when the model did not give one: the union of the curves' own
@@ -159,14 +179,18 @@ function deriveXRange(curves: PlotCurve[] | undefined, samples: [number, number]
 function parseCurve(value: unknown): boolean {
   if (!record(value)) return false;
   if ('expression' in value) {
-    if (!keys(value, ['expression', 'from', 'to'])) return false;
+    /*
+     * Unrecognised curve fields are ignored, not fatal. `label` is the common one — a model writing
+     * "label": "y = x^2 - 3x + 1" beside each curve is being helpful, and used to lose the figure.
+     */
+    if (hasDangerousKey(value, ['expression', 'from', 'to', 'label'])) return false;
+    if (value.label !== undefined && !text(value.label, 80)) delete value.label;
     if (!text(value.expression, 200) || !compileExpression(value.expression)) return false;
     if (!optionalText(value.from, 24) && !number(value.from)) return false;
     return (value.from === undefined || (typeof value.from === 'number' && Number.isFinite(value.from)))
       && (value.to === undefined || (typeof value.to === 'number' && Number.isFinite(value.to)))
       && (value.from === undefined || value.to === undefined || (value.to as number) > (value.from as number));
   }
-  if (!keys(value, ['points'])) return false;
   return points(value.points);
 }
 
@@ -210,15 +234,15 @@ export function parseDrawing(source: string): Drawing | undefined {
       case 'triangle': {
         // Two accepted forms: the current scaled one, and the legacy label-only one.
         const scaled = ['sides', 'angles', 'right', 'orientation'];
-        if (!keys(v, [...base, ...scaled, 'a', 'b', 'c'])) return undefined;
+        if (hasDangerousKey(v, [...base, ...scaled, 'a', 'b', 'c'])) return undefined;
         if (v.right !== undefined && typeof v.right !== 'boolean') return undefined;
         if (v.orientation !== undefined && !(typeof v.orientation === 'number' && Number.isFinite(v.orientation))) return undefined;
         if (v.sides !== undefined) {
-          if (!record(v.sides) || !keys(v.sides, ['a', 'b', 'c'])) return undefined;
+          if (!record(v.sides)) return undefined;
           if (!side(v.sides.a) || !side(v.sides.b) || !side(v.sides.c)) return undefined;
         }
         if (v.angles !== undefined) {
-          if (!record(v.angles) || !keys(v.angles, ['A', 'B', 'C'])) return undefined;
+          if (!record(v.angles)) return undefined;
           if (!optionalAngle(v.angles.A) || !optionalAngle(v.angles.B) || !optionalAngle(v.angles.C)) return undefined;
           if (!anglesSum(v)) return undefined;
         }
@@ -229,17 +253,17 @@ export function parseDrawing(source: string): Drawing | undefined {
         break;
       }
       case 'circle':
-        if (!keys(v, [...base, 'radius', 'diameter', 'circumference', 'area', 'radiusLabel'])) return undefined;
+        if (hasDangerousKey(v, [...base, 'radius', 'diameter', 'circumference', 'area', 'radiusLabel'])) return undefined;
         if (!optionalSide(v.radius) || !optionalSide(v.diameter) || !optionalSide(v.circumference) || !optionalSide(v.area)) return undefined;
         if (!optionalText(v.radiusLabel, 24)) return undefined;
         break;
       case 'rectangle':
-        if (!keys(v, [...base, 'width', 'height', 'area', 'perimeter', 'widthLabel', 'heightLabel'])) return undefined;
+        if (hasDangerousKey(v, [...base, 'width', 'height', 'area', 'perimeter', 'widthLabel', 'heightLabel'])) return undefined;
         if (!optionalSide(v.width) || !optionalSide(v.height) || !optionalSide(v.area) || !optionalSide(v.perimeter)) return undefined;
         if (!optionalText(v.widthLabel, 24) || !optionalText(v.heightLabel, 24)) return undefined;
         break;
       case 'plot': {
-        if (!keys(v, [...base, 'curves', 'points', 'xRange', 'yRange', 'xLabel', 'yLabel'])) return undefined;
+        if (hasDangerousKey(v, [...base, 'curves', 'points', 'xRange', 'yRange', 'xLabel', 'yLabel'])) return undefined;
         if (v.xRange !== undefined && !range(v.xRange)) return undefined;
         if (v.yRange !== undefined && !range(v.yRange)) return undefined;
         if (!optionalText(v.xLabel, 80) || !optionalText(v.yLabel, 80)) return undefined;
@@ -269,18 +293,18 @@ export function parseDrawing(source: string): Drawing | undefined {
         break;
       }
       case 'flowchart': {
-        if (!keys(v, [...base, 'direction', 'nodes', 'edges'])) return undefined;
+        if (hasDangerousKey(v, [...base, 'direction', 'nodes', 'edges'])) return undefined;
         if (v.direction !== undefined && v.direction !== 'down' && v.direction !== 'right') return undefined;
         if (!Array.isArray(v.nodes) || !Array.isArray(v.edges) || v.nodes.length < 1 || v.nodes.length > 10 || v.edges.length > 16) return undefined;
         const ids = new Set<string>();
         for (const n of v.nodes) {
-          if (!record(n) || !keys(n, ['id', 'label', 'shape']) || typeof n.id !== 'string' || !/^[a-zA-Z0-9_-]{1,16}$/.test(n.id) ||
+          if (!record(n) || hasDangerousKey(n, ['id', 'label', 'shape']) || typeof n.id !== 'string' || !/^[a-zA-Z0-9_-]{1,16}$/.test(n.id) ||
             !text(n.label, NODE_LABEL_LIMIT) || ids.has(n.id)) return undefined;
           if (n.shape !== undefined && n.shape !== 'process' && n.shape !== 'decision') return undefined;
           ids.add(n.id);
         }
         for (const e of v.edges) {
-          if (!record(e) || !keys(e, ['from', 'to', 'label']) || typeof e.from !== 'string' || typeof e.to !== 'string' ||
+          if (!record(e) || hasDangerousKey(e, ['from', 'to', 'label']) || typeof e.from !== 'string' || typeof e.to !== 'string' ||
             !ids.has(e.from) || !ids.has(e.to) || e.from === e.to || !optionalText(e.label, 16)) return undefined;
         }
         break;
