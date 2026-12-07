@@ -45,8 +45,9 @@ describe('general declarative drawings', () => {
     expect(render(block(drawings[0]))).not.toContain('triangle-angle');
     // Measured 3-4-5: a genuine right angle, so the square marker is drawn.
     expect(render(block(drawings[2]))).toContain('triangle-angle');
-    // `right: true` on a sketch is still an explicit claim by the model, so it is marked.
-    expect(render(block(drawings[1]))).toContain('triangle-angle');
+    // `right: true` on a label-only figure is honoured with a right-triangle sketch, so the square
+    // sits on a corner that really is 90°.
+    expect(render(block(drawings[1]))).toContain('class="triangle-angle"');
     // The unknown side keeps its label, and the app never invents a value for it.
     expect(render(block(drawings[1]))).toContain('>?</text>');
     expect(render(block(drawings[1]))).not.toContain('>5</text>');

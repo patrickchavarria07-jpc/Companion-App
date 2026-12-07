@@ -108,6 +108,11 @@ function resolveSides(
         };
       }
     }
+    // `right: true` with sides that contain no right angle at all is a contradiction worth naming,
+    // rather than a request to quietly drop.
+    if (right && Math.abs(computed.A - 90) > 1e-6 && Math.abs(computed.B - 90) > 1e-6 && Math.abs(computed.C - 90) > 1e-6) {
+      return { a, b, c, accurate: true, conflict: 'a right angle was requested but these sides do not contain one' };
+    }
     return { a, b, c, accurate: true };
   }
 
@@ -128,8 +133,20 @@ function resolveSides(
   if (right) {
     // Treat the two known sides as the legs when both exist; otherwise complete a 3-4-5-free figure.
     if (a && b) return { a, b, c: Math.hypot(a, b), accurate: true };
-    if (a && c) return { a, b: Math.sqrt(Math.max(0, c * c - a * a)) || 1, c, accurate: true };
-    if (b && c) return { a: Math.sqrt(Math.max(0, c * c - b * b)) || 1, b, c, accurate: true };
+    /*
+     * `c` is the hypotenuse opposite the requested right angle at C, so it has to be the longest
+     * side. A hypotenuse that is not longer than a leg is a contradiction in the input, not a
+     * triangle to paper over: the old `|| 1` fallback invented a side and still claimed the figure
+     * was measured, leaving a right-angle square on a corner that was not 90°.
+     */
+    if (a && c) {
+      if (c <= a) return undefined;
+      return { a, b: Math.sqrt(c * c - a * a), c, accurate: true };
+    }
+    if (b && c) {
+      if (c <= b) return undefined;
+      return { a: Math.sqrt(c * c - b * b), b, c, accurate: true };
+    }
     if (a) return { a, b: a, c: a * Math.SQRT2, accurate: true };
     if (b) return { a: b, b, c: b * Math.SQRT2, accurate: true };
     if (c) return { a: c / Math.SQRT2, b: c / Math.SQRT2, c, accurate: true };
@@ -141,6 +158,12 @@ function resolveSides(
   if (a && c) return { a, b: c * 0.8, c, accurate: false };
   if (b && c) return { a: b * 0.8, b, c, accurate: false };
   if (a) return { a, b: a, c: a, accurate: false };
+  /*
+   * A right angle was asked for but no side is a measurement (the legacy label-only form). Honour
+   * the request with a right-triangle sketch: putting the square on the 60° corner of the default
+   * equilateral sketch claimed a right angle the picture did not have.
+   */
+  if (right) return { a: 4, b: 4, c: 4 * Math.SQRT2, accurate: false };
   return { a: 4, b: 4, c: 4, accurate: false };
 }
 
@@ -161,14 +184,13 @@ export function triangleMesh(drawing: Extract<Drawing, { type: 'triangle' }>): M
 
   const angles = anglesFor(a, b, c);
   /**
-   * Where the right angle is. `right: true` means the right angle is the one between sides a and b,
-   * which is vertex C; `angles.C === 90` says the same thing explicitly.
+   * Where the right angle actually is, from the resolved sides. A requested `right: true` (or
+   * `angles.C === 90`) is a claim about the input, not licence to put a square on a corner that is
+   * not 90°: the marker only ever goes where the geometry puts it.
    */
-  const rightVertex: 'A' | 'B' | 'C' | undefined = requestedRight
-    ? 'C'
-    : accurate
-      ? (Math.abs(angles.A - 90) < 1e-6 ? 'A' : Math.abs(angles.B - 90) < 1e-6 ? 'B' : Math.abs(angles.C - 90) < 1e-6 ? 'C' : undefined)
-      : undefined;
+  const rightVertex: 'A' | 'B' | 'C' | undefined = Math.abs(angles.A - 90) < 1e-6
+    ? 'A'
+    : Math.abs(angles.B - 90) < 1e-6 ? 'B' : Math.abs(angles.C - 90) < 1e-6 ? 'C' : undefined;
 
   /*
    * Layout. Vertex C is where sides a and b meet, so it goes at the origin; vertex B is `a` away
@@ -205,14 +227,13 @@ export function triangleMesh(drawing: Extract<Drawing, { type: 'triangle' }>): M
       c: sideText(drawing.sides?.c ?? drawing.c),
     },
     angles,
-    /*
-     * A right angle is claimed either by `right: true` / `angles.C === 90` on the input, or by the
-     * computed angles. The computed ones only count when the figure came from real measurements:
-     * a sketch's angles are invented, so they must not silently turn into a 90-degree claim.
-     */
     rightAt: rightVertex,
-    right: Boolean(requestedRight)
-      || (accurate && (Math.abs(angles.A - 90) < 1e-6 || Math.abs(angles.B - 90) < 1e-6 || Math.abs(angles.C - 90) < 1e-6)),
+    /*
+     * The marker is drawn only where the resolved sides really make a 90° corner. An explicit
+     * `right: true` on a label-only figure is honoured with a right-triangle sketch, so it counts
+     * even though that sketch is not measured; an invented angle on an ordinary sketch does not.
+     */
+    right: rightVertex !== undefined && (accurate || requestedRight),
     accurate,
   };
 }
@@ -267,8 +288,8 @@ export function unitsScale(spans: number[]): number {
 /**
  * Places a shape at a fixed pixels-per-unit scale, centred in the box.
  *
- * Unlike `fitToBox`, this is not normalised: passing the same scale for two figures makes their
- * drawn sizes comparable, which is the whole point of a scale drawing.
+ * This is not normalised: passing the same scale for two figures makes their drawn sizes
+ * comparable, which is the whole point of a scale drawing.
  */
 export function placeWithScale(
   points: Point[],
@@ -285,27 +306,6 @@ export function placeWithScale(
     x: offsetX + (p.x - minX) * scale,
     y: box.height - offsetY - (p.y - minY) * scale,
   });
-}
-
-/** Scales points into a view box with padding, preserving aspect ratio (so circles stay round). */
-export function fitToBox(points: Point[], box: { width: number; height: number; pad: number }) {
-  const minX = Math.min(...points.map(p => p.x));
-  const maxX = Math.max(...points.map(p => p.x));
-  const minY = Math.min(...points.map(p => p.y));
-  const maxY = Math.max(...points.map(p => p.y));
-  const spanX = maxX - minX || 1;
-  const spanY = maxY - minY || 1;
-  const scale = Math.min((box.width - box.pad * 2) / spanX, (box.height - box.pad * 2) / spanY);
-  const offsetX = (box.width - spanX * scale) / 2;
-  const offsetY = (box.height - spanY * scale) / 2;
-  return {
-    scale,
-    /** Maps model coordinates to view-box coordinates. y is flipped so maths orientation is upright. */
-    map: (p: Point): Point => ({
-      x: offsetX + (p.x - minX) * scale,
-      y: box.height - offsetY - (p.y - minY) * scale,
-    }),
-  };
 }
 
 /**

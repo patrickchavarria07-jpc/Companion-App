@@ -158,15 +158,20 @@ type PlotCurve = { points: [number, number][] } | { expression: string; from?: n
 function deriveXRange(curves: PlotCurve[] | undefined, samples: [number, number][] | undefined): [number, number] | undefined {
   const starts: number[] = [];
   const ends: number[] = [];
+  /** Sample x values, from `points` curves and the legacy top-level list alike. */
+  const sampleXs: number[] = [];
   for (const curve of curves ?? []) {
     if ('expression' in curve) {
       if (typeof curve.from === 'number' && Number.isFinite(curve.from)) starts.push(curve.from);
       if (typeof curve.to === 'number' && Number.isFinite(curve.to)) ends.push(curve.to);
+    } else {
+      for (const [px] of curve.points) sampleXs.push(px);
     }
   }
-  if (!starts.length && !ends.length && samples?.length) {
-    starts.push(Math.min(...samples.map(sample => sample[0])));
-    ends.push(Math.max(...samples.map(sample => sample[0])));
+  for (const [px] of samples ?? []) sampleXs.push(px);
+  if (sampleXs.length) {
+    starts.push(Math.min(...sampleXs));
+    ends.push(Math.max(...sampleXs));
   }
   // Nothing stated anywhere: a sensible default window rather than a rejected figure.
   const lo = starts.length ? Math.min(...starts) : -5;
@@ -178,12 +183,15 @@ function deriveXRange(curves: PlotCurve[] | undefined, samples: [number, number]
 
 function parseCurve(value: unknown): boolean {
   if (!record(value)) return false;
+  /*
+   * Unrecognised curve fields are ignored, not fatal. `label` is the common one — a model writing
+   * "label": "y = x^2 - 3x + 1" beside each curve is being helpful, and used to lose the figure. The
+   * dangerous-name blocklist applies to both curve forms, so a `points` curve cannot smuggle one in
+   * either.
+   */
+  const allowed = 'expression' in value ? ['expression', 'from', 'to', 'label'] : ['points'];
+  if (hasDangerousKey(value, allowed)) return false;
   if ('expression' in value) {
-    /*
-     * Unrecognised curve fields are ignored, not fatal. `label` is the common one — a model writing
-     * "label": "y = x^2 - 3x + 1" beside each curve is being helpful, and used to lose the figure.
-     */
-    if (hasDangerousKey(value, ['expression', 'from', 'to', 'label'])) return false;
     if (value.label !== undefined && !text(value.label, 80)) delete value.label;
     if (!text(value.expression, 200) || !compileExpression(value.expression)) return false;
     if (!optionalText(value.from, 24) && !number(value.from)) return false;
@@ -284,11 +292,14 @@ export function parseDrawing(source: string): Drawing | undefined {
           if (!derived) return undefined;
           v.xRange = derived;
         }
-        if (v.points !== undefined && v.yRange !== undefined) {
+        if (v.yRange !== undefined) {
           const [xmin, xmax] = v.xRange as [number, number];
           const [ymin, ymax] = v.yRange as [number, number];
-          const samples = v.points as [number, number][];
-          if (!samples.every(p => p[0] >= xmin && p[0] <= xmax && p[1] >= ymin && p[1] <= ymax)) return undefined;
+          const samples: [number, number][] = [
+            ...(v.points as [number, number][] | undefined ?? []),
+            ...((v.curves as PlotCurve[] | undefined) ?? []).flatMap(curve => ('expression' in curve ? [] : curve.points)),
+          ];
+          if (samples.length && !samples.every(p => p[0] >= xmin && p[0] <= xmax && p[1] >= ymin && p[1] <= ymax)) return undefined;
         }
         break;
       }

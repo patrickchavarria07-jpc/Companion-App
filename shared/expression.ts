@@ -67,6 +67,9 @@ function tokenize(source: string): Token[] {
     if (number) {
       const value = Number(number[0]);
       if (!Number.isFinite(value)) throw new Reject('number out of range');
+      // `1e` is an incomplete literal, not `1 × e`. Without this the exponent is dropped and the
+      // constant `e` is silently read into the plot.
+      if (/^[eE]/.test(rest.slice(number[0].length))) throw new Reject('incomplete exponent');
       tokens.push({ kind: 'number', value });
       index += number[0].length;
       continue;
@@ -352,6 +355,32 @@ export function autoYRange(expressions: Expression[], from: number, to: number):
   // The curve's own extent, with the same proportion of padding as the percentile window got.
   if (trueHigh > high && trueHigh - high < window * 4) high = trueHigh + (trueHigh - trueLow) * 0.06;
   if (trueLow < low && low - trueLow < window * 4) low = trueLow - (trueHigh - trueLow) * 0.06;
+  if (!Number.isFinite(low) || !Number.isFinite(high) || high - low < 1e-9) return undefined;
+  return [Number(low.toPrecision(6)), Number(high.toPrecision(6))];
+}
+
+/**
+ * A padded window covering raw samples, for plots whose y values are supplied rather than evaluated.
+ *
+ * Expression curves are fitted with percentiles so an asymptote does not flatten the picture; samples
+ * are the data itself, so their true extremes are the window (with the same padding and the same
+ * constant-data guard). A point-only plot used to fall back to `[-5, 5]`, which put ordinary data off
+ * the top of the frame.
+ */
+export function samplesYRange(samples: [number, number][]): [number, number] | undefined {
+  const values = samples.map(([, value]) => value).filter(plottable);
+  if (!values.length) return undefined;
+  let low = Math.min(...values);
+  let high = Math.max(...values);
+  if (high - low < 1e-6) {
+    const centre = values[0];
+    const span = Math.max(1, Math.abs(centre) * 0.2);
+    low = centre - span;
+    high = centre + span;
+  }
+  const pad = (high - low) * 0.12;
+  low -= pad;
+  high += pad;
   if (!Number.isFinite(low) || !Number.isFinite(high) || high - low < 1e-9) return undefined;
   return [Number(low.toPrecision(6)), Number(high.toPrecision(6))];
 }
