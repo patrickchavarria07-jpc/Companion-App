@@ -271,6 +271,10 @@ textarea { resize: vertical; }
 .settings label { display: grid; gap: 4px; font-size: 12px; }
 .settings label.check { display: flex; align-items: center; }
 .settings .hint { margin: 0; }
+.gemini-model-options { display: grid; gap: 5px; font-size: 12px; }
+.gemini-model-options ul { list-style: none; display: grid; gap: 4px; margin: 0; padding: 0; }
+.gemini-model-options button { width: 100%; padding: 6px 8px; text-align: left; font: inherit; }
+.gemini-model-options button[aria-pressed="true"] { border-color: var(--accent); }
 .settings-actions { display: flex; align-items: center; gap: 8px; }
 .settings code { font-family: ui-monospace, 'Cascadia Code', Consolas, monospace; font-size: 11px; }
 .chats { flex: 1; min-height: 0; padding: 5px 16px 16px; overflow: auto; display: flex; flex-direction: column; gap: 8px; }
