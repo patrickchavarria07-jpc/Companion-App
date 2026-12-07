@@ -89,7 +89,7 @@ describe('useReveal at the end of a turn', () => {
       document.body.replaceChildren(node);
       let latest: Snap = { shown: 0, streaming: false, ending: false };
       function Probe({ answer, busy }: { answer: string; busy: boolean }) {
-        const { text, streaming, ending } = useReveal(answer, busy, 20); // slowest setting
+        const { text, streaming, ending } = useReveal(answer, busy, { speed: 20 }); // slowest setting
         latest = { shown: text.length, streaming, ending };
         return null;
       }

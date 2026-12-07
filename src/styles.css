@@ -251,10 +251,10 @@ button:focus-visible, input:focus-visible, textarea:focus-visible, select:focus-
 .message.assistant .markdown h3, .message.assistant .markdown h4 { font-family: var(--font-ui); letter-spacing: -.01em; }
 .message.assistant .markdown code, .message.assistant .markdown pre { font-family: var(--font-mono); }
 /*
- * While a finished reply is still being revealed, the committed copy of it is held back so the same
- * text never shows twice. It inherits the reveal's layout so the handover doesn't shift the page.
+ * A finished reply whose reveal is still catching up is painted in its own message, so the text
+ * animates where the reply belongs. Its tools stay available while the rest of it arrives.
  */
-.message.reveal-handoff { visibility: hidden; }
+.message.reveal-handoff .message-tools { opacity: .55; }
 /* The reply being streamed fades in once, then the text eases in via the smooth reveal. */
 .message.streaming { animation: message-fade .3s ease-out both; }
 @keyframes message-fade {

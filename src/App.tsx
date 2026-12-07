@@ -329,6 +329,7 @@ export default function App() {
           messages={chat.messages}
           answer={chat.answer}
           busy={busy}
+          turnId={chat.turnId}
           revealSpeed={settings?.revealSpeed}
           motion={settings?.motion}
           empty={(
