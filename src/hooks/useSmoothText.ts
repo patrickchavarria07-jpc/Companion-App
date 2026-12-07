@@ -4,19 +4,6 @@ import { defaultMotionMode, defaultRevealSpeed, type MotionMode, type RevealSpee
 /** Longest a single frame may reveal for, so a stalled frame can't dump a whole reply at once. */
 const maxFrameSeconds = 1 / 24;
 /**
- * After a turn ends, a slow reveal may hold the transcript for at most this long before it starts
- * to speed up. Without a limit the slowest setting could keep a long reply unrevealed for a minute.
- */
-const maxTailMs = 4000;
-/**
- * The fastest the reveal may accelerate to at the end of a turn. Deliberately not a jump: the pace
- * climbs smoothly towards it, so a reply finishes sooner without the text suddenly running away —
- * "slow, slow, then suddenly fast" is exactly the complaint this replaced.
- */
-const hurrySpeed = 200;
-/** How quickly the end-of-turn pace climbs, in characters per second squared. */
-const hurryRamp = 60;
-/**
  * How many characters of `target` to reveal across a second of elapsed time.
  *
  * `speed` is the reading pace in characters per second, and the reveal paints at exactly that pace
@@ -25,8 +12,10 @@ const hurryRamp = 60;
  * reveal to twice the pace for the rest of the reply, so "Novel" started slow and then quietly ran
  * fast. Choosing a pace has to mean the whole reply arrives at that pace.
  *
- * A long reply is not held hostage to that, because the pace is raised deliberately after the turn
- * ends (see `hurrySpeed` in `useReveal`) — a bounded, visible exception rather than a silent one.
+ * Nothing accelerates either: a finished turn used to speed up after a few seconds so a slow setting
+ * couldn't hold a long reply for a minute, but in practice that is precisely how "choose Novel, get
+ * slow then fast" happens. The pace you pick is the pace, all the way to the last character. Anyone
+ * who wants it quicker a few seconds in can pick a faster preset.
  *
  * The step is computed from elapsed time rather than a frame count, so the pace is identical on
  * 60 Hz and 120 Hz displays and after a slow frame. It may legitimately be zero on a frame shorter
@@ -227,7 +216,6 @@ export function useReveal(
    * transcript for the length of the animation.
    */
   const [heldId, setHeldId] = useState('');
-  const [hurry, setHurry] = useState(false);
 
   // Keep the last non-empty answer, so clearing it at the end of a turn doesn't blank the reveal.
   useEffect(() => {
@@ -242,32 +230,9 @@ export function useReveal(
 
   const endStreaming = !busy;
 
-  // Keep revealing while busy, and while an ended turn still has text left to reveal.
-  // Once the turn has ended, don't let a slow setting hold the transcript for long.
-  useEffect(() => {
-    if (!endStreaming || !held) {
-      setHurry(false);
-      return;
-    }
-    const timer = setTimeout(() => setHurry(true), maxTailMs);
-    return () => clearTimeout(timer);
-  }, [endStreaming, held]);
-
-  /*
-   * The pace for the reply being revealed. Normally the chosen speed, exactly. When a slow setting is
-   * holding a finished turn's text back for a long time, the pace ramps up over a second or two to
-   * `hurrySpeed` instead of jumping — the same reply cannot go from a crawl to a sprint in one frame.
-   */
-  const [pace, setPace] = useState<number>(speed);
-  useEffect(() => { setPace(speed); }, [speed, turnId]);
-  useEffect(() => {
-    if (!hurry || pace >= hurrySpeed) return;
-    const timer = setInterval(() => {
-      setPace(current => Math.min(hurrySpeed, current + hurryRamp / 10));
-    }, 100);
-    return () => clearInterval(timer);
-  }, [hurry, pace]);
-  const status = useSmoothTextStatus(held, busy || (endStreaming && held.length > 0), pace as RevealSpeed, motion);
+  // Keep revealing while busy, and while an ended turn still has text left to reveal. The pace is
+  // the chosen one throughout — a turn ending changes nothing about how fast the text arrives.
+  const status = useSmoothTextStatus(held, busy || (endStreaming && held.length > 0), speed, motion);
 
   const caughtUp = status.text.length >= held.length;
   const ending = endStreaming && held.length > 0 && !caughtUp;
