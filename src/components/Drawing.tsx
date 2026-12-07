@@ -6,6 +6,7 @@ import { isMeasurement, placeWithScale, sideText, ticks, trim, triangleMesh, uni
 
 /** All geometry is computed by the app. Text is escaped by React; no model markup is used. */
 export function Drawing({ diagram }: { diagram: Drawing }) {
+  const width = diagram.type === 'flowchart' ? flowchartWidth(diagram) : 480;
   const height = diagram.type === 'flowchart' ? flowchartHeight(diagram)
     : diagram.type === 'plot' ? plotHeight(diagram)
     : diagram.type === 'circle' ? circleHeight(diagram)
@@ -15,7 +16,7 @@ export function Drawing({ diagram }: { diagram: Drawing }) {
   const description = describe(diagram);
   return (
     <figure className="app-diagram">
-      <svg viewBox={`0 0 480 ${height}`} role="img" aria-label={description}>
+      <svg viewBox={`0 0 ${width} ${height}`} role="img" aria-label={description}>
         <title>{description}</title>
         {diagram.type === 'triangle' && <Triangle diagram={diagram} />}
         {diagram.type === 'circle' && <Circle diagram={diagram} />}
@@ -410,8 +411,13 @@ function rectangleHeight(diagram: Extract<Drawing, { type: 'rectangle' }>): numb
 function Rectangle({ diagram }: { diagram: Extract<Drawing, { type: 'rectangle' }> }) {
   const size = rectangleSize(diagram);
   const box = { width: 480, height: rectangleHeight(diagram) };
-  const widthLabel = diagram.width ? sideText(diagram.width) : diagram.widthLabel ?? 'w';
-  const heightLabel = diagram.height ? sideText(diagram.height) : diagram.heightLabel ?? 'h';
+  /*
+   * Label each side with what it measures. A side the model gave as a number uses that number, but a
+   * side the app *worked out* — width 8 with area 24 giving a height of 3 — has to show the 3, not a
+   * bare "h": the figure knows the value, and hiding it makes the drawing less useful than the text.
+   */
+  const widthLabel = diagram.width ? sideText(diagram.width) : size ? trim(size.width, 4) : diagram.widthLabel ?? 'w';
+  const heightLabel = diagram.height ? sideText(diagram.height) : size ? trim(size.height, 4) : diagram.heightLabel ?? 'h';
   if (!size) {
     // Nothing measurable: the old fixed sketch, still labelled.
     return (
@@ -569,10 +575,25 @@ function listCurves(diagram: Extract<Drawing, { type: 'plot' }>): string[] {
 /* ----------------------------------------------------------------- flowchart */
 
 const flowNode = { width: 236, height: 46, gap: 52, decisionHeight: 64 };
+/** Narrowest a horizontal chart's node may get before its label stops being readable. */
+const FLOW_MIN_WIDTH = 120;
 
 function flowchartHeight(diagram: Extract<Drawing, { type: 'flowchart' }>): number {
   if (diagram.direction === 'right') return 320;
   return Math.max(220, diagram.nodes.length * (flowNode.height + flowNode.gap) + 80);
+}
+
+/**
+ * Width of a horizontal flowchart's row.
+ *
+ * Each node needs `FLOW_MIN_WIDTH` to hold a readable label, so a wide chart is given a wider view box
+ * rather than narrower boxes. The frame grows; the drawings keep their aspect because the SVG scales.
+ */
+function flowchartWidth(diagram: Extract<Drawing, { type: 'flowchart' }>): number {
+  if (diagram.direction !== 'right') return 480;
+  // Each cell has to hold a box of at least `FLOW_MIN_WIDTH` plus the gap either side of it.
+  const needed = 60 + diagram.nodes.length * (FLOW_MIN_WIDTH + 12);
+  return Math.max(480, Math.min(1200, needed));
 }
 
 type Box = { x: number; y: number; width: number; height: number };
@@ -590,14 +611,26 @@ function Flowchart({ diagram }: { diagram: Extract<Drawing, { type: 'flowchart' 
   const horizontal = diagram.direction === 'right';
   const boxes = new Map<string, Box>();
   const columnCount = diagram.nodes.length;
+  const rowWidth = flowchartWidth(diagram);
 
   diagram.nodes.forEach((node, index) => {
     const height = node.shape === 'decision' ? flowNode.decisionHeight : flowNode.height;
     if (horizontal) {
-      // Left to right: one row, sized to fit however many nodes there are.
-      const step = (480 - 60) / Math.max(1, columnCount);
-      const width = Math.min(flowNode.width, step - 12);
-      boxes.set(node.id, { x: 30 + step * index + (step - width) / 2, y: 150 - height / 2, width, height });
+      /*
+       * Left to right, on an evenly spaced grid. One cell per node across the row; the box inside the
+       * cell is capped at `flowNode.width`, and never narrower than `FLOW_MIN_WIDTH` so its label stays
+       * readable — with ten nodes an even split left 30 px boxes holding 100 px of text. When even the
+       * floored width would not fit, the view box is widened (see `flowchartWidth`) rather than letting
+       * boxes overlap.
+       */
+      const cell = (rowWidth - 60) / Math.max(1, columnCount);
+      const width = Math.max(Math.min(flowNode.width, cell - 12), Math.min(FLOW_MIN_WIDTH, cell - 12));
+      boxes.set(node.id, {
+        x: 30 + cell * index + (cell - width) / 2,
+        y: 150 - height / 2,
+        width,
+        height,
+      });
     } else {
       boxes.set(node.id, { x: 240 - flowNode.width / 2, y: 44 + index * (flowNode.height + flowNode.gap), width: flowNode.width, height });
     }
@@ -705,7 +738,15 @@ function Flowchart({ diagram }: { diagram: Extract<Drawing, { type: 'flowchart' 
       {diagram.nodes.map(node => {
         const box = boxOf(node.id);
         const centre = { x: box.x + box.width / 2, y: box.y + box.height / 2 };
-        const lines = nodeLines(node.label, node.shape === 'decision' ? 20 : 22);
+        /*
+         * Wrap to the width this box actually got. A horizontal chart can hand a node 120 px, where 22
+         * characters would run straight out of it.
+         */
+        const perLine = Math.max(8, Math.floor((box.width - 16) / 7.2));
+        const lines = nodeLines(node.label, Math.min(node.shape === 'decision' ? 20 : 22, perLine));
+        // Long lines shrink to fit as well, so a word that cannot wrap still stays inside the box.
+        const longest = Math.max(...lines.map(line => line.length), 1);
+        const fontSize = Math.min(13, Math.max(9, ((box.width - 12) / longest) / 0.56));
         if (node.shape === 'decision') {
           const points = [
             `${centre.x},${box.y}`,
@@ -716,7 +757,7 @@ function Flowchart({ diagram }: { diagram: Extract<Drawing, { type: 'flowchart' 
           return (
             <g key={node.id}>
               <polygon className="flow-node flow-decision" points={points} />
-              <text className="flow-node-label" textAnchor="middle">
+              <text className="flow-node-label" textAnchor="middle" fontSize={Math.min(fontSize, 11)}>
                 {lines.map((line, i) => (
                   <tspan key={i} x={centre.x} y={centre.y + (lines.length === 1 ? 5 : -3 + i * 16)}>{line}</tspan>
                 ))}
@@ -727,7 +768,7 @@ function Flowchart({ diagram }: { diagram: Extract<Drawing, { type: 'flowchart' 
         return (
           <g key={node.id}>
             <rect className="flow-node" x={box.x} y={box.y} width={box.width} height={box.height} rx="10" />
-            <text className="flow-node-label" textAnchor="middle">
+            <text className="flow-node-label" textAnchor="middle" fontSize={fontSize}>
               {lines.map((line, i) => (
                 <tspan key={i} x={centre.x} y={centre.y + (lines.length === 1 ? 5 : -3 + i * 16)}>{line}</tspan>
               ))}

@@ -721,3 +721,37 @@ describe('audit defects stay fixed', () => {
     expect(note({ type: 'rectangle', width: 8, height: 2, perimeter: 20 })).toContain('Drawn to scale');
   });
 });
+
+describe('horizontal flowcharts stay legible as they get longer', () => {
+  /** Average advance width per character for the diagram font stack, in em. */
+  const ADVANCE = 0.56;
+
+  const measure = (count: number) => {
+    const nodes = Array.from({ length: count }, (_, index) => ({ id: `n${index}`, label: 'Decision point' }));
+    const edges = Array.from({ length: count - 1 }, (_, index) => ({ from: `n${index}`, to: `n${index + 1}` }));
+    const html = render({ type: 'flowchart', direction: 'right', nodes, edges });
+    const view = /viewBox="0 0 ([\d.]+) ([\d.]+)"/.exec(html)!;
+    const boxes = [...html.matchAll(/<rect class="flow-node" x="([\d.]+)" y="[\d.]+" width="([\d.]+)"/g)]
+      .map(m => ({ x: +m[1], width: +m[2] }));
+    const fonts = [...html.matchAll(/<text class="flow-node-label"[^>]*font-size="([\d.]+)"/g)].map(m => +m[1]);
+    const lines = [...html.matchAll(/<tspan[^>]*>([^<]*)</g)].map(m => m[1]);
+    return { width: +view[1], boxes, fonts, lines };
+  };
+
+  it('keeps every label inside its box and the boxes inside the frame', () => {
+    // An even split used to leave 30 px boxes holding 100 px of text, with no wrapping and no scaling.
+    for (const count of [2, 3, 4, 6, 8, 10]) {
+      const { width, boxes, fonts, lines } = measure(count);
+      const widest = Math.max(...lines.map(line => line.length)) * Math.min(...fonts) * ADVANCE;
+      for (const box of boxes) {
+        expect(widest, `${count} nodes: label ${widest.toFixed(0)}px in a ${box.width.toFixed(0)}px box`).toBeLessThanOrEqual(box.width - 8);
+        expect(box.x).toBeGreaterThanOrEqual(0);
+        expect(box.x + box.width).toBeLessThanOrEqual(width);
+      }
+      // Boxes must not overlap: a label written over its neighbour is not readable either.
+      for (let index = 1; index < boxes.length; index++) {
+        expect(boxes[index].x).toBeGreaterThanOrEqual(boxes[index - 1].x + boxes[index - 1].width - 0.5);
+      }
+    }
+  });
+});
