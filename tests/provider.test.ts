@@ -2,7 +2,7 @@ import { afterEach, describe, expect, it, vi } from 'vitest';
 import {
   buildRequest, customEndpoint, ollamaBaseUrl, visionHint, ollamaContextSize, providerError, ProviderTimeoutError, streamReply,
 } from '../electron/provider';
-import type { Message, Provider } from '../shared/protocol';
+import { models, type Message, type Provider } from '../shared/protocol';
 
 const messages: Message[] = [{ role: 'user', content: 'Hello' }];
 const settings = (provider: Provider, systemPrompt = 'Be helpful') => ({ provider, model: 'test-model', systemPrompt });
@@ -88,7 +88,8 @@ describe('buildRequest', () => {
     });
   });
 
-  it.each(['gemini-3.5-flash', 'models/gemini-3.5-flash'])('requests low thinking for %s', model => {
+  // Referenced from the default model so a version bump can't silently stop this being exercised.
+  it.each([models.gemini, `models/${models.gemini}`])('requests low thinking for %s', model => {
     const request = buildRequest({ ...settings('gemini'), model }, key, messages);
     expect(request.body).toMatchObject({
       generationConfig: { thinkingConfig: { thinkingLevel: 'LOW' } },

@@ -1,6 +1,6 @@
 import { useEffect, useState, type FormEvent } from 'react';
 import {
-  envKeyName, models, requiresApiKey, usesApiKey, type KeySource, type Provider, type SavedPrompt, type Settings,
+  envKeyName, geminiModelOptions, models, requiresApiKey, usesApiKey, type KeySource, type Provider, type SavedPrompt, type Settings,
 } from '../shared/protocol';
 import { api, errorText, providerNames } from './api';
 import { ThemeSettings } from './components/ThemeSettings';
@@ -8,13 +8,6 @@ import type { Theme } from '../shared/themes';
 import { defaultMotionMode, defaultRevealSpeed, type MotionMode, type RevealSpeed } from '../shared/protocol';
 import { RevealSpeedSettings } from './components/RevealSpeedSettings';
 import { PromptSettings } from './components/PromptSettings';
-
-const geminiFreeModels = [
-  'gemini-2.5-flash',
-  'gemini-2.5-flash-lite',
-  'gemini-2.0-flash',
-  'gemini-2.0-flash-lite',
-];
 
 type ProviderDraft = {
   model: string;
@@ -186,14 +179,14 @@ export function SettingsView({
                 onChange={event => patchActive({ model: event.target.value })}
               />
               {provider === 'gemini' && <datalist id="gemini-free-models">
-                {geminiFreeModels.map(model => <option key={model} value={model} />)}
+                {geminiModelOptions.map(model => <option key={model} value={model} />)}
               </datalist>}
             </label>
             {provider === 'gemini' && <>
-              <div className="gemini-model-options" aria-label="Free Gemini model options">
-                <span>Free Gemini model options</span>
+              <div className="gemini-model-options" aria-label="Gemini model options">
+                <span>Gemini model options</span>
                 <ul>
-                  {geminiFreeModels.map(model => (
+                  {geminiModelOptions.map(model => (
                     <li key={model}>
                       <button
                         type="button"
