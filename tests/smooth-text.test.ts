@@ -1,38 +1,55 @@
 import { describe, expect, it } from 'vitest';
-import { revealStep } from '../src/hooks/useSmoothText';
+import { revealChunk, revealStep } from '../src/hooks/useSmoothText';
 
-describe('revealStep', () => {
+const frame = 1 / 60;
+
+describe('revealChunk', () => {
   it('shows nothing when the text is already fully visible', () => {
-    expect(revealStep(40, 40)).toBe(0);
-    expect(revealStep(80, 40)).toBe(0);
+    expect(revealChunk(40, 40, frame)).toBe(0);
+    expect(revealChunk(80, 40, frame)).toBe(0);
   });
 
-  it('never overruns the received text', () => {
+  it('never overruns the text that has arrived', () => {
     for (let target = 1; target < 200; target += 7) {
-      expect(revealStep(0, target)).toBeLessThanOrEqual(target);
+      expect(revealChunk(0, target, frame)).toBeLessThanOrEqual(target);
     }
   });
 
-  it('eases: the step shrinks as the backlog shrinks, and always finishes', () => {
+  it('reveals a little every frame, so the motion never stutters', () => {
+    // Even a one-character trickle moves on the next frame.
+    expect(revealChunk(10, 11, frame)).toBe(1);
+    // And a paragraph arriving at once is spread across many frames, not one.
+    expect(revealChunk(0, 600, frame)).toBeLessThan(600 / 4);
+  });
+
+  it('is time-based: the same elapsed time reveals the same amount at any frame rate', () => {
+    const at60 = revealChunk(0, 1200, frame);
+    // Two frames at 120 Hz cover the same time as one at 60 Hz and reveal a comparable amount.
+    const half = revealChunk(0, 1200, frame / 2);
+    expect(Math.abs(at60 - half * 2)).toBeLessThanOrEqual(4);
+  });
+
+  it('catches up quickly and always finishes', () => {
     let shown = 0;
     const target = 900;
-    let frames = 0;
-    while (shown < target && frames < 400) {
-      shown += revealStep(shown, target);
-      frames++;
+    let seconds = 0;
+    while (shown < target && seconds < 5) {
+      shown += revealChunk(shown, target, frame);
+      seconds += frame;
     }
     expect(shown).toBe(target);
-    // A whole paragraph arriving at once still reveals within ~a second of frames.
-    expect(frames).toBeLessThan(180);
+    // Whole burst of 900 characters lands in about a second and a half — never a long crawl.
+    expect(seconds).toBeLessThan(2);
   });
 
-  it('keeps small arrivals moving rather than stalling', () => {
-    expect(revealStep(0, 1)).toBe(1);
-    expect(revealStep(0, 6)).toBe(6);
-    expect(revealStep(10, 12)).toBe(2);
+  it('caps a stalled frame so a long pause cannot dump the whole reply', () => {
+    // A slow frame reveals no more than a short frame would: the cap is on elapsed time, not backlog.
+    expect(revealChunk(0, 5000, 10)).toBe(revealChunk(0, 5000, 1 / 24));
+    expect(revealChunk(0, 5000, 10)).toBeLessThan(5000 / 2);
   });
 
-  it('caps bursts so very large jumps do not flash the whole reply', () => {
-    expect(revealStep(0, 1000)).toBeLessThanOrEqual(90);
+  it('keeps the 60 Hz helper in step with the chunk logic', () => {
+    expect(revealStep(0, 300)).toBe(revealChunk(0, 300, frame));
+    expect(revealStep(299, 300)).toBe(1);
   });
 });

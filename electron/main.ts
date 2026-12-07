@@ -20,7 +20,7 @@ import {
   deleteConversation, listConversations, loadConversation, renameConversation, saveConversation, setActiveConversation,
 } from './conversations';
 import { isExternalUrl, isImageExtension, isRequestId, validateAttachmentPath } from './validation';
-import { anchorFromBounds, clampToArea, computeWindowBounds, createPositionStore } from './window-state';
+import { anchorFromBounds, clampToArea, computeWindowBounds, createPositionStore, dockToEdgeSide } from './window-state';
 import {
   appName, appTagline, previousAppName, requiresApiKey, type CaptureChannels, type ChatResult,
 } from '../shared/protocol';
@@ -387,13 +387,10 @@ ipcMain.on('buddy:drag', (event, phase: unknown) => {
         x: raw.x + Math.round(raw.width / 2),
         y: raw.y + Math.round(raw.height / 2),
       });
-      const clamped = clampToArea(raw, { width: raw.width, height: raw.height }, workArea);
-      // Dock the floating companion to the nearest monitor edge after a drag.
-      const left = Math.abs(clamped.x - workArea.x);
-      const right = Math.abs((clamped.x + raw.width) - (workArea.x + workArea.width));
-      clamped.x = left <= right ? workArea.x : workArea.x + workArea.width - raw.width;
-      if (clamped.x !== raw.x || clamped.y !== raw.y) {
-        window.setBounds({ ...clamped, width: raw.width, height: raw.height });
+      // Dock to the nearest side only when released close to it; otherwise stay where it was dropped.
+      const docked = dockToEdgeSide(raw, { width: raw.width, height: raw.height }, workArea);
+      if (docked.x !== raw.x || docked.y !== raw.y) {
+        window.setBounds({ ...docked, width: raw.width, height: raw.height });
       }
       anchorFromWindow();
       rememberPosition();

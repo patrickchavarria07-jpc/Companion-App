@@ -3,7 +3,9 @@ import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { afterEach, beforeEach, describe, expect, it } from 'vitest';
 import { renderBotPng } from '../electron/icon';
-import { anchorFromBounds, clampToArea, computeWindowBounds, createPositionStore } from '../electron/window-state';
+import {
+  anchorFromBounds, clampToArea, computeWindowBounds, createPositionStore, dockDistance, dockToEdgeSide, isNearEdgeSide,
+} from '../electron/window-state';
 
 const area = { x: 0, y: 0, width: 1920, height: 1040 };
 const size = { width: 104, height: 104 };
@@ -28,6 +30,39 @@ describe('clampToArea and window bounds', () => {
       .toEqual({ x: 1700, y: 800 });
     expect(anchorFromBounds({ x: 50, y: 60, width: 104, height: 104 }, size, false))
       .toEqual({ x: 50, y: 60 });
+  });
+
+  it('docks to a side only when released near that edge', () => {
+    // Flush against either edge snaps exactly to it.
+    expect(dockToEdgeSide({ x: 0, y: 300 }, size, area).x).toBe(0);
+    expect(dockToEdgeSide({ x: 1816, y: 300 }, size, area).x).toBe(1816);
+    // Slightly in from the edge still docks.
+    expect(dockToEdgeSide({ x: dockDistance - 1, y: 300 }, size, area).x).toBe(0);
+    expect(dockToEdgeSide({ x: 1816 - (dockDistance - 1), y: 300 }, size, area).x).toBe(1816);
+    // Vertical position is never changed by docking.
+    expect(dockToEdgeSide({ x: 2, y: 640 }, size, area)).toEqual({ x: 0, y: 640 });
+  });
+
+  it('leaves the companion where it was dropped in the middle of the screen', () => {
+    // The old behaviour snapped any drop to the nearest side; the middle must now stay put.
+    for (const x of [200, 700, 960, 1200, 1600]) {
+      expect(dockToEdgeSide({ x, y: 420 }, size, area)).toEqual({ x, y: 420 });
+    }
+    expect(dockToEdgeSide({ x: 960, y: 468 }, size, area)).toEqual({ x: 960, y: 468 });
+  });
+
+  it('stops snapping just past the dock distance', () => {
+    const justOutside = dockDistance + 1;
+    expect(isNearEdgeSide({ x: justOutside, y: 0 }, size, area)).toBe(false);
+    expect(dockToEdgeSide({ x: justOutside, y: 300 }, size, area).x).toBe(justOutside);
+    const rightOutside = { x: area.x + area.width - size.width - justOutside, y: 300 };
+    expect(isNearEdgeSide(rightOutside, size, area)).toBe(false);
+    expect(dockToEdgeSide(rightOutside, size, area)).toEqual(rightOutside);
+  });
+
+  it('keeps an off-screen drop fully visible even when it does not dock', () => {
+    expect(dockToEdgeSide({ x: 5000, y: 300 }, size, area)).toEqual({ x: 1816, y: 300 });
+    expect(dockToEdgeSide({ x: 960, y: -50 }, size, area)).toEqual({ x: 960, y: 0 });
   });
 
   it('renders a valid RGBA PNG icon buffer', () => {
