@@ -330,6 +330,7 @@ export default function App() {
           answer={chat.answer}
           busy={busy}
           revealSpeed={settings?.revealSpeed}
+          motion={settings?.motion}
           empty={(
             <div className="welcome">
               <div className="welcome-avatar"><Bot /></div>

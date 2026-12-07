@@ -139,6 +139,21 @@ export const revealSpeeds = [20, 35, 60, 100, 160, 260] as const;
 export type RevealSpeed = typeof revealSpeeds[number];
 /** The default reveal speed; also the fallback for settings saved before this existed. */
 export const defaultRevealSpeed: RevealSpeed = 100;
+
+/**
+ * Whether the reply reveal is allowed to animate.
+ *
+ * Windows, macOS and GNOME all expose a "reduce motion" / "animation effects" switch, and Electron
+ * reports it through `prefers-reduced-motion`. It used to bypass the reveal entirely — which, on a
+ * machine with animation effects turned off, made the text-speed setting look broken. The text speed
+ * is an explicit choice made in this app, so it now wins by default; 'system' hands the decision
+ * back to the OS for anyone who wants that.
+ */
+export const motionModes = ['on', 'system', 'off'] as const;
+export type MotionMode = typeof motionModes[number];
+export const defaultMotionMode: MotionMode = 'on';
+export const isMotionMode = (value: unknown): value is MotionMode =>
+  typeof value === 'string' && (motionModes as readonly string[]).includes(value);
 export const isRevealSpeed = (value: unknown): value is RevealSpeed =>
   typeof value === 'number' && (revealSpeeds as readonly number[]).includes(value);
 
@@ -147,6 +162,8 @@ export type Settings = {
   theme: Theme;
   /** Characters per second revealed while a reply streams. */
   revealSpeed: RevealSpeed;
+  /** Whether the reveal animates, or follows the OS reduce-motion setting. */
+  motion: MotionMode;
   provider: Provider;
   model: string;
   /** Saved prompts, shared by every provider. */
@@ -168,6 +185,8 @@ export type SettingsUpdate = {
   theme?: Theme;
   /** Omission preserves the saved reveal speed (for older callers). */
   revealSpeed?: RevealSpeed;
+  /** Omission preserves the saved motion setting (for older callers). */
+  motion?: MotionMode;
   provider: Provider;
   model: string;
   /** Replaces the saved prompts when given; left unchanged when omitted. */

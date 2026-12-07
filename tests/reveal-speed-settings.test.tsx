@@ -16,7 +16,7 @@ async function renderSettings(value: number, onChange: (speed: number) => void =
   const container = document.createElement('div');
   document.body.replaceChildren(container);
   const root = createRoot(container);
-  const render = () => act(async () => { root.render(createElement(RevealSpeedSettings, { value: next as never, onChange: speed => { next = speed; onChange(speed); } })); });
+  const render = () => act(async () => { root.render(createElement(RevealSpeedSettings, { value: next as never, motion: 'on', onChange: speed => { next = speed; onChange(speed); }, onMotionChange: () => {} })); });
   await render();
   return { root, container, rerender: render, selected: () => next };
 }

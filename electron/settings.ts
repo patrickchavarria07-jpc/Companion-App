@@ -2,9 +2,9 @@ import { app, safeStorage } from 'electron';
 import { mkdir, readFile, rename, rm, writeFile } from 'node:fs/promises';
 import { dirname, join } from 'node:path';
 import {
-  composeSystemPrompt, defaultPrompt, defaultRevealSpeed, envKeyName, isRevealSpeed, models, promptLimits,
-  providerNames, providers, usesApiKey,
-  type KeySource, type Provider, type RevealSpeed, type SavedPrompt, type Settings,
+  composeSystemPrompt, defaultMotionMode, defaultPrompt, defaultRevealSpeed, envKeyName, isMotionMode,
+  isRevealSpeed, models, promptLimits, providerNames, providers, usesApiKey,
+  type KeySource, type MotionMode, type Provider, type RevealSpeed, type SavedPrompt, type Settings,
 } from '../shared/protocol';
 import { isTheme, type Theme } from '../shared/themes';
 import { customEndpoint, ollamaBaseUrl } from './provider';
@@ -15,6 +15,8 @@ type Config = {
   theme: Theme;
   /** Characters per second revealed while a reply streams. */
   revealSpeed: RevealSpeed;
+  /** Whether the reveal animates, or follows the OS reduce-motion setting. */
+  motion: MotionMode;
   provider: Provider;
   profiles: Partial<Record<Provider, Profile>>;
   /** Saved prompts, shared by all providers. */
@@ -26,7 +28,14 @@ type Config = {
 };
 
 export const settingsPath = () => join(app.getPath('userData'), 'settings.json');
-const defaults = (): Config => ({ theme: 'default', revealSpeed: defaultRevealSpeed, provider: 'gemini', profiles: {}, prompts: [] });
+const defaults = (): Config => ({
+  theme: 'default',
+  revealSpeed: defaultRevealSpeed,
+  motion: defaultMotionMode,
+  provider: 'gemini',
+  profiles: {},
+  prompts: [],
+});
 const invalidPrompts = () => new Error('Your saved prompts could not be saved. Check their names and length, then try again.');
 const promptId = /^[A-Za-z0-9_-]{1,64}$/;
 /** Built-in prompts from earlier versions; a legacy profile holding one of these had no custom prompt. */
@@ -104,6 +113,8 @@ export function parseConfig(value: unknown): Config | undefined {
     theme: isTheme(value.theme) ? value.theme : 'default',
     // Settings saved before this setting existed fall back to the default speed.
     revealSpeed: isRevealSpeed(value.revealSpeed) ? value.revealSpeed : defaultRevealSpeed,
+    // Settings saved before this existed animate: the text speed is an explicit in-app choice.
+    motion: isMotionMode(value.motion) ? value.motion : defaultMotionMode,
     provider: isProvider(value.provider) ? value.provider : 'gemini', profiles: {}, prompts: [],
   };
   const profiles = isRecord(value.profiles) ? value.profiles : {};
@@ -211,6 +222,7 @@ function formatSettings(config: Config, requested?: Provider): Settings {
   return {
     theme: config.theme,
     revealSpeed: config.revealSpeed,
+    motion: config.motion,
     provider,
     model: profile?.model ?? models[provider],
     prompts: config.prompts.map(prompt => ({ ...prompt })),
@@ -232,7 +244,7 @@ export function saveSettings(input: unknown): Promise<Settings> {
   return withLock(async () => {
     if (!isRecord(input)) throw new Error('Enter a valid provider, model, system prompt, and API key.');
     const {
-      provider, model, prompts, activePromptId, apiKey, clearKey, theme, revealSpeed,
+      provider, model, prompts, activePromptId, apiKey, clearKey, theme, revealSpeed, motion,
       tavilyApiKey = '', clearTavilyKey = false, ollamaHost, customBaseUrl, dismissReset = false,
     } = input;
     if (!isProvider(provider) || typeof model !== 'string' || !model.trim() || model.length > 200 ||
@@ -245,6 +257,7 @@ export function saveSettings(input: unknown): Promise<Settings> {
     }
     if (theme !== undefined && !isTheme(theme)) throw new Error('Choose a valid theme.');
     if (revealSpeed !== undefined && !isRevealSpeed(revealSpeed)) throw new Error('Choose a valid text speed.');
+    if (motion !== undefined && !isMotionMode(motion)) throw new Error('Choose a valid text motion option.');
     let nextPrompts: SavedPrompt[] | undefined;
     if (prompts !== undefined) {
       if (!Array.isArray(prompts) || prompts.length > promptLimits.count) throw invalidPrompts();
@@ -273,6 +286,7 @@ export function saveSettings(input: unknown): Promise<Settings> {
 
     if (theme !== undefined) config.theme = theme;
     if (revealSpeed !== undefined) config.revealSpeed = revealSpeed;
+    if (motion !== undefined) config.motion = motion;
     config.provider = provider;
     config.profiles[provider] = { model: model.trim(), key };
     if (nextPrompts) config.prompts = nextPrompts;
