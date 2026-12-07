@@ -68,8 +68,8 @@ describe('revealChunk', () => {
       }
       return seconds;
     };
-    // Once a burst is larger than `burstFloor` it is worked through at the burst rate, so the
-    // presets converge for very large backlogs; the ordering is what matters, and it must hold.
+    // Each preset works through a large backlog at its own pace, so a slower setting always takes
+    // longer. (A catch-up rate used to make every preset converge on the same speed.)
     const times = [20, 35, 60, 100, 160, 260].map(speed => timeFor(speed));
     for (let i = 1; i < times.length; i++) expect(times[i]).toBeLessThanOrEqual(times[i - 1]);
     expect(times[0]).toBeGreaterThan(times.at(-1)!);
