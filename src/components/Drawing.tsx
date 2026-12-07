@@ -97,61 +97,101 @@ function Triangle({ diagram }: { diagram: Extract<Drawing, { type: 'triangle' }>
   // a scale drawing has to mean. Sizes are capped so a very large figure still fits its box.
   const { a, b, c } = mesh.lengths;
   const scale = unitsScale([Math.max(a, b, c)]);
-  const place = placeWithScale(mesh.points, scale, triangleBox);
-  const [A, B, C] = mesh.points.map(place) as [{ x: number; y: number }, { x: number; y: number }, { x: number; y: number }];
+  const place = placeWithScale([mesh.vertices.A, mesh.vertices.B, mesh.vertices.C], scale, triangleBox);
+  const A = place(mesh.vertices.A);
+  const B = place(mesh.vertices.B);
+  const C = place(mesh.vertices.C);
   const centre = { x: (A.x + B.x + C.x) / 3, y: (A.y + B.y + C.y) / 3 };
   /** Pushes a label away from the shape's centre, so it sits outside the figure. */
-  const outside = (from: { x: number; y: number }, to: { x: number; y: number }, gap = 22) => {
+  const outside = (from: { x: number; y: number }, to: { x: number; y: number }, gap = 24) => {
     const mid = { x: (from.x + to.x) / 2, y: (from.y + to.y) / 2 };
     const dx = mid.x - centre.x, dy = mid.y - centre.y;
     const length = Math.hypot(dx, dy) || 1;
     return { x: mid.x + (dx / length) * gap, y: mid.y + (dy / length) * gap };
   };
-  const labelA = outside(A, B); // side a runs A→B
-  const labelB = outside(A, C); // side b runs A→C
-  const labelC = outside(B, C); // side c runs B→C
+  // Side a is opposite vertex A, so it runs B→C. Getting these pairings from the angle the model
+  // gave (angles are named after the opposite side) keeps every label on the edge it measures.
+  const sideA = { from: B, to: C, label: mesh.labels.a };
+  const sideB = { from: A, to: C, label: mesh.labels.b };
+  const sideC = { from: A, to: B, label: mesh.labels.c };
+  const sides = [sideA, sideB, sideC];
+  const rightAt = mesh.rightAt ? { A, B, C }[mesh.rightAt] : undefined;
   return (
     <>
       <polygon className="triangle-face" points={[A, B, C].map(p => `${p.x},${p.y}`).join(' ')} />
       <path className="triangle-outline" d={`M ${A.x} ${A.y} L ${B.x} ${B.y} L ${C.x} ${C.y} Z`} />
-      <text {...fitLabel(mesh.labels.a, 10, 90)} x={labelA.x} y={labelA.y} textAnchor="middle">{mesh.labels.a}</text>
-      <text {...fitLabel(mesh.labels.b, 10, 90)} x={labelB.x} y={labelB.y} textAnchor="middle">{mesh.labels.b}</text>
-      <text {...fitLabel(mesh.labels.c, 10, 90)} x={labelC.x} y={labelC.y} textAnchor="middle">{mesh.labels.c}</text>
-      {mesh.right && <RightAngleMarker at={rightAngleVertex(mesh.angles, A, B, C)} from={A} to={B} />}
+      {sides.map(side => {
+        const at = outside(side.from, side.to);
+        return (
+          <text key={side.label} {...fitLabel(side.label, 10, 90)} x={at.x} y={at.y} textAnchor="middle">{side.label}</text>
+        );
+      })}
+      {mesh.right && rightAt && <RightAngleMarker at={rightAt} vertices={[A, B, C]} />}
+      {/*
+        The computed interior angles, printed inside each corner. This is what makes the figure
+        checkable: a reader can see that the right angle really is 90 and the others really are the
+        values the law of cosines give.
+
+        Only for a figure drawn from real measurements. A label-only sketch has made-up proportions,
+        so printing "60°" on it would be stating a fact the picture does not support.
+      */}
+      {mesh.accurate && [
+        { vertex: A, angle: mesh.angles.A },
+        { vertex: B, angle: mesh.angles.B },
+        { vertex: C, angle: mesh.angles.C },
+      ].map(({ vertex, angle }) => {
+        const others = [A, B, C].filter(p => p !== vertex);
+        const at = angleLabel(vertex, others[0], others[1], angle);
+        return at ? <text className="triangle-angles" key={at.text} x={at.x} y={at.y} textAnchor="middle">{at.text}</text> : null;
+      })}
     </>
   );
 }
 
-/** The vertex whose angle is a right angle, so the square marker lands on the correct corner. */
-function rightAngleVertex(
-  angles: { A: number; B: number; C: number },
-  A: { x: number; y: number }, B: { x: number; y: number }, C: { x: number; y: number },
-) {
-  const nearest = Math.min(Math.abs(angles.A - 90), Math.abs(angles.B - 90), Math.abs(angles.C - 90));
-  // Vertex A is opposite side a, and so on: angle A sits at vertex A.
-  if (Math.abs(angles.A - 90) === nearest) return A;
-  if (Math.abs(angles.B - 90) === nearest) return B;
-  return C;
-}
-
-/** Marks a right-angle corner with the usual small square. */
-function RightAngleMarker({ at, from, to }: { at: { x: number; y: number }; from: { x: number; y: number }; to: { x: number; y: number } }) {
-  const size = 15;
+/**
+ * Marks a right-angle corner with the usual small square.
+ *
+ * The two legs are the directions from the corner to the other two vertices, so the marker sits
+ * inside the triangle regardless of which corner is the right angle.
+ */
+function RightAngleMarker({ at, vertices }: { at: { x: number; y: number }; vertices: { x: number; y: number }[] }) {
+  const size = 16;
   const unit = (p: { x: number; y: number }) => {
     const dx = p.x - at.x, dy = p.y - at.y;
     const length = Math.hypot(dx, dy) || 1;
     return { x: (dx / length) * size, y: (dy / length) * size };
   };
-  // The legs are whichever two of the three points are not the right-angle vertex.
-  const others = [from, to].filter(p => p !== at);
-  const u = unit(others[0]);
-  const v = unit(others[1] ?? others[0]);
+  const legs = vertices.filter(vertex => Math.hypot(vertex.x - at.x, vertex.y - at.y) > 1e-6);
+  if (legs.length < 2) return null;
+  // Anchoring the sweep relative to the legs' actual directions keeps the square inside the corner
+  // whichever vertex is the right angle.
+  const u = unit(legs[0]);
+  const v = unit(legs[1]);
   return (
     <path
       className="triangle-angle"
       d={`M ${at.x + u.x} ${at.y + u.y} L ${at.x + u.x + v.x} ${at.y + u.y + v.y} L ${at.x + v.x} ${at.y + v.y}`}
     />
   );
+}
+
+/** Writes the interior angle at a vertex, just inside the corner, when there is room for it. */
+function angleLabel(vertex: { x: number; y: number }, first: { x: number; y: number }, second: { x: number; y: number }, degrees: number) {
+  const unit = (p: { x: number; y: number }) => {
+    const dx = p.x - vertex.x, dy = p.y - vertex.y;
+    const length = Math.hypot(dx, dy) || 1;
+    return { x: dx / length, y: dy / length };
+  };
+  const u = unit(first), v = unit(second);
+  const bisector = { x: u.x + v.x, y: u.y + v.y };
+  const length = Math.hypot(bisector.x, bisector.y);
+  // A straight angle (or a degenerate corner) has no usable bisector.
+  if (length < 1e-3) return undefined;
+  return {
+    x: vertex.x + (bisector.x / length) * 34,
+    y: vertex.y + (bisector.y / length) * 34 + 5,
+    text: `${trim(degrees)}°`,
+  };
 }
 
 /* -------------------------------------------------------------------- circle */
