@@ -36,6 +36,8 @@ export type Expression = {
   source: string;
   /** Evaluates at `x`. Returns NaN where the expression is outside its domain (e.g. sqrt(-1)). */
   evaluate: (x: number) => number;
+  /** Free variables the expression reads. Empty for a constant, which is what the calculator needs. */
+  variables: string[];
 };
 
 type Node =
@@ -246,6 +248,17 @@ function compile(node: Node): (x: number) => number {
   throw new Reject('unreachable');
 }
 
+/** Names the expression reads as free variables. Only `x` exists, but the walk stays general. */
+function collectVariables(node: Node): string[] {
+  switch (node.kind) {
+    case 'variable': return ['x'];
+    case 'negate': return collectVariables(node.operand);
+    case 'binary': return [...collectVariables(node.left), ...collectVariables(node.right)];
+    case 'call': return collectVariables(node.argument);
+    default: return [];
+  }
+}
+
 /**
  * Compiles `source` into an evaluable expression, or returns undefined if it isn't one.
  * Exported for tests and for the drawing parser, which must decide this before accepting a graph.
@@ -257,7 +270,7 @@ export function compileExpression(source: string): Expression | undefined {
     const evaluate = compile(node);
     // Evaluate once so a catastrophically slow expression is rejected here, not during render.
     evaluate(0);
-    return { source: source.trim(), evaluate };
+    return { source: source.trim(), evaluate, variables: collectVariables(node) };
   } catch {
     return undefined;
   }
@@ -383,4 +396,32 @@ export function samplesYRange(samples: [number, number][]): [number, number] | u
   high += pad;
   if (!Number.isFinite(low) || !Number.isFinite(high) || high - low < 1e-9) return undefined;
   return [Number(low.toPrecision(6)), Number(high.toPrecision(6))];
+}
+
+/** Renders a number without the usual floating-point noise (`0.1 + 0.2` is `0.3`, not `0.30000000000000004`). */
+export function formatNumber(value: number): string {
+  if (Number.isInteger(value) && Math.abs(value) < 1e15) return String(value);
+  return String(Number(value.toPrecision(12)));
+}
+
+/** The outcome of a calculator request: an exact value, or a reason it could not be evaluated. */
+export type Calculation =
+  | { ok: true; value: number; text: string }
+  | { ok: false; error: string };
+
+/**
+ * Evaluates a constant arithmetic expression for the calculator tool.
+ *
+ * This is the same closed grammar the plotter uses, so it is safe by construction: no `eval`, no
+ * globals, no property access, and the same length/depth/node bounds. Two extra rules apply here:
+ * the expression must be constant (a plot may read `x`; an answer may not), and the result must be
+ * finite (`1/0` and `sqrt(-1)` are reported rather than rendered as `Infinity`/`NaN`).
+ */
+export function calculateExpression(source: string): Calculation {
+  const expression = compileExpression(source);
+  if (!expression) return { ok: false, error: 'That is not a valid arithmetic expression.' };
+  if (expression.variables.length) return { ok: false, error: 'The expression must be a constant: it cannot contain a variable.' };
+  const value = expression.evaluate(0);
+  if (!Number.isFinite(value)) return { ok: false, error: 'The result is not a finite number.' };
+  return { ok: true, value, text: formatNumber(value) };
 }

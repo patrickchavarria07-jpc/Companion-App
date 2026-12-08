@@ -1,4 +1,5 @@
-import { models, requiresApiKey, type Message, type Settings, type Usage } from '../shared/protocol';
+import { models, requiresApiKey, type ChatMessage, type Settings, type ToolCall, type Usage } from '../shared/protocol';
+import { calculatorName, calculatorSchema, runCalculator, toolExpression } from './calculator';
 import { createNdjsonParser, createSseParser } from './stream';
 import { isRecord, limits } from './validation';
 
@@ -17,11 +18,20 @@ const toCount = (value: unknown): number | undefined =>
 
 type Format = 'gemini' | 'openai' | 'ollama';
 type ErrorBody = { code?: number | string; message?: string; status?: string } | string;
+/** A tool call as a provider reports it, before the name and arguments are validated. */
+type RawToolCall = { id?: unknown; index?: unknown; function?: { name?: unknown; arguments?: unknown } };
 type Packet = {
   error?: ErrorBody;
-  message?: { content?: string } | string;
-  choices?: { delta?: { content?: string | null }; message?: { content?: string | null }; finish_reason?: string | null }[];
-  candidates?: { content?: { parts?: { text?: string; thought?: boolean }[] }; finishReason?: string }[];
+  message?: { content?: string; tool_calls?: RawToolCall[] } | string;
+  choices?: {
+    delta?: { content?: string | null; tool_calls?: RawToolCall[] };
+    message?: { content?: string | null; tool_calls?: RawToolCall[] };
+    finish_reason?: string | null;
+  }[];
+  candidates?: {
+    content?: { parts?: { text?: string; thought?: boolean; functionCall?: { name?: unknown; args?: unknown } }[] };
+    finishReason?: string;
+  }[];
   promptFeedback?: { blockReason?: string };
   usageMetadata?: { promptTokenCount?: number; candidatesTokenCount?: number; totalTokenCount?: number };
   usage?: { prompt_tokens?: number; completion_tokens?: number; total_tokens?: number };
@@ -38,7 +48,7 @@ export type ProviderSettings = Pick<Settings, 'provider' | 'model' | 'systemProm
 /** An attached image as sent to a provider (base64 JPEG). */
 export type ChatImage = { name: string; mime: string; data: string };
 /** A chat message that may carry images (only the first user turn of a request does). */
-export type RequestMessage = Message & { images?: ChatImage[] };
+export type RequestMessage = ChatMessage & { images?: ChatImage[] };
 export type ProviderRequest = { format: Format; url: string; headers: Record<string, string>; body: unknown };
 export type StreamOptions = {
   signal: AbortSignal;
@@ -118,14 +128,112 @@ export const visionHint = 'This model may not accept images. Choose a vision-cap
 /** Labels images in order so the model can refer to them by name. */
 const imageLabel = (image: ChatImage) => 'Attached image: ' + image.name;
 
+/** Parses a tool-call argument string, or undefined when it is not a JSON object. */
+function toolArguments(args: string): Record<string, unknown> | undefined {
+  try {
+    const parsed: unknown = JSON.parse(args);
+    return isRecord(parsed) ? parsed : undefined;
+  } catch {
+    return undefined;
+  }
+}
+
+/** Maps the chat to Gemini `contents`, including the function call/response turns. */
+function geminiContents(messages: RequestMessage[]): unknown[] {
+  return messages.map(message => {
+    if (message.role === 'tool') {
+      return {
+        role: 'user',
+        parts: [{ functionResponse: { name: message.name ?? '', response: { content: message.content } } }],
+      };
+    }
+    return {
+      role: message.role === 'assistant' ? 'model' : 'user',
+      parts: [
+        ...(message.images ?? []).flatMap(image => [
+          { text: imageLabel(image) },
+          { inlineData: { mimeType: image.mime, data: image.data } },
+        ]),
+        { text: message.content },
+        ...(message.toolCalls ?? []).map(call => ({
+          functionCall: { name: call.name, args: toolArguments(call.arguments) ?? {} },
+        })),
+      ],
+    };
+  });
+}
+
+/** Maps the chat to OpenAI-style `messages`, including `tool_calls` and `tool` results. */
+function openAiMessages(systemPrompt: string | undefined, messages: RequestMessage[]): unknown[] {
+  const out: unknown[] = [];
+  if (systemPrompt) out.push({ role: 'system', content: systemPrompt });
+  for (const { role, content, images, toolCalls, toolCallId } of messages) {
+    if (role === 'tool') {
+      out.push({ role: 'tool', ...(toolCallId ? { tool_call_id: toolCallId } : {}), content });
+      continue;
+    }
+    if (toolCalls?.length) {
+      out.push({
+        role: 'assistant',
+        content,
+        tool_calls: toolCalls.map(call => ({
+          id: call.id,
+          type: 'function',
+          function: { name: call.name, arguments: call.arguments },
+        })),
+      });
+      continue;
+    }
+    out.push(images?.length
+      ? {
+        role,
+        content: [
+          ...images.flatMap(image => [
+            { type: 'text', text: imageLabel(image) },
+            { type: 'image_url', image_url: { url: 'data:' + image.mime + ';base64,' + image.data } },
+          ]),
+          { type: 'text', text: content },
+        ],
+      }
+      : { role, content });
+  }
+  return out;
+}
+
+/** Maps the chat to Ollama `messages`, including `tool_calls` and `tool` results. */
+function ollamaMessages(systemPrompt: string | undefined, messages: RequestMessage[]): unknown[] {
+  const out: unknown[] = [];
+  if (systemPrompt) out.push({ role: 'system', content: systemPrompt });
+  for (const message of messages) {
+    if (message.role === 'tool') {
+      out.push({ role: 'tool', content: message.content });
+      continue;
+    }
+    const { role, content, images } = message;
+    if (message.toolCalls?.length) {
+      out.push({
+        role: 'assistant',
+        content,
+        tool_calls: message.toolCalls.map(call => ({
+          function: { name: call.name, arguments: toolArguments(call.arguments) ?? call.arguments },
+        })),
+      });
+      continue;
+    }
+    out.push(images?.length
+      ? { role, content: images.map(imageLabel).join('\n') + '\n\n' + content, images: images.map(image => image.data) }
+      : { role, content });
+  }
+  return out;
+}
+
 export function buildRequest(
   settings: ProviderSettings, key: string, messages: RequestMessage[],
-  env: Record<string, string | undefined> = process.env,
+  env: Record<string, string | undefined> = process.env, tools = false,
 ): ProviderRequest {
   const { provider, model, systemPrompt, ollamaHost, customBaseUrl } = settings;
   if (requiresApiKey(provider) && !key) throw new Error('Add an API key in Settings before sending a message.');
   if (!model.trim()) throw new Error('Enter a model ID in Settings before sending a message.');
-  const system = systemPrompt ? [{ role: 'system', content: systemPrompt }] : [];
   if (provider === 'gemini') {
     const modelId = model.replace(/^models\//, '');
     return {
@@ -139,16 +247,8 @@ export function buildRequest(
           generationConfig: { thinkingConfig: { thinkingLevel: 'LOW' } },
         }),
         systemInstruction: systemPrompt ? { parts: [{ text: systemPrompt }] } : undefined,
-        contents: messages.map(message => ({
-          role: message.role === 'assistant' ? 'model' : 'user',
-          parts: [
-            ...(message.images ?? []).flatMap(image => [
-              { text: imageLabel(image) },
-              { inlineData: { mimeType: image.mime, data: image.data } },
-            ]),
-            { text: message.content },
-          ],
-        })),
+        contents: geminiContents(messages),
+        ...(tools ? { tools: [{ functionDeclarations: [calculatorSchema] }] } : {}),
       },
     };
   }
@@ -157,14 +257,17 @@ export function buildRequest(
       .reduce((total, text) => total + Buffer.byteLength(text, 'utf8'), 0)
       + messages.reduce((total, message) => total + (message.images?.length ?? 0) * imageContextBytes, 0);
     const numCtx = ollamaContextSize(bytes);
-    const chat = messages.map(({ role, content, images }) => images?.length
-      ? { role, content: images.map(imageLabel).join('\n') + '\n\n' + content, images: images.map(image => image.data) }
-      : { role, content });
     return {
       format: 'ollama',
       url: ollamaBaseUrl(ollamaHost?.trim() || env.OLLAMA_HOST) + '/api/chat',
       headers: { 'Content-Type': 'application/json', Accept: 'application/x-ndjson' },
-      body: { model, stream: true, messages: [...system, ...chat], ...(numCtx ? { options: { num_ctx: numCtx } } : {}) },
+      body: {
+        model,
+        stream: true,
+        messages: ollamaMessages(systemPrompt, messages),
+        ...(numCtx ? { options: { num_ctx: numCtx } } : {}),
+        ...(tools ? { tools: [{ type: 'function', function: calculatorSchema }] } : {}),
+      },
     };
   }
   const url = provider === 'custom' ? customEndpoint(customBaseUrl?.trim() || env.CUSTOM_BASE_URL) : endpoints[provider];
@@ -180,21 +283,8 @@ export function buildRequest(
     body: {
       model,
       stream: true,
-      messages: [
-        ...system,
-        ...messages.map(({ role, content, images }) => images?.length
-          ? {
-            role,
-            content: [
-              ...images.flatMap(image => [
-                { type: 'text', text: imageLabel(image) },
-                { type: 'image_url', image_url: { url: 'data:' + image.mime + ';base64,' + image.data } },
-              ]),
-              { type: 'text', text: content },
-            ],
-          }
-          : { role, content }),
-      ],
+      messages: openAiMessages(systemPrompt, messages),
+      ...(tools ? { tools: [{ type: 'function', function: calculatorSchema }] } : {}),
     },
   };
 }
@@ -243,6 +333,14 @@ class Reply {
   /** Token accounting collected from provider-specific usage fields, when the provider reports any. */
   usage: Usage = {};
   private characters = 0;
+  /** Tool calls the model asked for, keyed so streamed argument fragments accumulate. */
+  private slots = new Map<string, ToolCall>();
+  private callOrder = 0;
+
+  /** The tool calls from this turn, in the order they arrived. */
+  get toolCalls(): ToolCall[] {
+    return [...this.slots.values()];
+  }
 
   constructor(
     private readonly format: Format,
@@ -311,6 +409,7 @@ class Reply {
         if (total !== undefined) this.usage.totalTokens = total;
       }
     }
+    this.consumeTools(packet);
     if (reason) {
       this.finished = true;
       this.stopReason = reason;
@@ -331,9 +430,57 @@ class Reply {
     }
   }
 
+  /** Collects tool calls from a packet. Arguments arrive whole or in fragments, depending on the provider. */
+  private consumeTools(packet: Packet) {
+    if (this.format === 'gemini') {
+      for (const part of packet.candidates?.[0]?.content?.parts ?? []) {
+        if (!isRecord(part)) continue;
+        const call = part.functionCall;
+        if (!isRecord(call)) continue;
+        const args = call.args;
+        this.mergeSlot('gemini-' + this.callOrder++, '', typeof call.name === 'string' ? call.name : '',
+          typeof args === 'string' ? args : JSON.stringify(args ?? {}), true);
+      }
+      return;
+    }
+    if (this.format === 'ollama') {
+      const message = packet.message;
+      for (const call of (isRecord(message) ? message.tool_calls : undefined) ?? []) {
+        if (!isRecord(call)) continue;
+        const fn = isRecord(call.function) ? call.function : undefined;
+        const name = typeof fn?.name === 'string' ? fn.name : '';
+        const args = fn?.arguments;
+        // Ollama delivers a call whole rather than token by token, so a repeated chunk replaces.
+        this.mergeSlot(name || 'ollama-' + this.callOrder++, typeof call.id === 'string' ? call.id : '', name,
+          args === undefined ? '' : typeof args === 'string' ? args : JSON.stringify(args), true);
+      }
+      return;
+    }
+    const choice = packet.choices?.[0];
+    for (const call of choice?.delta?.tool_calls ?? choice?.message?.tool_calls ?? []) {
+      if (!isRecord(call)) continue;
+      const fn = isRecord(call.function) ? call.function : undefined;
+      this.mergeSlot(String(typeof call.index === 'number' ? call.index : 0),
+        typeof call.id === 'string' ? call.id : '', typeof fn?.name === 'string' ? fn.name : '',
+        typeof fn?.arguments === 'string' ? fn.arguments : '');
+    }
+  }
+
+  private mergeSlot(key: string, id: string, name: string, fragment: string, replace = false) {
+    let slot = this.slots.get(key);
+    if (!slot || replace) {
+      slot = { id, name, arguments: '' };
+      this.slots.set(key, slot);
+    }
+    if (id) slot.id = id;
+    if (name) slot.name = name;
+    slot.arguments += fragment;
+  }
+
   end(streaming: boolean) {
     const problem = stopProblem(this.stopReason);
-    if (!this.received) {
+    // A turn that only requests a tool is complete: its result arrives in the next request.
+    if (!this.received && !this.toolCalls.length) {
       if (problem === 'blocked') throw new Error('The provider blocked this reply (' + this.stopReason + '). Try rephrasing your request.');
       if (problem === 'truncated') throw new Error('The reply reached the model\'s output limit before finishing its response. Try a shorter question or another model.');
       throw new Error('The model returned no text. Try rephrasing your request or choosing another model.');
@@ -395,14 +542,69 @@ function withVisionHint(error: Error, status: number): Error {
   return new Error(visionHint + '\n' + error.message, { cause: error });
 }
 
+/** True when a provider refused the request over the tool definition, so a plain retry is worth trying. */
+function isToolRejection(error: unknown): boolean {
+  return error instanceof Error && /\btools?\b|\bfunctions?\b|functionDeclarations/i.test(error.message);
+}
+
+/** Appends the assistant tool-call turn and one result message per call. */
+function toolTurn(calls: ToolCall[]): ChatMessage[] {
+  return [
+    { role: 'assistant', content: '', toolCalls: calls },
+    ...calls.map(call => ({
+      role: 'tool' as const,
+      name: call.name,
+      toolCallId: call.id,
+      content: runCalculator(toolExpression(call.arguments)),
+    })),
+  ];
+}
+
+/**
+ * Runs the chat, handing the calculator to the model and feeding results back.
+ *
+ * The loop is bounded, and the tool is optional: a model without tool support never sees it, and a
+ * provider that rejects the tool definition falls back to a plain reply rather than failing the turn.
+ */
+async function runLoop(
+  settings: ProviderSettings, key: string, messages: RequestMessage[], options: StreamOptions, tools: boolean,
+): Promise<Usage | undefined> {
+  let history: RequestMessage[] = messages;
+  let usage: Usage | undefined;
+  for (let turn = 0; turn < 3; turn++) {
+    const result = await streamOnce(settings, key, history, options, tools);
+    usage = result.usage ?? usage;
+    const calls = result.toolCalls.filter(call => call.name === calculatorName);
+    if (!tools || !calls.length) return usage;
+    history = [...history, ...toolTurn(calls)];
+  }
+  return usage;
+}
+
 export async function streamReply(
   settings: ProviderSettings, key: string, messages: RequestMessage[], options: StreamOptions,
 ): Promise<Usage | undefined> {
+  let emitted = false;
+  const forward: StreamOptions = {
+    ...options,
+    onText: text => { emitted = true; options.onText(text); },
+  };
+  try {
+    return await runLoop(settings, key, messages, forward, true);
+  } catch (error) {
+    if (!emitted && isToolRejection(error)) return await runLoop(settings, key, messages, forward, false);
+    throw error;
+  }
+}
+
+async function streamOnce(
+  settings: ProviderSettings, key: string, messages: RequestMessage[], options: StreamOptions, tools: boolean,
+): Promise<{ usage?: Usage; toolCalls: ToolCall[] }> {
   const {
     signal, onText, idleTimeoutMs = defaultIdleTimeoutMs, maxOutputCharacters = limits.streamCharacters,
   } = options;
   signal.throwIfAborted();
-  const request = buildRequest(settings, key, messages);
+  const request = buildRequest(settings, key, messages, process.env, tools);
   const idle = new AbortController();
   let timer: ReturnType<typeof setTimeout> | undefined;
   const touch = () => {
@@ -470,7 +672,10 @@ export async function streamReply(
       await reader.cancel().catch(() => {});
     }
     reply.end(mode !== 'json');
-    return Object.keys(reply.usage).length ? reply.usage : undefined;
+    return {
+      usage: Object.keys(reply.usage).length ? reply.usage : undefined,
+      toolCalls: reply.toolCalls,
+    };
   } catch (error) {
     signal.throwIfAborted();
     if (idle.signal.aborted) throw new ProviderTimeoutError('The model stopped responding. Try again.');

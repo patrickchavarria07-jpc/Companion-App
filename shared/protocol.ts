@@ -214,6 +214,19 @@ export type SettingsUpdate = {
 };
 
 export type Message = { role: 'assistant' | 'user'; content: string };
+/** A tool call the model asked for, echoed back with its result. */
+export type ToolCall = { id: string; name: string; arguments: string };
+/**
+ * A chat message. `toolCalls` marks the assistant turn that requested tools and `role: 'tool'` is the
+ * result sent back; both only appear during a calculator round trip.
+ */
+export type ChatMessage = {
+  role: 'user' | 'assistant' | 'tool';
+  content: string;
+  toolCalls?: ToolCall[];
+  name?: string;
+  toolCallId?: string;
+};
 export type Attachment = { name: string; characters: number; excerpted?: boolean };
 
 /** A downscaled JPEG produced by the renderer (or from the OS clipboard) for an image in a message. */
