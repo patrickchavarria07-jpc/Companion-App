@@ -1,6 +1,6 @@
 import type { Drawing } from '../../shared/drawing';
-import { fitLabel, nodeLines } from '../diagram-labels';
-import { flowNode } from './drawing-layout';
+import { fitLabel } from '../diagram-labels';
+import { flowLabelLines, flowNode, flowNodeHeight, horizontalFlowchart } from './drawing-layout';
 
 type Box = { x: number; y: number; width: number; height: number };
 
@@ -14,19 +14,21 @@ type Box = { x: number; y: number; width: number; height: number };
  * down a lane, and enters the side of the target. That keeps branches visibly off the boxes.
  */
 export function Flowchart({ diagram }: { diagram: Extract<Drawing, { type: 'flowchart' }> }) {
-  const horizontal = diagram.direction === 'right';
+  const horizontal = horizontalFlowchart(diagram);
   const boxes = new Map<string, Box>();
   const columnCount = diagram.nodes.length;
 
+  let nextY = 44;
   diagram.nodes.forEach((node, index) => {
-    const height = node.shape === 'decision' ? flowNode.decisionHeight : flowNode.height;
+    const height = flowNodeHeight(node);
     if (horizontal) {
       // Left to right: one row, sized to fit however many nodes there are.
       const step = (480 - 60) / Math.max(1, columnCount);
       const width = Math.min(flowNode.width, step - 12);
       boxes.set(node.id, { x: 30 + step * index + (step - width) / 2, y: 150 - height / 2, width, height });
     } else {
-      boxes.set(node.id, { x: 240 - flowNode.width / 2, y: 44 + index * (flowNode.height + flowNode.gap), width: flowNode.width, height });
+      boxes.set(node.id, { x: 240 - flowNode.width / 2, y: nextY, width: flowNode.width, height });
+      nextY += Math.max(flowNode.height + flowNode.gap, height + 34);
     }
   });
 
@@ -119,6 +121,8 @@ export function Flowchart({ diagram }: { diagram: Extract<Drawing, { type: 'flow
         const endY = toCentre.y;
         // Enter the target's side, then step in far enough for the arrowhead to sit on the edge.
         const approachX = endX + (rightward ? 9 : -9);
+        // Keep labels on the canvas even for the outermost routing lanes.
+        const labelAnchor = rightward ? (lane > 400 ? 'end' : 'start') : (lane < 80 ? 'start' : 'end');
         return (
           <g key={index}>
             <path d={`M ${startX} ${startY} H ${lane} V ${endY} H ${approachX}`} />
@@ -127,9 +131,9 @@ export function Flowchart({ diagram }: { diagram: Extract<Drawing, { type: 'flow
               <text
                 className="flow-edge-label"
                 {...fitLabel(edge.label, 14, 120)}
-                x={lane + (rightward ? 7 : -7)}
+                x={lane + (labelAnchor === 'start' ? 7 : -7)}
                 y={(startY + endY) / 2 + 4}
-                textAnchor={rightward ? 'start' : 'end'}
+                textAnchor={labelAnchor}
               >
                 {edge.label}
               </text>
@@ -140,7 +144,7 @@ export function Flowchart({ diagram }: { diagram: Extract<Drawing, { type: 'flow
       {diagram.nodes.map(node => {
         const box = boxOf(node.id);
         const centre = { x: box.x + box.width / 2, y: box.y + box.height / 2 };
-        const lines = nodeLines(node.label, node.shape === 'decision' ? 20 : 22);
+        const lines = flowLabelLines(node);
         if (node.shape === 'decision') {
           const points = [
             `${centre.x},${box.y}`,
@@ -153,7 +157,7 @@ export function Flowchart({ diagram }: { diagram: Extract<Drawing, { type: 'flow
               <polygon className="flow-node flow-decision" points={points} />
               <text className="flow-node-label" textAnchor="middle">
                 {lines.map((line, i) => (
-                  <tspan key={i} x={centre.x} y={centre.y + (lines.length === 1 ? 5 : -3 + i * 16)}>{line}</tspan>
+                  <tspan key={i} x={centre.x} y={centre.y + (i - (lines.length - 1) / 2) * 16 + 4}>{line}</tspan>
                 ))}
               </text>
             </g>
@@ -164,7 +168,7 @@ export function Flowchart({ diagram }: { diagram: Extract<Drawing, { type: 'flow
             <rect className="flow-node" x={box.x} y={box.y} width={box.width} height={box.height} rx="10" />
             <text className="flow-node-label" textAnchor="middle">
               {lines.map((line, i) => (
-                <tspan key={i} x={centre.x} y={centre.y + (lines.length === 1 ? 5 : -3 + i * 16)}>{line}</tspan>
+                <tspan key={i} x={centre.x} y={centre.y + (i - (lines.length - 1) / 2) * 16 + 4}>{line}</tspan>
               ))}
             </text>
           </g>

@@ -9,7 +9,7 @@ import { PolygonReflection, LineChart } from './ComparisonDiagrams';
 import { TriangleIncircle, CylinderSection, BarChart } from './ExtendedDiagrams';
 import { InscribedSquare } from './InscribedSquare';
 import { RightTriangleSquares } from './RightTriangleSquares';
-import { flowchartHeight, plotHeight } from './drawing-layout';
+import { flowchartHeight, horizontalFlowchart, plotHeight } from './drawing-layout';
 import { plotFrame, plotWindow } from './plot-layout';
 
 /** All geometry is computed by the app. Text is escaped by React; no model markup is used. */
@@ -146,7 +146,7 @@ function scaleNote(diagram: Drawing): string {
       if (problem) return `Check these measurements: ${problem}`;
       return stated.some(isMeasurement) ? 'Drawn to scale from the given measurements' : 'Schematic · not to scale';
     }
-    default: return 'Flowchart';
+    case 'flowchart': return diagram.direction === 'right' && !horizontalFlowchart(diagram) ? 'Vertical layout for readability' : 'Flowchart';
   }
 }
 
