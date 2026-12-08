@@ -118,6 +118,13 @@ const buddyMock: Buddy = {
     selectionListeners.push(callback);
     return () => { selectionListeners = selectionListeners.filter(item => item !== callback); };
   },
+  checkForUpdates: vi.fn(async () => {}),
+  downloadUpdate: vi.fn(async () => {}),
+  installUpdate: vi.fn(),
+  onUpdateAvailable: vi.fn(() => () => {}),
+  onUpdateProgress: vi.fn(() => () => {}),
+  onUpdateReady: vi.fn(() => () => {}),
+  onUpdateError: vi.fn(() => () => {}),
 };
 
 window.buddy = buddyMock;

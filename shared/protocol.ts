@@ -281,6 +281,20 @@ export type Usage = {
   totalTokens?: number;
 };
 
+/** A newer release the updater found, as shown to the reader. */
+export type AvailableUpdate = {
+  version: string;
+  releaseNotes?: string | null;
+};
+
+/** Download progress for an update, as a rounded percentage plus the raw byte counts. */
+export type UpdateProgress = {
+  percent: number;
+  bytesPerSecond: number;
+  transferred: number;
+  total: number;
+};
+
 /** A document name restored from a previous session (its text is not persisted, only the name). */
 export type HistoryAttachment = { name: string; characters: number; excerpted?: boolean };
 
@@ -397,4 +411,15 @@ export interface Buddy {
   onSelection(callback: (text: string) => void): () => void;
   /** Fired when the global shortcut finds an image (not text) on the clipboard, so the renderer can add it. */
   onClipboardImage?(callback: () => void): () => void;
+  /** Looks for a newer release. The result arrives through `onUpdateAvailable`/`onUpdateError`. */
+  checkForUpdates(): Promise<void>;
+  /** Downloads the release a check found. Progress arrives through `onUpdateProgress`. */
+  downloadUpdate(): Promise<void>;
+  /** Quits and installs the downloaded release. Does nothing until `onUpdateReady` has fired. */
+  installUpdate(): void;
+  onUpdateAvailable(callback: (update: AvailableUpdate) => void): () => void;
+  onUpdateProgress(callback: (progress: UpdateProgress) => void): () => void;
+  /** Fired when the release is fully downloaded and ready to install. */
+  onUpdateReady(callback: (update: AvailableUpdate) => void): () => void;
+  onUpdateError(callback: (message: string) => void): () => void;
 }

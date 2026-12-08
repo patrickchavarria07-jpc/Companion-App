@@ -176,6 +176,14 @@ npm run dist             # -> release/Agila Setup 1.0.1.exe
 
 The installer is **not code-signed**, so Windows shows an "unknown publisher" / SmartScreen warning the first time it runs. Signing needs a code-signing certificate: set `WIN_CSC_LINK` to a PFX and `WIN_CSC_KEY_PASSWORD` to its password (repository secrets for CI). The `mac` and `linux` targets are configured in `package.json` but are not part of the release workflow yet.
 
+### Updating an installed copy
+
+The installed app updates itself. electron-builder writes `resources/app-update.yml` from the `publish` block in `package.json` for the same release that produces `latest.yml`, and `electron-updater` reads it at startup. About ten seconds after launch the app checks the GitHub releases; if a newer one exists a banner appears with **Download**, and once it has downloaded, **Restart to install**. The tray menu also has **Check for updates**.
+
+Nothing is downloaded or installed without a click, and a check failure shows a dismissible notice rather than a silent failure. Development builds never check, because there is no `app-update.yml` next to `npm run dev`. The **portable** exe has no updater — it must be replaced by hand.
+
+To release an update, bump the version and push a matching tag: `npm version 1.0.1 && git push origin main --follow-tags`. Everyone running 1.0.0 sees the banner within seconds of their next launch.
+
 ## Troubleshooting
 
 - **"Unlock or configure your system keyring" on Linux.** Saving a key needs a Secret Service keyring, such as GNOME Keyring or KWallet. Install one and unlock it, or set the provider's `*_API_KEY` environment variable instead.

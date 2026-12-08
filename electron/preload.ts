@@ -52,5 +52,19 @@ const buddy: Buddy = {
     ipcRenderer.on('buddy:selection', listener);
     return () => ipcRenderer.removeListener('buddy:selection', listener);
   },
+  checkForUpdates: () => ipcRenderer.invoke('buddy:checkForUpdates'),
+  downloadUpdate: () => ipcRenderer.invoke('buddy:downloadUpdate'),
+  installUpdate: () => ipcRenderer.send('buddy:installUpdate'),
+  onUpdateAvailable: callback => subscribe('buddy:updateAvailable', callback),
+  onUpdateProgress: callback => subscribe('buddy:updateProgress', callback),
+  onUpdateReady: callback => subscribe('buddy:updateReady', callback),
+  onUpdateError: callback => subscribe('buddy:updateError', callback),
 };
+
+/** Subscribes to a main-process event with a typed payload and returns the unsubscribe function. */
+function subscribe<T>(channel: string, callback: (payload: T) => void) {
+  const listener = (_event: Electron.IpcRendererEvent, payload: T) => callback(payload);
+  ipcRenderer.on(channel, listener);
+  return () => ipcRenderer.removeListener(channel, listener);
+}
 contextBridge.exposeInMainWorld('buddy', buddy);
