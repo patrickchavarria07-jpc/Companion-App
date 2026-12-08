@@ -8,6 +8,7 @@ import type { WebSource } from '../shared/protocol';
 import { normalizeDiagramFences, parseTriangleDiagram, triangleLanguage } from '../shared/diagrams';
 import { drawingLanguage, parseDrawing } from '../shared/drawing';
 import { Drawing } from './components/Drawing';
+import { prepareAsymptotePlot } from './components/plot-compatibility';
 import { TriangleDiagram } from './components/TriangleDiagram';
 import { CodeBlock } from './components/CodeBlock';
 
@@ -15,11 +16,11 @@ import { CodeBlock } from './components/CodeBlock';
 const isExternal = (href: unknown): href is string => typeof href === 'string' && /^(https?:\/\/|mailto:)/i.test(href);
 
 const StreamSource = createContext<string | undefined>(undefined);
-const PlotInterceptRequest = createContext(false);
+const PlotRequest = createContext({ intercepts: false, asymptotes: false });
 
 function MarkdownPre({ children, node }: ComponentProps<'pre'> & ExtraProps) {
   const stream = useContext(StreamSource);
-  const interceptsRequested = useContext(PlotInterceptRequest);
+  const request = useContext(PlotRequest);
   if (isValidElement<ComponentProps<'code'>>(children) && typeof children.props.children === 'string') {
     const content = children.props.children;
     const language = children.props.className?.match(/(?:^|\s)language-(\S+)/)?.[1];
@@ -41,7 +42,11 @@ function MarkdownPre({ children, node }: ComponentProps<'pre'> & ExtraProps) {
     }
     if (language === drawingLanguage) {
       const diagram = parseDrawing(content);
-      if (diagram) return <Drawing diagram={diagram.type === 'plot' && interceptsRequested ? { ...diagram, showIntercepts: true } : diagram} />;
+      if (diagram) {
+        if (diagram.type !== 'plot') return <Drawing diagram={diagram} />;
+        const plot = request.asymptotes ? prepareAsymptotePlot(diagram) : diagram;
+        return <Drawing diagram={request.intercepts ? { ...plot, showIntercepts: true } : plot} estimatedAsymptotes={request.asymptotes} />;
+      }
     }
     // Markdown adds one presentation newline to code nodes. Remove only that one,
     // preserving indentation, blank lines, and other whitespace from the source.
@@ -132,7 +137,7 @@ const basePlugins = [remarkGfm, remarkMath];
 const mathPlugins = [[rehypeKatex, { trust: false, maxSize: 20, maxExpand: 1000 }]] satisfies NonNullable<ComponentProps<typeof ReactMarkdown>['rehypePlugins']>;
 
 /** Renders model output as Markdown. Raw HTML is shown as text, never rendered. */
-export const Markdown = memo(function Markdown({ text, sources, streaming, interceptsRequested = false }: { text: string; sources?: WebSource[]; streaming?: boolean; interceptsRequested?: boolean }) {
+export const Markdown = memo(function Markdown({ text, sources, streaming, interceptsRequested = false, asymptotesRequested = false }: { text: string; sources?: WebSource[]; streaming?: boolean; interceptsRequested?: boolean; asymptotesRequested?: boolean }) {
   const plugins = useMemo(() => {
     if (!sources?.length) return basePlugins;
     const linkCitations = () => (tree: MdNode) => walkAst(tree, sources);
@@ -142,11 +147,11 @@ export const Markdown = memo(function Markdown({ text, sources, streaming, inter
   const normalized = normalizeDiagramFences(text);
   return (
     <div className="markdown">
-      <PlotInterceptRequest.Provider value={interceptsRequested}>
+      <PlotRequest.Provider value={{ intercepts: interceptsRequested, asymptotes: asymptotesRequested }}>
         <StreamSource.Provider value={streaming ? normalized : undefined}>
           <ReactMarkdown remarkPlugins={plugins} rehypePlugins={mathPlugins} components={components}>{normalized}</ReactMarkdown>
         </StreamSource.Provider>
-      </PlotInterceptRequest.Provider>
+      </PlotRequest.Provider>
     </div>
   );
 });

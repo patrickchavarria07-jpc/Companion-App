@@ -10,7 +10,7 @@ import { flowchartHeight, plotHeight } from './drawing-layout';
 import { plotFrame, plotWindow } from './plot-layout';
 
 /** All geometry is computed by the app. Text is escaped by React; no model markup is used. */
-export function Drawing({ diagram }: { diagram: Drawing }) {
+export function Drawing({ diagram, estimatedAsymptotes = false }: { diagram: Drawing; estimatedAsymptotes?: boolean }) {
   const height = diagram.type === 'flowchart' ? flowchartHeight(diagram)
     : diagram.type === 'plot' ? plotHeight(diagram)
     : diagram.type === 'circle' ? circleHeight(diagram)
@@ -32,7 +32,7 @@ export function Drawing({ diagram }: { diagram: Drawing }) {
         {diagram.type === 'flowchart' && <Flowchart diagram={diagram} />}
       </svg>
       {diagram.caption && <figcaption>{diagram.caption}</figcaption>}
-      <small>{scaleNote(diagram)}</small>
+      <small>{scaleNote(diagram)}{estimatedAsymptotes && diagram.type === 'plot' ? ' · detected asymptotes may be incomplete' : ''}</small>
     </figure>
   );
 }
