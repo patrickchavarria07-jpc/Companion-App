@@ -4,10 +4,12 @@ import type { Drawing } from '../../shared/drawing';
 import { fitLabel } from '../diagram-labels';
 import { ticks, trim } from '../diagram-geometry';
 import { plotFrame, plotWindow } from './plot-layout';
+import { plotRegions } from './plot-regions';
 
 export function Plot({ diagram }: { diagram: Extract<Drawing, { type: 'plot' }> }) {
   const { xMin, xMax, yMin, yMax } = plotWindow(diagram);
   const plotBox = plotFrame({ xMin, xMax, yMin, yMax });
+  const regions = diagram.showIntersections || diagram.shadeBetween ? plotRegions(diagram, xMin, xMax, yMin, yMax) : undefined;
   // Curves are clipped to the frame: near an asymptote (`1/x`, `tan`) a sample can land far outside
   // the window, and an unclipped line would streak across the caption below the figure.
   const clip = `plot-clip-${useId().replace(/:/g, '')}`;
@@ -66,6 +68,9 @@ export function Plot({ diagram }: { diagram: Extract<Drawing, { type: 'plot' }> 
         </Fragment>
       ))}
       <g clipPath={`url(#${clip})`}>
+        {diagram.shadeBetween && regions?.regions.map((points, index) => (
+          <polygon className="plot-region" key={index} points={points.map(point => `${x(point.x)},${y(point.y)}`).join(' ')} />
+        ))}
         {segments.map((segment, index) => (
           <polyline
             className={`plot-line plot-line-${segment.curve % 4}`}
@@ -73,7 +78,20 @@ export function Plot({ diagram }: { diagram: Extract<Drawing, { type: 'plot' }> 
             points={segment.points.map(p => `${x(p.x)},${y(p.y)}`).join(' ')}
           />
         ))}
+        {diagram.showIntersections && regions?.points.map((point, index) => (
+          <circle key={index} className="plot-intersection" cx={x(point.x)} cy={y(point.y)} r="4">
+            <title>{`Intersection ≈ (${trim(point.x, 5)}, ${trim(point.y, 5)})`}</title>
+          </circle>
+        ))}
       </g>
+      {diagram.showIntersections && regions?.points.map((point, index) => {
+        const nearRight = x(point.x) > plotBox.right - 100;
+        return (
+          <text key={index} className="plot-intersection-label" x={x(point.x) + (nearRight ? -7 : 7)} y={Math.max(plotBox.top + 14, y(point.y) - 8)} textAnchor={nearRight ? 'end' : 'start'}>
+            {`≈ (${trim(point.x, 4)}, ${trim(point.y, 4)})`}
+          </text>
+        );
+      })}
       {diagram.points && diagram.points.length <= 40 && diagram.points.map(([px, py], index) => (
         <circle className="diagram-dot" key={index} cx={x(px)} cy={y(py)} r="2.5" />
       ))}
@@ -97,6 +115,7 @@ export function Plot({ diagram }: { diagram: Extract<Drawing, { type: 'plot' }> 
           <text className="plot-legend" x={plotBox.left + 26} y={plotBox.bottom + 74 + index * 18}>{entry}</text>
         </g>
       ))}
+      {regions?.warning && <text className="diagram-derived" {...fitLabel(regions.warning, 50, 360)} x="240" y={plotBox.bottom + 88 + ((diagram.curves ?? []).length > 1 ? (diagram.curves ?? []).length * 18 : 0)} textAnchor="middle">{regions.warning}</text>}
     </>
   );
 }
