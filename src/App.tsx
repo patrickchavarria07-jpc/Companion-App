@@ -16,6 +16,7 @@ import { useChat, type Restore } from './hooks/useChat';
 import { useConversations } from './hooks/useConversations';
 import { useWindowDrag } from './hooks/useWindowDrag';
 import { SettingsView } from './SettingsView';
+import { UpdateNotice } from './components/UpdateNotice';
 import type { Theme } from '../shared/themes';
 import { ThemeContext } from './theme';
 import type { View } from './types';
@@ -268,6 +269,8 @@ export default function App() {
         onQuit={requestQuit}
         dragHandlers={drag.header}
       />
+
+      <UpdateNotice />
 
       {confirmQuit && (
         <div className="confirm-bar" role="alert">

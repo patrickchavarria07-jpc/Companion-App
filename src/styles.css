@@ -372,6 +372,7 @@ textarea { resize: vertical; }
 .reset { margin-top: 5px; font-size: 11px; padding: 2px 0; text-decoration: underline; }
 .notice { display: flex; align-items: center; justify-content: space-between; gap: 8px; flex-wrap: wrap; padding: 7px 12px; border-bottom: 1px solid var(--edge); background: var(--positive-surface); font-size: 11px; flex: none; }
 .notice button { background: transparent; color: var(--muted); border: 0; text-decoration: underline; font-size: 11px; }
+.notice-actions { display: flex; align-items: center; gap: 8px; flex: none; }
 .edit-box { display: grid; gap: 6px; }
 .edit-box textarea { width: 100%; resize: vertical; }
 .edit-actions { display: flex; align-items: center; gap: 8px; }

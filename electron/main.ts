@@ -15,6 +15,7 @@ import { fitJpeg } from '../shared/images';
 import { readPdfInUtilityProcess } from './pdf-process';
 import { migrateUserData } from './rename';
 import { streamReply } from './provider';
+import { checkForUpdates, downloadUpdate, installUpdate, startUpdater } from './updater';
 import { getKey, getSearchKey, getSettings, isProvider, saveSettings } from './settings';
 import {
   deleteConversation, listConversations, loadConversation, renameConversation, saveConversation, setActiveConversation,
@@ -130,6 +131,10 @@ function updateTrayMenu() {
         if (window.isVisible()) window.hide();
         else { window.show(); window.focus(); }
       },
+    },
+    {
+      label: 'Check for updates',
+      click: () => void checkForUpdates(),
     },
     { type: 'separator' },
     { label: 'Quit ' + appName, click: () => app.quit() },
@@ -370,6 +375,9 @@ handle('buddy:saveConversation', conversation => saveConversation(conversation))
 handle('buddy:renameConversation', (id, title) => renameConversation(id, title));
 handle('buddy:deleteConversation', id => deleteConversation(id));
 handle('buddy:setActiveConversation', id => setActiveConversation(id));
+handle('buddy:checkForUpdates', () => checkForUpdates());
+handle('buddy:downloadUpdate', () => downloadUpdate());
+handle('buddy:installUpdate', () => installUpdate());
 handle('buddy:clipboard', () => clipboard.readText('selection') || clipboard.readText());
 handle('buddy:writeClipboard', text => {
   if (typeof text !== 'string') throw new Error('Invalid clipboard text.');
@@ -527,6 +535,7 @@ else {
     try { globalShortcut.register(captureShortcut, () => void startCapture()); } catch { /* shortcut in use */ }
     refreshThemeIcons();
     await ensureWindow();
+    startUpdater(() => window);
   });
   app.on('activate', () => summonWindow(true));
   app.on('before-quit', () => { quitting = true; capture?.abort(); });

@@ -23,6 +23,7 @@
     "dist": "npm run build && electron-builder"
   },
   "dependencies": {
+    "electron-updater": "^6.8.11",
     "pdfjs-dist": "^6.5.438"
   },
   "devDependencies": {
@@ -84,6 +85,11 @@
     },
     "linux": {
       "target": "AppImage"
+    },
+    "publish": {
+      "provider": "github",
+      "owner": "patrickchavarria07-jpc",
+      "repo": "Companion-App"
     }
   }
 }
