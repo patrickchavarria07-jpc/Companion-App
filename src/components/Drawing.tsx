@@ -107,7 +107,8 @@ function scaleNote(diagram: Drawing): string {
     case 'plot': {
       const content = (diagram.curves ?? []).some(curve => 'expression' in curve) ? 'Exact curve' : 'Sampled points';
       return content + (plotFrame(plotWindow(diagram)).equalScale ? ' · equal axis scale' : ' · axes scaled independently')
-        + (diagram.showIntersections || diagram.shadeBetween ? ' · intersections and regions estimated numerically' : '');
+        + (diagram.showIntersections || diagram.shadeBetween ? ' · intersections and regions estimated numerically' : '')
+        + (diagram.showIntercepts || diagram.asymptotes?.length || diagram.holes?.length ? ' · annotations checked numerically' : '');
     }
     case 'triangle': {
       const mesh = triangleMesh(diagram);

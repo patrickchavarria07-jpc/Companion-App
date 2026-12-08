@@ -5,11 +5,14 @@ import { fitLabel } from '../diagram-labels';
 import { ticks, trim } from '../diagram-geometry';
 import { plotFrame, plotWindow } from './plot-layout';
 import { plotRegions } from './plot-regions';
+import { plotAnnotations } from './plot-annotations';
 
 export function Plot({ diagram }: { diagram: Extract<Drawing, { type: 'plot' }> }) {
   const { xMin, xMax, yMin, yMax } = plotWindow(diagram);
   const plotBox = plotFrame({ xMin, xMax, yMin, yMax });
   const regions = diagram.showIntersections || diagram.shadeBetween ? plotRegions(diagram, xMin, xMax, yMin, yMax) : undefined;
+  const annotations = diagram.showIntercepts || diagram.asymptotes?.length || diagram.holes?.length ? plotAnnotations(diagram, xMin, xMax, yMin, yMax) : undefined;
+  const warning = [regions?.warning, annotations?.warning].filter(Boolean).join(' ');
   // Curves are clipped to the frame: near an asymptote (`1/x`, `tan`) a sample can land far outside
   // the window, and an unclipped line would streak across the caption below the figure.
   const clip = `plot-clip-${useId().replace(/:/g, '')}`;
@@ -71,12 +74,31 @@ export function Plot({ diagram }: { diagram: Extract<Drawing, { type: 'plot' }> 
         {diagram.shadeBetween && regions?.regions.map((points, index) => (
           <polygon className="plot-region" key={index} points={points.map(point => `${x(point.x)},${y(point.y)}`).join(' ')} />
         ))}
+        {annotations?.asymptotes.map((line, index) => line.type === 'vertical' ? (
+          <line key={index} className="plot-asymptote" x1={x(line.x)} x2={x(line.x)} y1={plotBox.top} y2={plotBox.bottom}>
+            <title>{`Vertical asymptote x = ${trim(line.x, 5)}`}</title>
+          </line>
+        ) : (
+          <line key={index} className="plot-asymptote" x1={x(xMin)} y1={y(line.slope * xMin + line.intercept)} x2={x(xMax)} y2={y(line.slope * xMax + line.intercept)}>
+            <title>{`Linear asymptote y = ${trim(line.slope, 5)}x ${line.intercept < 0 ? '−' : '+'} ${trim(Math.abs(line.intercept), 5)}`}</title>
+          </line>
+        ))}
         {segments.map((segment, index) => (
           <polyline
             className={`plot-line plot-line-${segment.curve % 4}`}
             key={index}
             points={segment.points.map(p => `${x(p.x)},${y(p.y)}`).join(' ')}
           />
+        ))}
+        {annotations?.intercepts.map((point, index) => (
+          <circle key={`intercept-${index}`} className="plot-intercept" cx={x(point.x)} cy={y(point.y)} r="4">
+            <title>{`Intercept ≈ (${trim(point.x, 5)}, ${trim(point.y, 5)})`}</title>
+          </circle>
+        ))}
+        {annotations?.holes.map((point, index) => (
+          <circle key={`hole-${index}`} className="plot-hole" cx={x(point.x)} cy={y(point.y)} r="5">
+            <title>{`Hole ≈ (${trim(point.x, 5)}, ${trim(point.y, 5)})`}</title>
+          </circle>
         ))}
         {diagram.showIntersections && regions?.points.map((point, index) => (
           <circle key={index} className="plot-intersection" cx={x(point.x)} cy={y(point.y)} r="4">
@@ -91,6 +113,12 @@ export function Plot({ diagram }: { diagram: Extract<Drawing, { type: 'plot' }> 
             {`≈ (${trim(point.x, 4)}, ${trim(point.y, 4)})`}
           </text>
         );
+      })}
+      {[...(annotations?.intercepts ?? []).map(point => ({ ...point, hole: false })), ...(annotations?.holes ?? []).map(point => ({ ...point, hole: true }))].map((point, index) => {
+        const right = x(point.x) > plotBox.right - 90;
+        const label = `${point.hole ? 'Hole ' : ''}≈ (${trim(point.x, 4)}, ${trim(point.y, 4)})`;
+        const offsetY = index % 2 ? 16 : -8;
+        return <text key={index} className="plot-intersection-label" {...fitLabel(label, 19, 95)} x={x(point.x) + (right ? -7 : 7)} y={Math.min(plotBox.bottom - 3, Math.max(plotBox.top + 12, y(point.y) + offsetY))} textAnchor={right ? 'end' : 'start'}>{label}</text>;
       })}
       {diagram.points && diagram.points.length <= 40 && diagram.points.map(([px, py], index) => (
         <circle className="diagram-dot" key={index} cx={x(px)} cy={y(py)} r="2.5" />
@@ -115,7 +143,17 @@ export function Plot({ diagram }: { diagram: Extract<Drawing, { type: 'plot' }> 
           <text className="plot-legend" x={plotBox.left + 26} y={plotBox.bottom + 74 + index * 18}>{entry}</text>
         </g>
       ))}
-      {regions?.warning && <text className="diagram-derived" {...fitLabel(regions.warning, 50, 360)} x="240" y={plotBox.bottom + 88 + ((diagram.curves ?? []).length > 1 ? (diagram.curves ?? []).length * 18 : 0)} textAnchor="middle">{regions.warning}</text>}
+      {annotations?.asymptotes.map((line, index) => {
+        const yPosition = plotBox.bottom + 74 + (((diagram.curves ?? []).length > 1 ? (diagram.curves ?? []).length : 0) + index) * 18;
+        const name = line.type === 'vertical' ? `x = ${trim(line.x, 5)}` : `y = ${trim(line.slope, 5)}x ${line.intercept < 0 ? '−' : '+'} ${trim(Math.abs(line.intercept), 5)}`;
+        return (
+          <g key={`asymptote-${index}`}>
+            <line className="plot-asymptote" x1={plotBox.left} y1={yPosition - 4} x2={plotBox.left + 18} y2={yPosition - 4} />
+            <text className="plot-legend" x={plotBox.left + 26} y={yPosition}>{`Asymptote: ${name}`}</text>
+          </g>
+        );
+      })}
+      {warning && <text className="diagram-derived" {...fitLabel(warning, 50, 360)} x="240" y={plotBox.bottom + 88 + (((diagram.curves ?? []).length > 1 ? (diagram.curves ?? []).length * 18 : 0) + (annotations?.asymptotes.length ?? 0) * 18)} textAnchor="middle">{warning}</text>}
     </>
   );
 }
