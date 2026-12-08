@@ -3,6 +3,7 @@ import { fitLabel } from '../diagram-labels';
 import { isMeasurement, placeWithScale, sideText, trim, triangleMesh, unitsScale } from '../diagram-geometry';
 import { Flowchart } from './Flowchart';
 import { Plot } from './Plot';
+import { Polygon } from './Polygon';
 import { flowchartHeight, plotHeight } from './drawing-layout';
 
 /** All geometry is computed by the app. Text is escaped by React; no model markup is used. */
@@ -22,6 +23,7 @@ export function Drawing({ diagram }: { diagram: Drawing }) {
         {diagram.type === 'circle' && <Circle diagram={diagram} />}
         {diagram.type === 'rectangle' && <Rectangle diagram={diagram} />}
         {diagram.type === 'plot' && <Plot diagram={diagram} />}
+        {diagram.type === 'polygon' && <Polygon diagram={diagram} />}
         {diagram.type === 'flowchart' && <Flowchart diagram={diagram} />}
       </svg>
       {diagram.caption && <figcaption>{diagram.caption}</figcaption>}
@@ -94,6 +96,7 @@ function rectangleProblem(diagram: Extract<Drawing, { type: 'rectangle' }>): str
 /** Tells the reader whether they are looking at a measured figure or a sketch. */
 function scaleNote(diagram: Drawing): string {
   switch (diagram.type) {
+    case 'polygon': return 'Vertices drawn to scale';
     case 'plot': return (diagram.curves ?? []).some(curve => 'expression' in curve)
       ? 'Exact curve · axes to scale'
       : 'Sampled points · axes to scale';
@@ -160,6 +163,7 @@ function describe(d: Drawing): string {
       return `Graph. ${d.xLabel || 'x'} from ${xRange[0]} to ${xRange[1]}; ${y}.`
         + (names.length ? ` Curves: ${names.join('; ')}.` : '');
     }
+    case 'polygon': return `Polygon. Vertices: ${d.vertices.map(([x, y], i) => `${d.labels?.[i] ?? `Vertex ${i + 1}`}: (${x}, ${y})`).join('; ')}.`;
     case 'flowchart': return `Flowchart. Nodes: ${d.nodes.map(n => `${n.label}${n.shape === 'decision' ? ' (decision)' : ''}`).join('; ')}.`
       + ` Arrows: ${d.edges.map(e => `${e.from} to ${e.to}${e.label ? ': ' + e.label : ''}`).join('; ')}.`;
   }

@@ -15,6 +15,39 @@ const plot = drawings[7] as Extract<typeof drawings[number], { type: 'plot' }>;
 const flow = drawings[10] as Extract<typeof drawings[number], { type: 'flowchart' }>;
 
 describe('general declarative drawings', () => {
+  it('renders the coordinate triangle reported by the user with labeled vertices', () => {
+    const diagram = { type: 'polygon', vertices: [[1, 1], [5, 1], [3, 4]], labels: ['A(1,1)', 'B(5,1)', 'C(3,4)'], caption: 'A triangle' };
+    expect(parseDrawing(JSON.stringify(diagram))).toEqual(diagram);
+    const html = render(block(diagram));
+    expect(html).toContain('<polygon');
+    expect(html).toContain('points="106.66666666666666,265 373.33333333333337,265 240,65"');
+    for (const label of diagram.labels) expect(html).toContain(label);
+    expect(html).not.toContain('<pre>');
+    expect(drawingKind([turn('Draw a triangle with vertices at A(1, 1), B(5, 1), and C(3, 4). Calculate its area and label all three vertices.')])).toBe('polygon');
+    expect(withDiagramGuidance(defaultPrompt, [turn('Draw a triangle with vertices A(1,1), B(5,1), C(3,4)')])).toContain(drawingInstructions('polygon'));
+  });
+
+  it('keeps invalid or unsafe coordinate polygons as code', () => {
+    const invalid = [
+      { type: 'polygon', vertices: [[0, 0], [1, 1]] },
+      { type: 'polygon', vertices: [[0, 0], [1, 1], [2, 2]] },
+      { type: 'polygon', vertices: [[0, 0], [1, 0], [0, 1]], labels: ['A'] },
+      { type: 'polygon', vertices: [[0, 0], [1, 0], [0, 1]], labels: ['<svg>', 'B', 'C'] },
+      { type: 'polygon', vertices: [[0, 0], [1, 0], [0, 1]], svg: '<svg>' },
+    ];
+    for (const diagram of invalid) {
+      expect(parseDrawing(JSON.stringify(diagram))).toBeUndefined();
+      expect(render(block(diagram))).toContain('<pre>');
+    }
+  });
+
+  it('labels unlabeled coordinates and keeps equal scale for negative coordinates', () => {
+    const diagram = { type: 'polygon', vertices: [[-2, -1], [2, -1], [0, 2]] };
+    const html = render(block(diagram));
+    expect(html).toContain('(-2, -1)');
+    expect(html).toContain('points="106.66666666666666,265 373.33333333333337,265 240,65"');
+  });
+
   it.each(drawings)('validates and renders $type without executing model content', drawing => {
     expect(parseDrawing(JSON.stringify(drawing))).toEqual(drawing);
     const html = render(block(drawing));

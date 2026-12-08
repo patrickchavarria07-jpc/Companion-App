@@ -5,7 +5,7 @@ const triangleTopic = /\b(?:pythagorean|pythagoras(?:['’]s)?\s+theorem|hypoten
 const textOnly = /\b(?:no|without)\s+(?:any\s+)?(?:diagrams?|drawings?|circles?|rectangles?|triangles?|graphs?|plots?|flowcharts?|pictures?|images?|visuals?)\b|\btext[ -]only\b|\b(?:don't|do not)\s+(?:draw|include|show|add|make|create)\s+(?:(?:any|a|the)\s+)?(?:diagrams?|drawings?|circles?|rectangles?|triangles?|graphs?|plots?|flowcharts?|pictures?|images?|visuals?)\b|\b(?:huwag|walang)\s+(?:diagram|larawan|drawing)/i;
 const wordMeaning = /\b(?:meaning|define|definition|translate|translation|vocabulary|synonym|antonym|kahulugan)\b|\bwhat\s+(?:does|do)\b[\s\S]*\bmean\b|\bwhat\s+is\b[\s\S]*\bword\b|\b(?:ibig\s+sabihin|ano\s+ang\s+ibig)/i;
 const creativeTask = /\b(?:poem|poetry|song|lyrics|fiction|biography|short story|novel)\b/i;
-const explicitDrawing = /\b(?:draw|show|include|add)\b[\s\S]*\b(?:diagram|triangle|circle|rectangle|square|graph|plot|flowchart)\b|\b(?:with|using)\s+(?:a\s+|the\s+)?diagram\b/i;
+const explicitDrawing = /\b(?:draw|show|include|add)\b[\s\S]*\b(?:diagram|triangle|polygon|circle|rectangle|square|graph|plot|flowchart)\b|\b(?:with|using)\s+(?:a\s+|the\s+)?diagram\b/i;
 
 /** Short, recognizable continuations may inherit a topic from prior USER turns only. */
 function isFollowUp(text: string): boolean {
@@ -23,7 +23,7 @@ function isFollowUp(text: string): boolean {
     /^(?:another|one more)(?:\s+(?:example|question|problem|quiz))?$|^(?:next|continue)$/i,
     /^explain\s+(?:it|that|this|again)(?:\s+(?:again|more|more simply))?$/i,
     /^make\s+(?:it|that|this)\s+(?:easier|simpler|harder)$/i,
-    /^(?:show|draw)\s+(?:me\s+)?(?:a\s+|the\s+)?(?:diagram|triangle|circle|rectangle|square|graph|plot|flowchart)$/i,
+    /^(?:show|draw)\s+(?:me\s+)?(?:a\s+|the\s+)?(?:diagram|triangle|polygon|circle|rectangle|square|graph|plot|flowchart)$/i,
     /^why\s+(?:do we|should I|must we)\s+(?:take|use)\s+(?:the\s+|a\s+)?square root(?:\s+(?:at the end|here))?$/i,
     /^(?:find|solve for|what about)\s+[abc]$/i,
   ];
@@ -41,6 +41,8 @@ export function drawingKind(messages: Message[]): DiagramKind | undefined {
     if (/\bflow[ -]?charts?\b/i.test(text)) return 'flowchart';
     if (/^(?:(?:please|can you|could you)\s+)*(?:plot|graph)\b/i.test(text) ||
       /\b(?:draw|show|make|create|explain|teach)\b[\s\S]*\b(?:graphs?|plots?)\b/i.test(text)) return 'plot';
+    if ((/\b(?:vertices|vertex|coordinates?)\b/i.test(text) && /\b(?:triangles?|polygons?)\b/i.test(text)) ||
+      (explicitDrawing.test(text) && /\bpolygons?\b/i.test(text))) return 'polygon';
     const geometry = explicitDrawing.test(text) || /\b(?:teach|lesson|geometry|area|perimeter|circumference|radius|diameter|quiz|calculate|find)\b/i.test(text);
     if (geometry && /\b(?:circle|circles)\b/i.test(text)) return 'circle';
     if (geometry && /\b(?:rectangle|rectangles|square|squares)\b/i.test(text) && !/square root/i.test(text)) return 'rectangle';
