@@ -126,6 +126,56 @@ describe('provider calculator tool', () => {
     expect(JSON.parse(response!.response.content)).toEqual({ ok: true, value: 161, text: '161' });
   });
 
+  it('preserves signed Gemini parts across streamed and parallel calculator calls', async () => {
+    const thought = { text: 'private reasoning', thought: true, thoughtSignature: 'thought-signature' };
+    const first = { functionCall: { name: 'calculate', args: { expression: '2+3' } }, thoughtSignature: 'opaque-signature-one' };
+    const second = { functionCall: { name: 'calculate', args: { expression: '4*3' } }, thoughtSignature: 'opaque-signature-two' };
+    const packet = (parts: unknown[], finishReason?: string) =>
+      `data: ${JSON.stringify({ candidates: [{ content: { parts }, ...(finishReason ? { finishReason } : {}) }] })}\n\n`;
+    const fetch = vi.fn(async (url: string, init: RequestInit) => {
+      expect(url).toContain('generativelanguage.googleapis.com');
+      expect(init.method).toBe('POST');
+      return fetch.mock.calls.length === 1
+        ? streamOf([packet([thought]), packet([first, second], 'STOP')])
+        : streamOf([packet([{ text: 'The answers are 5 and 12.' }], 'STOP')]);
+    });
+    vi.stubGlobal('fetch', fetch);
+
+    let text = '';
+    await streamReply(settings('gemini'), key, messages, {
+      signal: new AbortController().signal,
+      onText: chunk => { text += chunk; },
+    });
+
+    expect(fetch).toHaveBeenCalledTimes(2);
+    expect(text).toBe('The answers are 5 and 12.');
+    const request = JSON.parse(String(fetch.mock.calls[1][1]!.body)) as {
+      contents: { role: string; parts: { functionResponse?: { response: { content: string } } }[] }[];
+    };
+    expect(request.contents[1]).toEqual({ role: 'model', parts: [thought, first, second] });
+    expect(request.contents[2].role).toBe('user');
+    expect(request.contents[2].parts).toHaveLength(2);
+    expect(request.contents[2].parts.map(part => JSON.parse(part.functionResponse!.response.content).value)).toEqual([5, 12]);
+  });
+
+  it('keeps each Gemini signature when calculator calls span multiple rounds', async () => {
+    const call = (expression: string, signature: string) => ({
+      candidates: [{ content: { parts: [{ functionCall: { name: 'calculate', args: { expression } }, thoughtSignature: signature }] }, finishReason: 'STOP' }],
+    });
+    const answer = { candidates: [{ content: { parts: [{ text: 'Done' }] }, finishReason: 'STOP' }] };
+    const fetch = vi.fn(async (url: string, init: RequestInit) => {
+      expect(url).toContain('generativelanguage.googleapis.com');
+      expect(init.method).toBe('POST');
+      const packet = fetch.mock.calls.length === 1 ? call('1+1', 'first') : fetch.mock.calls.length === 2 ? call('2+2', 'second') : answer;
+      return streamOf([`data: ${JSON.stringify(packet)}\n\n`]);
+    });
+    vi.stubGlobal('fetch', fetch);
+    await streamReply(settings('gemini'), key, messages, { signal: new AbortController().signal, onText: () => {} });
+    expect(fetch).toHaveBeenCalledTimes(3);
+    const request = JSON.parse(String(fetch.mock.calls[2][1]!.body)) as { contents: { role: string; parts: { thoughtSignature?: string }[] }[] };
+    expect(request.contents.filter(content => content.role === 'model').map(content => content.parts[0].thoughtSignature)).toEqual(['first', 'second']);
+  });
+
   it('accumulates streamed OpenAI tool-call argument fragments', async () => {
     const chunk = (delta: unknown, finish: string | null = null) =>
       'data: ' + JSON.stringify({ choices: [{ delta, finish_reason: finish }] }) + '\n\n';
