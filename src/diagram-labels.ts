@@ -1,6 +1,7 @@
 /** Bound long/unbroken labels even when their glyphs are wide (including CJK). */
 export function fitLabel(text: string, threshold: number, width: number) {
-  return text.length > threshold ? { textLength: width, lengthAdjust: 'spacingAndGlyphs' as const } : {};
+  // Code points, not UTF-16 units, so a label of surrogate-pair glyphs is measured by what it shows.
+  return Array.from(text).length > threshold ? { textLength: width, lengthAdjust: 'spacingAndGlyphs' as const } : {};
 }
 
 /** Wraps a node label onto two lines at the given width, preferring a space to a hard split. */

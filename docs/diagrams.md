@@ -10,41 +10,43 @@ There is no drawing schema in `defaultPrompt`. Before attachments and search res
 
 ## Formats
 
-Each object may include an optional plain-text `caption` (1–160 characters). Unknown fields are rejected at every level. Labels must be nonempty strings with no angle brackets or control characters. Each block is limited to 12,000 characters. Partial or invalid data remains a normal code block, including its Copy action.
+Each object may include an optional plain-text `caption` (1–160 characters). Unknown fields are ignored rather than fatal, except a blocklist of markup, code and prototype names (`svg`, `on*`, `href`, `__proto__`, …), which rejects the figure. Labels must be nonempty strings with no angle brackets or control characters. Each block is limited to 12,000 characters. Partial or invalid data remains a normal code block, including its Copy action.
 
 ### Triangle
 
 ```agila-diagram
-{"type":"triangle","a":"3 cm","b":"4 cm","c":"?","right":true,"caption":"Find the hypotenuse."}
+{"type":"triangle","sides":{"a":3,"b":4,"c":"?"},"angles":{"C":90},"caption":"Find the hypotenuse."}
 ```
 
-`a`, `b`, and `c` are required labels, each at most 16 characters. `a` is the left side, `b` the bottom side, `c` the right/sloping side. Optional `right:true` draws a right triangle with the right angle between `a` and `b`. Otherwise the renderer draws a general schematic triangle without a right-angle marker. Labels do not control angles or proportions. Quiz unknowns should stay `?` unless solutions are requested.
+`sides` gives `a`, `b`, `c` as numbers in one unit (the figure is then drawn to scale) or as string labels for unknowns such as `"?"`. `a` is opposite angle `A`, and so on; `c` is the longest side in a right triangle. Optional `angles` gives interior angles in degrees as numbers or labels; they must agree with the sides. Optional `right:true` claims a right angle at `C`; the square marker is only drawn where the resolved sides actually make a 90° corner, and a label-only figure with `right:true` is sketched as a right triangle rather than an equilateral one. Optional `orientation` rotates the drawing. The legacy label-only form (`a`, `b`, `c` as strings, no `sides`) is still accepted and drawn as a schematic. Quiz unknowns should stay `?` unless solutions are requested.
 
 ### Circle
 
 ```agila-diagram
-{"type":"circle","radius":"r = 5 cm"}
+{"type":"circle","radius":5,"area":"?"}
 ```
 
-Required `radius`: label up to 24 characters. The app draws a center dot and radius segment. The label does not control geometric size.
+Give one known measure as a number — `radius`, `diameter`, `circumference` or `area` — and the app computes and draws the rest to scale; further measures may be string labels such as `"?"`. Optional `radiusLabel` up to 24 characters. Measures that contradict each other are reported under the figure rather than silently resolved.
 
 ### Rectangle
 
 ```agila-diagram
-{"type":"rectangle","width":"8 cm","height":"h = ?"}
+{"type":"rectangle","width":8,"height":2}
 ```
 
-Required `width` and `height`: labels up to 24 characters each. Geometry is schematic, independent of the labels.
+Give known `width`, `height`, `area` and `perimeter` as numbers; the app derives any missing side and draws the rectangle to scale. Unknowns are string labels such as `"w = ?"`, and optional `widthLabel`/`heightLabel` run up to 24 characters. If a stated perimeter cannot produce a positive missing side, the figure falls back to a labelled schematic and says so.
 
-### Sampled plot
+### Plot
 
 ```agila-diagram
-{"type":"plot","points":[[-2,4],[-1,1],[0,0],[1,1],[2,4]],"xRange":[-2,2],"yRange":[0,4],"xLabel":"x","yLabel":"y","caption":"Samples of y = x²"}
+{"type":"plot","xRange":[-2,6],"curves":[{"expression":"x^2 - 3x + 1","label":"y = x² - 3x + 1"}]}
 ```
 
-Required `points`: 2–80 numeric `[x,y]` pairs in drawing order. Required `xRange` and `yRange`: ascending `[min,max]` pairs with spans at least 0.001. Every number must be finite with absolute value at most 10,000. All samples must lie within the supplied ranges. Optional axis labels are at most 16 characters each (defaults `x`, `y`).
+`curves` (1–4) either evaluate an `expression` or supply `points`. `expression` supports `+ - * / ^`, parentheses, the variable `x`, `pi`, `e`, `tau`, `sin cos tan asin acos atan sinh cosh tanh sqrt cbrt abs exp ln log log10 log2 floor ceil`, and implicit multiplication (`2x`, `3sin(x)`); it is a bounded grammar, never `eval`. `from`/`to` restrict a curve to part of the window and `label` names it in the legend. The legacy top-level `points` list (2–80 pairs) and `{"points": [...]}` curves are still accepted.
 
-The app scales numeric coordinates, draws labeled axes, and connects samples with straight lines. It does not evaluate expressions, compute model answers, enforce increasing x, or infer discontinuities. Use enough samples for a curve, and separate blocks for disconnected segments. Values in accessibility descriptions include all supplied samples.
+`xRange` and `yRange` are ascending `[min,max]` pairs with spans at least 0.001. A missing `xRange` is derived from the curves' `from`/`to` or from the samples; a missing `yRange` is fitted to the evaluated curves and the samples, so a point-only plot is framed around its own data. Every number must be finite with absolute value at most 10,000, and when a `yRange` is supplied all samples must lie inside it. Optional axis labels are at most 16 characters each (defaults `x`, `y`).
+
+The app draws labeled axes with round ticks and connects samples with straight lines. It does not enforce increasing x or infer discontinuities; curves are clipped to the frame and asymptotes are broken rather than joined. Values in accessibility descriptions include the supplied samples.
 
 ### Flowchart
 
@@ -52,7 +54,7 @@ The app scales numeric coordinates, draws labeled axes, and connects samples wit
 {"type":"flowchart","nodes":[{"id":"start","label":"Start"},{"id":"check","label":"Check results"},{"id":"end","label":"Finish"}],"edges":[{"from":"start","to":"check"},{"from":"check","to":"end","label":"Pass"},{"from":"check","to":"start","label":"Retry"}]}
 ```
 
-Required `nodes`: 1–8 objects with unique `id` (1–16 letters, digits, underscores, or hyphens) and `label` (up to 32 characters). Node array order is top-to-bottom layout order. Required `edges`: 0–12 objects with `from` and `to` referencing existing distinct node IDs; optional `label` up to 16 characters. The app draws arrowheads locally, with side routes for backwards/nonadjacent edges. Best for small processes; complex or repeated links may overlap. There is no general graph-layout engine, model-defined positioning, or decision-node geometry.
+Required `nodes`: 1–10 objects with unique `id` (1–16 letters, digits, underscores, or hyphens) and `label` (up to 240 characters, wrapped onto two lines and shortened for display). Node array order is top-to-bottom layout order, or left-to-right with `"direction":"right"`. Required `edges`: 0–16 objects with `from` and `to` referencing existing distinct node IDs; optional `label` up to 16 characters. `shape:"decision"` draws a diamond for a question with two or more labelled exits. The app draws arrowheads locally, with side routes for backwards/nonadjacent edges. Best for small processes; complex or repeated links may overlap. There is no general graph-layout engine, model-defined positioning, or decision-node geometry.
 
 ## Compatibility and safety
 

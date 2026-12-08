@@ -1,5 +1,5 @@
 import { Fragment, useId } from 'react';
-import { autoYRange, compileExpression, sampleCurve, type CurveSegment } from '../../shared/expression';
+import { autoYRange, compileExpression, sampleCurve, samplesYRange, type CurveSegment } from '../../shared/expression';
 import type { Drawing } from '../../shared/drawing';
 import { fitLabel, nodeLines } from '../diagram-labels';
 import { isMeasurement, placeWithScale, sideText, ticks, trim, triangleMesh, unitsScale } from '../diagram-geometry';
@@ -93,12 +93,15 @@ function rectangleProblem(diagram: Extract<Drawing, { type: 'rectangle' }>): str
 /** Tells the reader whether they are looking at a measured figure or a sketch. */
 function scaleNote(diagram: Drawing): string {
   switch (diagram.type) {
-    case 'plot': return 'Exact curve · axes to scale';
+    case 'plot': return (diagram.curves ?? []).some(curve => 'expression' in curve)
+      ? 'Exact curve · axes to scale'
+      : 'Sampled points · axes to scale';
     case 'triangle': {
       const mesh = triangleMesh(diagram);
       // A figure whose own numbers disagree says so, rather than quietly dismissing one of them.
       if (mesh?.conflict) return `Check these measurements: ${mesh.conflict}`;
-      return mesh?.accurate ? 'Drawn to scale from the given measurements' : 'Schematic · not to scale';
+      if (!mesh) return 'No valid triangle from these measurements';
+      return mesh.accurate ? 'Drawn to scale from the given measurements' : 'Schematic · not to scale';
     }
     case 'circle': {
       const stated = [diagram.radius, diagram.diameter, diagram.circumference, diagram.area];
@@ -149,7 +152,9 @@ function describe(d: Drawing): string {
     case 'plot': {
       const curves = d.curves ?? [];
       const names = curves.map(c => ('expression' in c ? `y = ${c.expression}` : `${c.points.length} sampled points`));
-      const y = d.yRange ? `y ${d.yRange.join(' to ')}` : 'y fitted to the curve';
+      const y = d.yRange
+        ? `y ${d.yRange.join(' to ')}`
+        : (curves.some(curve => 'expression' in curve) ? 'y fitted to the curve' : 'y spanning the samples');
       const xRange = d.xRange ?? [-5, 5];
       return `Graph. ${d.xLabel || 'x'} from ${xRange[0]} to ${xRange[1]}; ${y}.`
         + (names.length ? ` Curves: ${names.join('; ')}.` : '');
@@ -222,7 +227,15 @@ function Triangle({ diagram }: { diagram: Extract<Drawing, { type: 'triangle' }>
   // One pixels-per-unit for every figure: a 6-8-10 is drawn twice the size of a 3-4-5, which is what
   // a scale drawing has to mean. Sizes are capped so a very large figure still fits its box.
   const scale = triangleScale(diagram);
-  const place = placeWithScale([mesh.vertices.A, mesh.vertices.B, mesh.vertices.C], scale, triangleBox);
+  /*
+   * Centre in the frame the viewBox actually uses, not a fixed 380: a figure drawn taller than 380
+   * was centred on a box shorter than itself, so its apex went negative and was clipped by the SVG
+   * viewport.
+   */
+  const place = placeWithScale([mesh.vertices.A, mesh.vertices.B, mesh.vertices.C], scale, {
+    width: triangleBox.width,
+    height: triangleHeight(diagram),
+  });
   const A = place(mesh.vertices.A);
   const B = place(mesh.vertices.B);
   const C = place(mesh.vertices.C);
@@ -391,8 +404,20 @@ function rectangleSize(diagram: Extract<Drawing, { type: 'rectangle' }>): { widt
   const perimeter = isMeasurement(diagram.perimeter) ? diagram.perimeter : undefined;
   if (width && area) return { width, height: area / width };
   if (height && area) return { width: area / height, height };
-  if (width && perimeter) return { width, height: perimeter / 2 - width };
-  if (height && perimeter) return { width: perimeter / 2 - height, height };
+  /*
+   * A perimeter fixes the other side only if it is long enough. `perimeter / 2 - side` can be zero
+   * or negative, and a negative width/height is not a rectangle — it is an SVG attribute browsers
+   * drop, which left the figure blank while the note said to check the measurements. Fall back to
+   * the labelled schematic instead.
+   */
+  if (width && perimeter) {
+    const height = perimeter / 2 - width;
+    return height > 0 ? { width, height } : undefined;
+  }
+  if (height && perimeter) {
+    const derivedWidth = perimeter / 2 - height;
+    return derivedWidth > 0 ? { width: derivedWidth, height } : undefined;
+  }
   // A square from area or perimeter alone is unambiguous.
   if (area) return { width: Math.sqrt(area), height: Math.sqrt(area) };
   if (perimeter) return { width: perimeter / 4, height: perimeter / 4 };
@@ -460,16 +485,34 @@ function plotHeight(diagram: Extract<Drawing, { type: 'plot' }>): number {
   return Math.max(340, plotBox.bottom + 92 + legendLines * 18);
 }
 
+/** The union of two windows, ignoring either that is missing. */
+function mergeRanges(a: [number, number] | undefined, b: [number, number] | undefined): [number, number] | undefined {
+  if (!a) return b;
+  if (!b) return a;
+  return [Math.min(a[0], b[0]), Math.max(a[1], b[1])];
+}
+
 function Plot({ diagram }: { diagram: Extract<Drawing, { type: 'plot' }> }) {
   const [xMin, xMax] = diagram.xRange ?? [-5, 5];
   // Curves are clipped to the frame: near an asymptote (`1/x`, `tan`) a sample can land far outside
   // the window, and an unclipped line would streak across the caption below the figure.
   const clip = `plot-clip-${useId().replace(/:/g, '')}`;
-  /** Compiled expressions, plus any legacy point list, ready to draw. */
-  const curves = (diagram.curves ?? [])
-    .map(curve => ('expression' in curve ? compileExpression(curve.expression) : undefined))
-    .filter((value): value is NonNullable<typeof value> => Boolean(value));
-  const [yMin, yMax] = diagram.yRange ?? autoYRange(curves, xMin, xMax) ?? [-5, 5];
+  /** One compiled evaluator per entry, aligned with `diagram.curves` (undefined for point samples). */
+  const compiled = (diagram.curves ?? [])
+    .map(curve => ('expression' in curve ? compileExpression(curve.expression) : undefined));
+  const expressions = compiled.filter((value): value is NonNullable<typeof value> => Boolean(value));
+  /** Every model-supplied sample, from the legacy top-level list and from `points` curves. */
+  const samples: [number, number][] = [
+    ...(diagram.points ?? []),
+    ...(diagram.curves ?? []).flatMap(curve => ('expression' in curve ? [] : curve.points)),
+  ];
+  /*
+   * The y-window has to cover the samples too. A point-only plot used to fall back to [-5, 5],
+   * which put ordinary data off the top of the frame and drew the markers outside the viewBox.
+   */
+  const [yMin, yMax] = diagram.yRange
+    ?? mergeRanges(autoYRange(expressions, xMin, xMax), samplesYRange(samples))
+    ?? [-5, 5];
   const x = (v: number) => plotBox.left + ((v - xMin) / (xMax - xMin)) * (plotBox.right - plotBox.left);
   const y = (v: number) => plotBox.bottom - ((v - yMin) / (yMax - yMin)) * (plotBox.bottom - plotBox.top);
 
@@ -477,20 +520,22 @@ function Plot({ diagram }: { diagram: Extract<Drawing, { type: 'plot' }> }) {
   const segments: { points: CurveSegment; curve: number }[] = [];
   (diagram.curves ?? []).forEach((curve, index) => {
     if ('expression' in curve) {
-      const compiled = compileExpression(curve.expression);
-      if (!compiled) return;
+      const expression = compiled[index];
+      if (!expression) return;
       const from = typeof curve.from === 'number' ? Math.max(xMin, curve.from) : xMin;
       const to = typeof curve.to === 'number' ? Math.min(xMax, curve.to) : xMax;
-      if (to > from) segments.push(...sampleCurve(compiled, from, to, [yMin, yMax]).map(points => ({ points, curve: index })));
+      if (to > from) segments.push(...sampleCurve(expression, from, to, [yMin, yMax]).map(points => ({ points, curve: index })));
     } else {
       segments.push({ points: curve.points.map(([px, py]) => ({ x: px, y: py })), curve: index });
     }
   });
-  if (!segments.length && diagram.points) segments.push({ points: diagram.points.map(([px, py]) => ({ x: px, y: py })), curve: 0 });
+  // The legacy top-level list is data in its own right, not a fallback for when curves drew nothing.
+  if (diagram.points) segments.push({ points: diagram.points.map(([px, py]) => ({ x: px, y: py })), curve: 0 });
 
   const xTicks = ticks(xMin, xMax);
   const yTicks = ticks(yMin, yMax);
-  const showOrigin = yMin < 0 && yMax > 0;
+  // Only label the origin when the axes actually cross inside the frame; otherwise x(0) is off-canvas.
+  const showOrigin = xMin < 0 && xMax > 0 && yMin < 0 && yMax > 0;
   return (
     <>
       <defs>
@@ -528,10 +573,9 @@ function Plot({ diagram }: { diagram: Extract<Drawing, { type: 'plot' }> }) {
           />
         ))}
       </g>
-      {!diagram.curves?.length && segments.flatMap(segment => segment.points).length <= 40
-        && segments.flatMap(segment => segment.points).map((p, index) => (
-          <circle className="diagram-dot" key={index} cx={x(p.x)} cy={y(p.y)} r="2.5" />
-        ))}
+      {diagram.points && diagram.points.length <= 40 && diagram.points.map(([px, py], index) => (
+        <circle className="diagram-dot" key={index} cx={x(px)} cy={y(py)} r="2.5" />
+      ))}
       <text {...fitLabel(diagram.xLabel || 'x', 12, 160)} x={(plotBox.left + plotBox.right) / 2} y={plotBox.bottom + 44} textAnchor="middle">{diagram.xLabel || 'x'}</text>
       <text {...fitLabel(diagram.yLabel || 'y', 12, 160)} x={plotBox.left - 44} y={plotBox.top - 8}>{diagram.yLabel || 'y'}</text>
       {showOrigin && <text className="plot-tick" x={x(0) - 6} y={y(0) + 16} textAnchor="end">0</text>}
@@ -642,10 +686,17 @@ function Flowchart({ diagram }: { diagram: Extract<Drawing, { type: 'flowchart' 
          * the gutters above and below the single row, since the boxes are spread across the width.
          */
         if (horizontal) {
-          // Rightward unless this is a back edge; lanes alternate above/below the row.
+          /*
+           * Rightward unless this is a back edge; lanes alternate above/below the row. The lane side
+           * and the edges it connects must agree: choosing the lane from `from.y < 150` while the
+           * endpoints came from the edge index sent odd paths out of the bottom edge and up to an
+           * above-row lane, through the node they came from.
+           */
           const rightward = toCentre.x > fromCentre.x;
           const above = index % 2 === 0;
-          const lane = from.y < 150 ? from.y - 16 - Math.floor(index / 2) * 14 : from.y + from.height + 16 + Math.floor(index / 2) * 14;
+          const lane = above
+            ? from.y - 16 - Math.floor(index / 2) * 14
+            : from.y + from.height + 16 + Math.floor(index / 2) * 14;
           const startX = rightward ? from.x + from.width : from.x;
           const endX = rightward ? to.x : to.x + to.width;
           const startY = above ? from.y : from.y + from.height;
@@ -654,7 +705,8 @@ function Flowchart({ diagram }: { diagram: Extract<Drawing, { type: 'flowchart' 
           return (
             <g key={index}>
               <path d={`M ${startX} ${startY} V ${lane} H ${endX} V ${approachY}`} />
-              <path className="diagram-arrow" d={arrowHead(endX, endY, above ? 'up' : 'down')} />
+              {/* The head points along the final segment, into the edge it lands on. */}
+              <path className="diagram-arrow" d={arrowHead(endX, endY, above ? 'down' : 'up')} />
               {edge.label && (
                 <text
                   className="flow-edge-label"
@@ -777,7 +829,10 @@ function impossibleReason(diagram: Drawing): string | undefined {
         return `${trim(sorted[0], 4)} + ${trim(sorted[1], 4)} is not longer than ${trim(sorted[2], 4)}`;
       }
     }
-    if (diagram.right && sides[0] !== undefined && sides[2] !== undefined && sides[0] >= sides[2]) {
+    const hypotenuseTooShort = (leg: number | undefined): boolean =>
+      leg !== undefined && sides[2] !== undefined && leg >= sides[2];
+    const claimsRight = diagram.right === true || diagram.angles?.C === 90;
+    if (claimsRight && (hypotenuseTooShort(sides[0]) || hypotenuseTooShort(sides[1]))) {
       return 'the side marked as a hypotenuse is shorter than the other side';
     }
   }
