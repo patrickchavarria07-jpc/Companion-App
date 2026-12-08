@@ -59,6 +59,9 @@ export type Drawing = Caption & (
     /** Numerically mark intersections and shade bounded regions between two expression curves. */
     showIntersections?: boolean;
     shadeBetween?: boolean;
+    showIntercepts?: boolean;
+    asymptotes?: ({ type: 'vertical'; x: number } | { type: 'linear'; slope: number; intercept: number })[];
+    holes?: { x: number; y: number }[];
     /** Legacy point list, still accepted. */
     points?: [number, number][];
   }
@@ -306,6 +309,13 @@ export function parseDrawing(source: string): Drawing | undefined {
         break;
       case 'plot': {
         if (hasDangerousKey(v, [...base, 'curves', 'points', 'xRange', 'yRange', 'xLabel', 'yLabel'])) return undefined;
+        if (v.showIntercepts !== undefined && typeof v.showIntercepts !== 'boolean') return undefined;
+        if (v.asymptotes !== undefined && (!Array.isArray(v.asymptotes) || v.asymptotes.length > 8 || !v.asymptotes.every(item => {
+          if (!record(item) || hasDangerousKey(item, ['type', 'x', 'slope', 'intercept'])) return false;
+          return item.type === 'vertical' ? number(item.x) : item.type === 'linear' && number(item.slope) && number(item.intercept);
+        }))) return undefined;
+        if (v.holes !== undefined && (!Array.isArray(v.holes) || v.holes.length > 8 || !v.holes.every(item =>
+          record(item) && !hasDangerousKey(item, ['x', 'y']) && number(item.x) && number(item.y)))) return undefined;
         if (v.showIntersections !== undefined && typeof v.showIntersections !== 'boolean') return undefined;
         if (v.shadeBetween !== undefined && typeof v.shadeBetween !== 'boolean') return undefined;
         if (v.xRange !== undefined && !range(v.xRange)) return undefined;

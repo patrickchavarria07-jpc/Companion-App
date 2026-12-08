@@ -67,5 +67,9 @@ export function withDiagramGuidance(systemPrompt: string, messages: Message[]): 
   if (!systemPrompt.startsWith(defaultPrompt)) return systemPrompt;
   const kind = drawingKind(messages);
   if (!kind) return systemPrompt;
-  return defaultPrompt + '\n\n' + drawingInstructions(kind) + systemPrompt.slice(defaultPrompt.length);
+  const latestUser = [...messages].reverse().find(message => message.role === 'user')?.content ?? '';
+  const annotationGuidance = kind === 'plot' && /\b(?:asymptotes?|intercepts?|holes?|discontinuit(?:y|ies))\b/i.test(latestUser)
+    ? '\nFor a single expression curve, set "showIntercepts":true if intercepts are requested. Give requested asymptotes as "asymptotes":[{"type":"vertical","x":2},{"type":"linear","slope":1,"intercept":2}]; the linear form also supports horizontal lines with slope 0. Give removable holes as "holes":[{"x":1,"y":2}] only if they actually exist. Do not invent annotations; use an empty array if none exist. These are examples, not answers: calculate the correct values for the question. Do not add asymptotes as ordinary curves; the app draws them dashed and checks candidates numerically.'
+    : '';
+  return defaultPrompt + '\n\n' + drawingInstructions(kind) + annotationGuidance + systemPrompt.slice(defaultPrompt.length);
 }
