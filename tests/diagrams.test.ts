@@ -46,6 +46,7 @@ describe('automatic teaching diagram instructions', () => {
     expect(defaultPrompt).toContain('MATH & CALCULATIONS');
     expect(defaultPrompt).toContain('calculator tool');
     expect(defaultPrompt).toContain('never compute numbers in your head');
+    expect(defaultPrompt).toContain('Never answer with code');
     expect(diagramInstructions).toContain('agila-diagram');
     expect(diagramInstructions).toContain('leave unknown answers as ?');
     expect(diagramInstructions).toContain('text-only');
