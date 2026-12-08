@@ -153,6 +153,26 @@ async function renderOpenedApp() {
   await act(async () => { openBtn.click(); });
 }
 
+/** Opens Settings from the header. */
+async function openSettings() {
+  await act(async () => { (container.querySelector('button[aria-label="Settings"]') as HTMLButtonElement).click(); });
+}
+
+/** Switches to one Settings page by the label on its tab. Settings must already be open. */
+async function selectSettingsTab(label: string) {
+  await act(async () => {
+    const tab = [...container.querySelectorAll<HTMLLabelElement>('.settings-tabs label')]
+      .find(item => item.textContent === label)!;
+    tab.querySelector('input')!.click();
+  });
+}
+
+/** Opens Settings and switches to one of its pages. */
+async function openSettingsPage(label: string) {
+  await openSettings();
+  await selectSettingsTab(label);
+}
+
 /** Flushes pending microtasks/macrotasks so async effect updates (history load, autosave) settle. */
 async function flush() {
   await act(async () => { await new Promise(resolve => setTimeout(resolve, 0)); });
@@ -319,6 +339,40 @@ describe('App and SettingsView', () => {
     }));
   });
 
+  it('splits settings into pages and keeps Save available on each', async () => {
+    await renderOpenedApp();
+    await openSettings();
+    const tabs = () => [...container.querySelectorAll<HTMLLabelElement>('.settings-tabs label')];
+    expect(tabs().map(tab => tab.textContent)).toEqual(['Chat', 'Replies', 'Appearance', 'System prompt']);
+
+    // Chat is the page shown on open, and it holds the connection fields.
+    expect(container.querySelector('.settings select')).toBeTruthy();
+    expect(container.querySelector('.settings-actions .primary')?.textContent).toBe('Save settings');
+
+    await selectSettingsTab('Appearance');
+    expect(container.querySelectorAll('.theme-options input[type="radio"]')).toHaveLength(2);
+    expect(container.querySelector('.settings select')).toBeNull();
+
+    await selectSettingsTab('Replies');
+    expect(container.querySelectorAll('.reveal-options input[type="radio"]')).toHaveLength(6);
+
+    await selectSettingsTab('System prompt');
+    expect(container.querySelector('[role="group"][aria-label="System prompt"]')).toBeTruthy();
+
+    // The footer sits outside the scrolling page, so it is on screen whichever page you are on.
+    expect(container.querySelector('.settings-actions .primary')?.textContent).toBe('Save settings');
+  });
+
+  it('notes unsaved changes and clears the note once settings are saved', async () => {
+    await renderOpenedApp();
+    await openSettings();
+    expect(container.querySelector('.settings-actions .hint')).toBeNull();
+    await act(async () => setInputValue(container.querySelector<HTMLSelectElement>('.settings select')!, 'groq'));
+    expect(container.querySelector('.settings-actions .hint')?.textContent).toBe('Unsaved changes');
+    await act(async () => container.querySelector('.settings form')!.dispatchEvent(new Event('submit', { bubbles: true, cancelable: true })));
+    expect(container.querySelector('.settings')).toBeNull();
+  });
+
   it('loads a saved eagle theme in the welcome, header, and collapsed companion', async () => {
     vi.mocked(buddyMock.settings).mockImplementation(async (provider?: Provider) => makeSettings(provider ?? 'gemini', { theme: 'eagle' }));
     await renderOpenedApp();
@@ -333,8 +387,7 @@ describe('App and SettingsView', () => {
 
   it('previews themes without saving and reverts on Cancel or leaving Settings', async () => {
     await renderOpenedApp();
-    const openSettings = () => container.querySelector<HTMLButtonElement>('button[aria-label="Settings"]')!.click();
-    await act(async () => openSettings());
+    await openSettingsPage('Appearance');
     expect(container.querySelectorAll('.theme-options input[type="radio"]')).toHaveLength(2);
     await act(async () => container.querySelector<HTMLInputElement>('input[name="theme"][value="eagle"]')!.click());
     expect(document.documentElement.dataset.theme).toBe('eagle');
@@ -343,7 +396,7 @@ describe('App and SettingsView', () => {
     await act(async () => container.querySelector<HTMLButtonElement>('.settings-actions button[type="button"]')!.click());
     expect(document.documentElement.dataset.theme).toBe('default');
     expect(container.querySelector('.bar-bot .bot')).not.toBeNull();
-    await act(async () => openSettings());
+    await openSettingsPage('Appearance');
     expect(container.querySelector<HTMLInputElement>('input[name="theme"][value="default"]')!.checked).toBe(true);
     await act(async () => container.querySelector<HTMLInputElement>('input[name="theme"][value="eagle"]')!.click());
     await act(async () => container.querySelector<HTMLButtonElement>('button[aria-label="Chats"]')!.click());
@@ -353,9 +406,10 @@ describe('App and SettingsView', () => {
 
   it('saves the theme independently of provider drafts and keeps it after collapsing', async () => {
     await renderOpenedApp();
-    await act(async () => container.querySelector<HTMLButtonElement>('button[aria-label="Settings"]')!.click());
-    await act(async () => container.querySelector<HTMLInputElement>('input[name="theme"][value="eagle"]')!.click());
+    await openSettings();
     await act(async () => setInputValue(container.querySelector<HTMLSelectElement>('.settings select')!, 'groq'));
+    await selectSettingsTab('Appearance');
+    await act(async () => container.querySelector<HTMLInputElement>('input[name="theme"][value="eagle"]')!.click());
     expect(container.querySelector<HTMLInputElement>('input[name="theme"][value="eagle"]')!.checked).toBe(true);
     await act(async () => container.querySelector('.settings form')!.dispatchEvent(new Event('submit', { bubbles: true, cancelable: true })));
     expect(buddyMock.save).toHaveBeenCalledWith(expect.objectContaining({ theme: 'eagle', provider: 'groq' }));
@@ -367,12 +421,14 @@ describe('App and SettingsView', () => {
 
   it('discards an unsaved preview when collapsing Settings', async () => {
     await renderOpenedApp();
-    await act(async () => container.querySelector<HTMLButtonElement>('button[aria-label="Settings"]')!.click());
+    await openSettingsPage('Appearance');
     await act(async () => container.querySelector<HTMLInputElement>('input[name="theme"][value="eagle"]')!.click());
     await act(async () => container.querySelector<HTMLButtonElement>('button[aria-label="Collapse"]')!.click());
     expect(document.documentElement.dataset.theme).toBe('default');
     expect(container.querySelector('.buddy-button .bot')).not.toBeNull();
     await act(async () => container.querySelector<HTMLButtonElement>('button[aria-label="Open Agila"]')!.click());
+    // Collapsing keeps the Settings page open underneath, so reopening does not need the header button.
+    await selectSettingsTab('Appearance');
     expect(container.querySelector<HTMLInputElement>('input[name="theme"][value="default"]')!.checked).toBe(true);
     expect(document.documentElement.dataset.theme).toBe('default');
   });
@@ -380,7 +436,7 @@ describe('App and SettingsView', () => {
   it('keeps failed theme saves editable and allows cancelling back to the saved appearance', async () => {
     vi.mocked(buddyMock.save).mockRejectedValueOnce(new Error('Cannot save settings'));
     await renderOpenedApp();
-    await act(async () => container.querySelector<HTMLButtonElement>('button[aria-label="Settings"]')!.click());
+    await openSettingsPage('Appearance');
     await act(async () => container.querySelector<HTMLInputElement>('input[name="theme"][value="eagle"]')!.click());
     await act(async () => container.querySelector('.settings form')!.dispatchEvent(new Event('submit', { bubbles: true, cancelable: true })));
     expect(container.querySelector('.settings [role="alert"]')?.textContent).toContain('Cannot save settings');
@@ -419,7 +475,7 @@ describe('App and SettingsView', () => {
       prompts: [{ id: 'old', name: 'Pirate', text: 'Talk like a pirate.', replace: true }],
     }));
     await renderOpenedApp();
-    await act(async () => { (container.querySelector('button[aria-label="Settings"]') as HTMLButtonElement).click(); });
+    await openSettingsPage('System prompt');
     await flush();
 
     const group = () => container.querySelector('[role="group"][aria-label="System prompt"]')!;

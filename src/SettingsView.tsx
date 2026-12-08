@@ -16,6 +16,20 @@ type ProviderDraft = {
   clearKey: boolean;
 };
 
+/**
+ * The settings pages. `chat` holds the connection, which is what most people open Settings for, so it
+ * comes first and is the page shown on open. Each page is a radio in one group: the app already picks
+ * single values this way for theme and text speed, so the keyboard behaviour and the styling match.
+ */
+const sections = [
+  { id: 'chat', label: 'Chat' },
+  { id: 'replies', label: 'Replies' },
+  { id: 'appearance', label: 'Appearance' },
+  { id: 'prompts', label: 'System prompt' },
+] as const;
+
+type Section = (typeof sections)[number]['id'];
+
 function toDraft(settings: Settings): ProviderDraft {
   return {
     model: settings.model,
@@ -52,6 +66,8 @@ export function SettingsView({
   // Saved prompts are shared by every provider, so they live outside the per-provider drafts.
   const [prompts, setPrompts] = useState<SavedPrompt[]>(initial?.prompts ?? []);
   const [activePromptId, setActivePromptId] = useState<string | null>(initial?.activePromptId ?? null);
+  const [section, setSection] = useState<Section>('chat');
+  const [dirty, setDirty] = useState(false);
   const [working, setWorking] = useState(false);
   const [error, setError] = useState('');
 
@@ -76,11 +92,13 @@ export function SettingsView({
 
   function patchActive(patch: Partial<ProviderDraft>) {
     if (!provider || !active) return;
+    setDirty(true);
     setDrafts(current => ({ ...current, [provider]: { ...active, ...patch } }));
   }
 
   async function select(next: Provider) {
     setError('');
+    setDirty(true);
     if (drafts[next]) {
       setProvider(next);
       return;
@@ -137,158 +155,195 @@ export function SettingsView({
       )}
       {error && <div className="error" role="alert">{error}</div>}
       {provider && active && (
-        <form onSubmit={event => void save(event)}>
+        <form className="settings-form" onSubmit={event => void save(event)}>
           <fieldset disabled={working}>
-            <ThemeSettings value={theme} onChange={next => { setTheme(next); onThemePreview?.(next); }} />
-            <RevealSpeedSettings
-              value={revealSpeed}
-              motion={motion}
-              onChange={setRevealSpeed}
-              onMotionChange={setMotion}
-            />
-            <label>Provider
-              <select value={provider} onChange={event => void select(event.target.value as Provider)}>
-                {Object.entries(providerNames).map(([value, name]) => (
-                  <option key={value} value={value}>{name}</option>
-                ))}
-              </select>
-            </label>
-            {provider === 'custom' && (
-              <>
-                <label>Base URL
+            <div className="settings-tabs" role="radiogroup" aria-label="Settings section">
+              {sections.map(item => (
+                <label key={item.id} className="settings-tab">
                   <input
-                    maxLength={500}
-                    value={customBaseUrl}
-                    placeholder="https://api.openai.com/v1"
-                    onChange={event => setCustomBaseUrl(event.target.value)}
+                    className="sr-only"
+                    type="radio"
+                    name="settingsSection"
+                    value={item.id}
+                    checked={section === item.id}
+                    onChange={() => setSection(item.id)}
                   />
+                  <span>{item.label}</span>
                 </label>
-                <p className="hint">
-                  Any server with an OpenAI-style <code>/chat/completions</code> endpoint: OpenAI, LM Studio
-                  (http://127.0.0.1:1234/v1), vLLM, llama.cpp, LocalAI, and others. Leave blank to use CUSTOM_BASE_URL.
-                </p>
-              </>
-            )}
-            <label>Model
-              <input
-                required
-                maxLength={200}
-                list={provider === 'gemini' ? 'gemini-free-models' : undefined}
-                value={active.model}
-                placeholder={models[provider] || 'For example gpt-4o-mini or the model loaded in your server'}
-                onChange={event => patchActive({ model: event.target.value })}
-              />
-              {provider === 'gemini' && <datalist id="gemini-free-models">
-                {geminiModelOptions.map(model => <option key={model} value={model} />)}
-              </datalist>}
-            </label>
-            {provider === 'gemini' && <>
-              <div className="gemini-model-options" aria-label="Gemini model options">
-                <span>Gemini model options</span>
-                <ul>
-                  {geminiModelOptions.map(model => (
-                    <li key={model}>
-                      <button
-                        type="button"
-                        aria-pressed={active.model === model}
-                        onClick={() => patchActive({ model })}
-                      >
-                        {model}
-                      </button>
-                    </li>
-                  ))}
-                </ul>
-              </div>
-              <p className="hint">
-                Free-tier access and quotas depend on Google’s availability for your account and region. You can also enter any model ID above.
-              </p>
-            </>}
-            {usesApiKey(provider) ? (
-              <>
-                <label>{requiresApiKey(provider) ? 'API key' : 'API key (optional)'}
-                  <input
-                    type="password"
-                    autoComplete="off"
-                    maxLength={2048}
-                    value={active.apiKey}
-                    placeholder={active.keySource === 'saved'
-                      ? 'Key saved · enter to replace'
-                      : active.keySource === 'environment'
-                        ? 'Using environment key · enter to override'
-                        : requiresApiKey(provider) ? 'Enter an API key' : 'Leave blank if your server needs no key'}
-                    onChange={event => patchActive({ apiKey: event.target.value, clearKey: false })}
-                  />
-                </label>
-                {active.keySource === 'saved' && (
-                  <label className="check">
-                    <input
-                      type="checkbox"
-                      checked={active.clearKey}
-                      onChange={event => patchActive({ clearKey: event.target.checked, apiKey: '' })}
-                    /> Remove saved key
+              ))}
+            </div>
+            <div className="settings-scroll">
+              {section === 'chat' && (
+                <div className="settings-panel">
+                  <label>Provider
+                    <select value={provider} onChange={event => void select(event.target.value as Provider)}>
+                      {Object.entries(providerNames).map(([value, name]) => (
+                        <option key={value} value={value}>{name}</option>
+                      ))}
+                    </select>
                   </label>
-                )}
-                {active.keySource === 'environment' && (
-                  <p className="hint">
-                    Using the key from the {envKeyName(provider)} environment variable. A key saved here takes precedence.
-                  </p>
-                )}
-                <p className="hint">
-                  {provider === 'custom'
-                    ? 'Chat, attached text, and the API key are sent to the base URL above. Use https for remote servers.'
-                    : 'Chat and attached text are sent to the selected provider when you send a message.'}
-                </p>
-              </>
-            ) : (
-              <>
-                <label>Ollama host
-                  <input
-                    maxLength={500}
-                    value={ollamaHost}
-                    placeholder="127.0.0.1:11434"
-                    onChange={event => setOllamaHost(event.target.value)}
+                  {provider === 'custom' && (
+                    <>
+                      <label>Base URL
+                        <input
+                          maxLength={500}
+                          value={customBaseUrl}
+                          placeholder="https://api.openai.com/v1"
+                          onChange={event => { setCustomBaseUrl(event.target.value); setDirty(true); }}
+                        />
+                      </label>
+                      <p className="hint">
+                        Any server with an OpenAI-style <code>/chat/completions</code> endpoint: OpenAI, LM Studio
+                        (http://127.0.0.1:1234/v1), vLLM, llama.cpp, LocalAI, and others. Leave blank to use CUSTOM_BASE_URL.
+                      </p>
+                    </>
+                  )}
+                  <label>Model
+                    <input
+                      required
+                      maxLength={200}
+                      list={provider === 'gemini' ? 'gemini-free-models' : undefined}
+                      value={active.model}
+                      placeholder={models[provider] || 'For example gpt-4o-mini or the model loaded in your server'}
+                      onChange={event => patchActive({ model: event.target.value })}
+                    />
+                    {provider === 'gemini' && <datalist id="gemini-free-models">
+                      {geminiModelOptions.map(model => <option key={model} value={model} />)}
+                    </datalist>}
+                  </label>
+                  {provider === 'gemini' && <>
+                    <div className="gemini-model-options" aria-label="Gemini model options">
+                      <span>Gemini model options</span>
+                      <ul>
+                        {geminiModelOptions.map(model => (
+                          <li key={model}>
+                            <button
+                              type="button"
+                              aria-pressed={active.model === model}
+                              onClick={() => patchActive({ model })}
+                            >
+                              {model}
+                            </button>
+                          </li>
+                        ))}
+                      </ul>
+                    </div>
+                    <p className="hint">
+                      Free-tier access and quotas depend on Google’s availability for your account and region. You can also enter any model ID above.
+                    </p>
+                  </>}
+                  {usesApiKey(provider) ? (
+                    <>
+                      <label>{requiresApiKey(provider) ? 'API key' : 'API key (optional)'}
+                        <input
+                          type="password"
+                          autoComplete="off"
+                          maxLength={2048}
+                          value={active.apiKey}
+                          placeholder={active.keySource === 'saved'
+                            ? 'Key saved · enter to replace'
+                            : active.keySource === 'environment'
+                              ? 'Using environment key · enter to override'
+                              : requiresApiKey(provider) ? 'Enter an API key' : 'Leave blank if your server needs no key'}
+                          onChange={event => patchActive({ apiKey: event.target.value, clearKey: false })}
+                        />
+                      </label>
+                      {active.keySource === 'saved' && (
+                        <label className="check">
+                          <input
+                            type="checkbox"
+                            checked={active.clearKey}
+                            onChange={event => patchActive({ clearKey: event.target.checked, apiKey: '' })}
+                          /> Remove saved key
+                        </label>
+                      )}
+                      {active.keySource === 'environment' && (
+                        <p className="hint">
+                          Using the key from the {envKeyName(provider)} environment variable. A key saved here takes precedence.
+                        </p>
+                      )}
+                      <p className="hint">
+                        {provider === 'custom'
+                          ? 'Chat, attached text, and the API key are sent to the base URL above. Use https for remote servers.'
+                          : 'Chat and attached text are sent to the selected provider when you send a message.'}
+                      </p>
+                    </>
+                  ) : (
+                    <>
+                      <label>Ollama host
+                        <input
+                          maxLength={500}
+                          value={ollamaHost}
+                          placeholder="127.0.0.1:11434"
+                          onChange={event => { setOllamaHost(event.target.value); setDirty(true); }}
+                        />
+                      </label>
+                      <p className="hint">
+                        Leave blank to use OLLAMA_HOST or 127.0.0.1:11434.
+                      </p>
+                    </>
+                  )}
+                  <label>Web search API key (Tavily)
+                    <input
+                      type="password"
+                      autoComplete="off"
+                      maxLength={2048}
+                      value={tavilyKey}
+                      placeholder={searchKeySource === 'saved'
+                        ? 'Key saved · enter to replace'
+                        : searchKeySource === 'environment'
+                          ? 'Using TAVILY_API_KEY · enter to override'
+                          : 'Optional · enter to enable Web search'}
+                      onChange={event => { setTavilyKey(event.target.value); setClearTavilyKey(false); setDirty(true); }}
+                    />
+                  </label>
+                  {searchKeySource === 'saved' && (
+                    <label className="check">
+                      <input
+                        type="checkbox"
+                        checked={clearTavilyKey}
+                        onChange={event => { setClearTavilyKey(event.target.checked); setTavilyKey(''); setDirty(true); }}
+                      /> Remove saved Tavily key
+                    </label>
+                  )}
+                </div>
+              )}
+              {section === 'replies' && (
+                <div className="settings-panel">
+                  <RevealSpeedSettings
+                    value={revealSpeed}
+                    motion={motion}
+                    onChange={next => { setRevealSpeed(next); setDirty(true); }}
+                    onMotionChange={next => { setMotion(next); setDirty(true); }}
                   />
-                </label>
-                <p className="hint">
-                  Leave blank to use OLLAMA_HOST or 127.0.0.1:11434.
-                </p>
-              </>
-            )}
-            <label>Web search API key (Tavily)
-              <input
-                type="password"
-                autoComplete="off"
-                maxLength={2048}
-                value={tavilyKey}
-                placeholder={searchKeySource === 'saved'
-                  ? 'Key saved · enter to replace'
-                  : searchKeySource === 'environment'
-                    ? 'Using TAVILY_API_KEY · enter to override'
-                    : 'Optional · enter to enable Web search'}
-                onChange={event => { setTavilyKey(event.target.value); setClearTavilyKey(false); }}
-              />
-            </label>
-            {searchKeySource === 'saved' && (
-              <label className="check">
-                <input
-                  type="checkbox"
-                  checked={clearTavilyKey}
-                  onChange={event => { setClearTavilyKey(event.target.checked); setTavilyKey(''); }}
-                /> Remove saved Tavily key
-              </label>
-            )}
-            <PromptSettings
-              prompts={prompts}
-              activeId={activePromptId}
-              onChange={(next, id) => { setPrompts(next); setActivePromptId(id); }}
-            />
-            <div className="settings-actions">
-              <button className="primary">{working ? 'Working…' : 'Save settings'}</button>
-              {onCancel && (
-                <button type="button" className="secondary" onClick={onCancel}>Cancel</button>
+                </div>
+              )}
+              {section === 'appearance' && (
+                <div className="settings-panel">
+                  <ThemeSettings
+                    value={theme}
+                    onChange={next => { setTheme(next); setDirty(true); onThemePreview?.(next); }}
+                  />
+                </div>
+              )}
+              {section === 'prompts' && (
+                <div className="settings-panel">
+                  <PromptSettings
+                    prompts={prompts}
+                    activeId={activePromptId}
+                    onChange={(next, id) => { setPrompts(next); setActivePromptId(id); setDirty(true); }}
+                  />
+                </div>
               )}
             </div>
           </fieldset>
+          <div className="settings-actions">
+            {dirty && <span className="hint">Unsaved changes</span>}
+            <button className="primary" disabled={working}>{working ? 'Working…' : 'Save settings'}</button>
+            {onCancel && (
+              <button type="button" className="secondary" disabled={working} onClick={onCancel}>Cancel</button>
+            )}
+          </div>
         </form>
       )}
     </section>

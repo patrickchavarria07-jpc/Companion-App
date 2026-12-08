@@ -43,14 +43,25 @@ The welcome screen offers **Explain**, **Write**, and **Explore** starters. They
 
 Token usage (when the provider reports it) is shown in the status line after each reply.
 
+## Settings
+
+Settings is split into four pages — **Chat**, **Replies**, **Appearance**, and **System prompt** — so the connection fields, the reveal controls, the theme picker, and the prompt editor each get room to breathe.
+
+- **Chat** — provider, model, API key, OpenAI-compatible base URL or Ollama host, and the optional Web search key.
+- **Replies** — text reveal speed, with a sample that plays at the chosen pace, and reply animation.
+- **Appearance** — the theme cards.
+- **System prompt** — the built-in prompt and your saved prompts.
+
+Every page shares one draft. The footer shows **Unsaved changes** once anything differs from what is saved, and **Save settings** / **Cancel** stay pinned at the bottom of the window whichever page you are on. Cancel, leaving Settings, or collapsing the panel discards the draft, including a theme preview.
+
 ## Themes
 
-Open **Settings → Theme** to choose:
+Open **Settings → Appearance** to choose:
 
 - **Default** — the original navy-and-mint design and robot icon.
 - **Agila Eagle** — the supplied eagle artwork with matching dark brown, gold, and cream colors across chat, composer, Settings, code blocks, and diagrams.
 
-Selecting a card previews the theme immediately. Click **Save settings** to keep it across restarts. **Cancel**, leaving Settings, or collapsing the panel discards an unsaved preview. The saved theme also changes the floating companion, header/welcome icon, and runtime window/tray icons where supported by the OS. The installer and desktop shortcut branding remain unchanged.
+Selecting a card on the **Appearance** page previews the theme immediately. Click **Save settings** to keep it across restarts. **Cancel**, leaving Settings, or collapsing the panel discards an unsaved preview. The saved theme also changes the floating companion, header/welcome icon, and runtime window/tray icons where supported by the OS. The installer and desktop shortcut branding remain unchanged.
 
 Theme choice is global and independent of provider or custom system prompt. Existing installations start with Default; no API key, model change, or image-generation service is needed. The eagle asset is bundled locally, so themes also work offline.
 
@@ -86,7 +97,7 @@ Each reply and each of your own messages carries icon tools: **Copy** copies the
 
 ## Connect a provider
 
-Open **Settings**, select Gemini, Groq, OpenRouter, Ollama, or OpenAI-compatible, and enter the model ID. For a hosted provider, add your API key and save. Free model availability, quotas, and account requirements vary by provider. OpenRouter defaults to its free-model router. For Ollama, start the local server and pull the selected model, for example with `ollama pull llama3.2`. The app talks to `127.0.0.1:11434` by default; enter a custom **Ollama host** in Settings (or set `OLLAMA_HOST`, for example `OLLAMA_HOST=gpu-box:11434`) to use another address. When attachments make a request larger than Ollama's default context window, the app raises `num_ctx` based on the UTF-8 byte size of the prompt so documents (including CJK text) are not silently truncated. Larger windows use more memory.
+Open **Settings → Chat**, select Gemini, Groq, OpenRouter, Ollama, or OpenAI-compatible, and enter the model ID. For a hosted provider, add your API key and save. Free model availability, quotas, and account requirements vary by provider. OpenRouter defaults to its free-model router. For Ollama, start the local server and pull the selected model, for example with `ollama pull llama3.2`. The app talks to `127.0.0.1:11434` by default; enter a custom **Ollama host** in Settings (or set `OLLAMA_HOST`, for example `OLLAMA_HOST=gpu-box:11434`) to use another address. When attachments make a request larger than Ollama's default context window, the app raises `num_ctx` based on the UTF-8 byte size of the prompt so documents (including CJK text) are not silently truncated. Larger windows use more memory.
 
 ### OpenAI-compatible servers
 
@@ -94,7 +105,7 @@ Choose **OpenAI-compatible** to use any server that implements the OpenAI `/chat
 
 ### System prompts
 
-The **built-in prompt** (a warm, curious assistant who answers the actual question first, then teaches or tells a story like a smart friend, and reaches for the calculator for any arithmetic) is always shown in Settings and can't be edited or lost. To customize the assistant, click **New** under **System prompt** and write **your instructions**, for example "Answer in Tagalog" or "I'm a nursing student, explain terms simply." They are sent *after* the built-in prompt, so its guidance stays in place. **Preview base system prompt** shows the built-in/custom prompt text. Relevant drawing requests or geometry turns may add one compact app diagram format, and Web search adds citation guidance at request time; these are not saved into your custom prompt.
+The **built-in prompt** (a warm, curious assistant who answers the actual question first, then teaches or tells a story like a smart friend, and reaches for the calculator for any arithmetic) is always shown on the **System prompt** page of Settings and can't be edited or lost. To customize the assistant, click **New** under **System prompt** and write **your instructions**, for example "Answer in Tagalog" or "I'm a nursing student, explain terms simply." They are sent *after* the built-in prompt, so its guidance stays in place. **Preview base system prompt** shows the built-in/custom prompt text. Relevant drawing requests or geometry turns may add one compact app diagram format, and Web search adds citation guidance at request time; these are not saved into your custom prompt.
 
 You can save up to 20 prompts and pick one from the list, or choose **Built-in only**. Use **Duplicate** to make a variant and **Delete** to remove one. Saved prompts apply to every provider. Check **Replace the built-in prompt** only when you want a completely different assistant, because the built-in rules are then not sent. Changes apply when you click **Save settings**.
 
@@ -118,7 +129,7 @@ PDFs need a readable text layer. Run OCR separately for scanned PDFs, then attac
 
 ## Search the web
 
-Get a [Tavily API key](https://app.tavily.com/) and save it under **Web search API key (Tavily)** in **Settings** (or set `TAVILY_API_KEY` in `.env` / your environment).
+Get a [Tavily API key](https://app.tavily.com/) and save it under **Web search API key (Tavily)** on the **Chat** page of Settings (or set `TAVILY_API_KEY` in `.env` / your environment).
 
 Turn on **Web search** in the composer toolbar, then type a question and click **Send** or press **Enter**. The mint highlight and dot indicate that search is on; clicking the toggle does not send a message. Short follow-up questions automatically include topic context from your previous turn, and questions longer than 400 characters are condensed into a 400-character search query while sending your full prompt to the chat model. The selected chat model receives 1-indexed excerpts from up to five results alongside your chat context. Inline citations like `[1]` and the **Web sources** list below the reply open directly in your browser. The toggle stays on for subsequent messages and chat switches while the panel remains open. Switch it off for regular chat; collapsing and reopening the panel resets it to off. With it off, **Send** and Enter use regular chat. A Tavily key is required to enable the toggle; hover it for details. Each search uses one basic Tavily search credit.
 
