@@ -242,7 +242,7 @@ export function MessageList({ messages, answer, busy, turnId, revealSpeed, motio
              * committed copy occupying its full height and drawing the reveal underneath it put the
              * new text below a blank gap, which then jumped shut when the hand-off finished.
              */
-            <Markdown text={visibleAnswer} interceptsRequested={requestsPlotIntercepts(messages.slice(0, index).reverse().find(item => item.role === 'user')?.content ?? '')} asymptotesRequested={requestsPlotAsymptotes(messages.slice(0, index).reverse().find(item => item.role === 'user')?.content ?? '')} />
+            <Markdown text={visibleAnswer} interceptsRequested={requestsPlotIntercepts(messages.slice(0, index).reverse().find(item => item.role === 'user')?.content ?? '')} asymptotesRequested={requestsPlotAsymptotes(messages.slice(0, index).reverse().find(item => item.role === 'user')?.content ?? '')} drawingRequest={messages.slice(0, index).reverse().find(item => item.role === 'user')?.content} />
           ) : message.role === 'user' && editingId === message.id ? (
             <div className="edit-box">
               <textarea
@@ -273,7 +273,7 @@ export function MessageList({ messages, answer, busy, turnId, revealSpeed, motio
               </div>
             </div>
           ) : message.role === 'assistant' ? (
-            <Markdown text={message.content} sources={message.sources} interceptsRequested={requestsPlotIntercepts(messages.slice(0, index).reverse().find(item => item.role === 'user')?.content ?? '')} asymptotesRequested={requestsPlotAsymptotes(messages.slice(0, index).reverse().find(item => item.role === 'user')?.content ?? '')} />
+            <Markdown text={message.content} sources={message.sources} interceptsRequested={requestsPlotIntercepts(messages.slice(0, index).reverse().find(item => item.role === 'user')?.content ?? '')} asymptotesRequested={requestsPlotAsymptotes(messages.slice(0, index).reverse().find(item => item.role === 'user')?.content ?? '')} drawingRequest={messages.slice(0, index).reverse().find(item => item.role === 'user')?.content} />
           ) : message.content ? (
             <div className="plain">{message.content}</div>
           ) : null}
@@ -296,7 +296,7 @@ export function MessageList({ messages, answer, busy, turnId, revealSpeed, motio
       {visibleAnswer && !endingId && (
         <article className={'message assistant' + (streaming ? ' streaming' : '')}>
           <strong>{appName}</strong>
-          <Markdown text={visibleAnswer} streaming={streaming} interceptsRequested={requestsPlotIntercepts([...messages].reverse().find(item => item.role === 'user')?.content ?? '')} asymptotesRequested={requestsPlotAsymptotes([...messages].reverse().find(item => item.role === 'user')?.content ?? '')} />
+          <Markdown text={visibleAnswer} streaming={streaming} interceptsRequested={requestsPlotIntercepts([...messages].reverse().find(item => item.role === 'user')?.content ?? '')} asymptotesRequested={requestsPlotAsymptotes([...messages].reverse().find(item => item.role === 'user')?.content ?? '')} drawingRequest={[...messages].reverse().find(item => item.role === 'user')?.content} />
         </article>
       )}
       {preview?.url && <Lightbox image={preview} onClose={() => setPreviewId(undefined)} />}

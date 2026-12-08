@@ -47,6 +47,10 @@ export function drawingKind(messages: Message[]): DiagramKind | undefined {
       || /\bcircle\b[^.?!]{0,80}\b(?:with|containing|contains)\b[^.?!]{0,40}\b(?:an?\s+)?inscribed\s+square\b/i.test(text)
       || /\bcircle\b[^.?!]{0,80}\bwith\b[^.?!]{0,40}\bsquare\b[^.?!]{0,40}\binscribed\b/i.test(text);
     if (squareInCircle) return 'inscribed-square';
+    // A coordinate circle needs axes rather than the generic radius-only circle renderer.
+    if (/\bcircles?\b/i.test(text) && /\b(?:cent(?:er|re)(?:ed|red)?|origin)\b/i.test(text) &&
+      (/\(\s*[+-]?(?:\d+(?:\.\d*)?|\.\d+)\s*,\s*[+-]?(?:\d+(?:\.\d*)?|\.\d+)\s*\)/.test(text) || /\borigin\b/i.test(text)) &&
+      /\b(?:draw|show|graph|plot|sketch|diagram|axes|axis|coordinate)\b/i.test(text)) return 'coordinate-circle';
     if (/\bflow[ -]?charts?\b/i.test(text)) return 'flowchart';
     if (/^(?:(?:please|can you|could you)\s+)*(?:plot|graph)\b/i.test(text) ||
       /\b(?:draw|show|make|create|explain|teach)\b[\s\S]*\b(?:graphs?|plots?)\b/i.test(text)) return 'plot';

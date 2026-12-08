@@ -4,6 +4,7 @@ import { isMeasurement, placeWithScale, sideText, trim, triangleMesh, unitsScale
 import { Flowchart } from './Flowchart';
 import { Plot } from './Plot';
 import { Polygon } from './Polygon';
+import { CoordinateCircle } from './CoordinateCircle';
 import { InscribedSquare } from './InscribedSquare';
 import { RightTriangleSquares } from './RightTriangleSquares';
 import { flowchartHeight, plotHeight } from './drawing-layout';
@@ -25,6 +26,7 @@ export function Drawing({ diagram, estimatedAsymptotes = false }: { diagram: Dra
         {diagram.type === 'triangle' && <Triangle diagram={diagram} />}
         {diagram.type === 'right-triangle-squares' && <RightTriangleSquares diagram={diagram} />}
         {diagram.type === 'circle' && <Circle diagram={diagram} />}
+        {diagram.type === 'coordinate-circle' && <CoordinateCircle diagram={diagram} />}
         {diagram.type === 'inscribed-square' && <InscribedSquare diagram={diagram} />}
         {diagram.type === 'rectangle' && <Rectangle diagram={diagram} />}
         {diagram.type === 'plot' && <Plot diagram={diagram} />}
@@ -103,6 +105,7 @@ function scaleNote(diagram: Drawing): string {
   switch (diagram.type) {
     case 'right-triangle-squares': return 'Squares on the sides · proportions to scale';
     case 'inscribed-square': return 'Square inscribed in circle · proportions to scale';
+    case 'coordinate-circle': return 'Equal axis scale · intersections rounded';
     case 'polygon': return 'Vertices drawn to scale';
     case 'plot': {
       const content = (diagram.curves ?? []).some(curve => 'expression' in curve) ? 'Exact curve' : 'Sampled points';
@@ -144,6 +147,7 @@ function describe(d: Drawing): string {
         + (mesh.right ? ' One angle is a right angle.' : '');
     }
     case 'right-triangle-squares': return `Right triangle with legs ${trim(d.a)} and ${trim(d.b)}${d.c === undefined ? ', hypotenuse unknown' : ` and hypotenuse ${trim(d.c)}`}. Squares are attached outside all three sides.`;
+    case 'coordinate-circle': return `Circle centered at (${d.center.join(', ')}) with radius ${d.radius} on coordinate axes.`;
     case 'inscribed-square': return `Square inscribed in a circle${d.radius !== undefined ? ` of radius ${sideText(d.radius)}` : ''}${d.center ? ` centered at (${d.center.join(', ')})` : ''}.`
       + (d.shade ? ' The region inside the circle and outside the square is shaded.' : '');
     case 'circle': {
