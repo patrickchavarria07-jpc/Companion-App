@@ -1,6 +1,7 @@
 import { extname, isAbsolute } from 'node:path';
 import {
-  conversationLimits, imageExtensions, imageLimits, supportedExtensions, textExtensions, type ImagePayload, type Message,
+  conversationLimits, imageExtensions, imageLimits, supportedExtensions, textExtensions,
+  type ChatMessage, type ImagePayload, type Message,
 } from '../shared/protocol';
 
 export const limits = {
@@ -261,7 +262,7 @@ export function excerptDocument(text: string, query: string, budget: number): st
  * message so the conversation prefix stays identical across follow-up turns (preserving KV/prompt caches).
  * When attachments exceed `limits.attachmentCharacters`, selects query-relevant excerpts within budget.
  */
-export function withAttachments<T extends Message>(
+export function withAttachments<T extends ChatMessage>(
   messages: T[],
   attachments: { name: string; text: string }[],
   budget = limits.attachmentCharacters,
