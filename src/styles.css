@@ -241,7 +241,7 @@ button:focus-visible, input:focus-visible, textarea:focus-visible, select:focus-
 .welcome-starters button span { color: var(--subtle-text); }
 .welcome-starters button:hover:not(:disabled) { background: var(--starter-hover); border-color: var(--highlight-border); }
 .welcome > .secondary { margin-top: 20px; }
-.settings h2 { margin: 14px 0 6px; font-size: 20px; letter-spacing: -.35px; }
+.settings h2 { margin: 0; font-size: 20px; letter-spacing: -.35px; }
 .hint { color: var(--muted); font-size: 13px; line-height: 1.5; }
 .message {
   border-radius: 12px; background: var(--surface); padding: 9px 12px; margin: 0 22px 10px 0;
@@ -375,8 +375,20 @@ textarea { resize: vertical; }
 .edit-box { display: grid; gap: 6px; }
 .edit-box textarea { width: 100%; resize: vertical; }
 .edit-actions { display: flex; align-items: center; gap: 8px; }
-.settings { flex: 1; min-height: 0; padding: 5px 16px 16px; overflow: auto; }
-.settings fieldset { border: 0; margin: 0; padding: 0; display: grid; gap: 10px; }
+/* The page is a fixed-height column: heading, tab strip, scrolling page, then a footer that never
+   scrolls away, so Save is always one click from whatever you are editing. */
+.settings { flex: 1; min-height: 0; padding: 5px 16px 16px; overflow: hidden; display: flex; flex-direction: column; gap: 10px; }
+.settings > .error { flex: none; }
+.settings-form { flex: 1; min-height: 0; display: flex; flex-direction: column; gap: 10px; }
+.settings fieldset { border: 0; margin: 0; padding: 0; min-width: 0; flex: 1; min-height: 0; display: flex; flex-direction: column; gap: 10px; }
+.settings-tabs { flex: none; display: flex; flex-wrap: wrap; gap: 4px; }
+.settings-tab { position: relative; display: inline-flex; }
+.settings-tab span { padding: 5px 10px; border: 1px solid var(--edge); border-radius: 7px; font-size: 12px; color: var(--muted); cursor: pointer; }
+.settings-tab input:checked + span { color: var(--text); border-color: var(--accent); background: var(--surface); }
+.settings-tab input:focus-visible + span { outline: 2px solid var(--accent); outline-offset: 2px; }
+.settings-scroll { flex: 1; min-height: 0; overflow: auto; }
+.settings-panel { display: grid; gap: 10px; align-content: start; }
+.settings-panel > .theme-settings, .settings-panel > .reveal-settings { margin: 0; }
 .settings label { display: grid; gap: 4px; font-size: 12px; }
 .settings label.check { display: flex; align-items: center; }
 .settings .hint { margin: 0; }
@@ -384,7 +396,7 @@ textarea { resize: vertical; }
 .gemini-model-options ul { list-style: none; display: grid; gap: 4px; margin: 0; padding: 0; }
 .gemini-model-options button { width: 100%; padding: 6px 8px; text-align: left; font: inherit; }
 .gemini-model-options button[aria-pressed="true"] { border-color: var(--accent); }
-.settings-actions { display: flex; align-items: center; gap: 8px; }
+.settings-actions { flex: none; display: flex; align-items: center; gap: 8px; border-top: 1px solid var(--edge); padding-top: 10px; }
 .settings code { font-family: var(--font-mono); font-size: 11px; }
 .chats { flex: 1; min-height: 0; padding: 5px 16px 16px; overflow: auto; display: flex; flex-direction: column; gap: 8px; }
 .chats-head { display: flex; align-items: center; justify-content: space-between; gap: 8px; }
