@@ -35,7 +35,7 @@ Agila (Always-on Guide, Insight & Logical Assistant, formerly Research Buddy) is
 | `electron/window-state.ts`, `icon.ts` | Computes clamped window/anchor bounds, persists widget position, and renders the RGBA PNG icon. |
 | `src/App.tsx` | Composes the panel: view switching (chat / chats / settings), the Escape key, quit confirmation, and wiring between hooks and components. |
 | `src/hooks/` | State and side effects: `useChat` (messages, streaming, Send/Retry/Edit through one `runTurn`), `useConversations` (restore on launch, debounced autosave with flush-before-switch, open/rename/delete), `useAttachments` (extraction and cancel), `useActivity` (shared busy lock, status, error), `useAutoScroll`, `useWindowDrag`. |
-| `src/components/` | Presentational pieces: `Widget` (collapsed bot), `Header`, `MessageList` (message tools and inline edit), `Composer` (footer), `ConversationList` (Chats view). `SettingsView.tsx` is the settings form, `Markdown.tsx` memoized Markdown + inline citation linker, and `format.ts` holds pure formatting helpers. |
+| `src/components/` | Presentational pieces: `Widget` (collapsed bot), `Header`, `MessageList` (message tools and inline edit), `Composer` (footer), `ConversationList` (Chats view). `Drawing.tsx` composes diagram rendering; `Plot.tsx` and `Flowchart.tsx` handle those diagram types, with frame sizes in `drawing-layout.ts`. `SettingsView.tsx` is the settings form, `Markdown.tsx` memoized Markdown + inline citation linker, and `format.ts` holds formatting helpers. |
 | `shared/protocol.ts` | Types, supported extensions, conversation fitting, and constants shared across the IPC boundary. |
 
 ## IPC channels

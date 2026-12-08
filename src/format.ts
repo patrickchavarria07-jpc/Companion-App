@@ -23,7 +23,7 @@ export function toStored(message: ChatMessage): StoredMessage {
   };
 }
 
-export function formatMarkdownExport(messages: ChatMessage[], title = appName + ' conversation'): string {
+function formatMarkdownExport(messages: ChatMessage[], title = appName + ' conversation'): string {
   const lines = ['# ' + title, ''];
   for (const message of messages) {
     lines.push(message.role === 'user' ? '## You' : '## ' + appName, '');
