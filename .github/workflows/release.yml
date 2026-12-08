@@ -26,13 +26,28 @@ jobs:
 
       - run: npm ci
 
-      # `dist` = build (clean, typecheck, compile) + electron-builder's NSIS installer.
-      # CI has no code-signing certificate, so the installer is unsigned and Windows shows its
-      # "unknown publisher" warning. Add WIN_CSC_LINK and WIN_CSC_KEY_PASSWORD repository secrets
-      # (a PFX and its password) to sign it.
-      - run: npm run dist
+      - run: npm run build
+
+      # `--publish never` matches CI's packaging job: without it electron-builder can decide to
+      # publish and then fail for want of a token. CI has no code-signing certificate, so the
+      # installer is unsigned and Windows shows its "unknown publisher" warning. Add
+      # WIN_CSC_LINK / WIN_CSC_KEY_PASSWORD secrets (a PFX and its password) to sign it.
+      - name: Package the installer
+        shell: bash
         env:
           CSC_IDENTITY_AUTO_DISCOVERY: 'false'
+        run: |
+          set +e
+          npx electron-builder --publish never > electron-builder.log 2>&1
+          code=$?
+          if [ "$code" -ne 0 ]; then
+            echo "----- electron-builder output (tail) -----"
+            tail -n 40 electron-builder.log
+            echo "---------------------------------------------"
+            msg=$(tail -n 30 electron-builder.log | tr '\n' ' ' | tr '\r' ' ' | tr '"' "'" | cut -c1-1200)
+            echo "::error::packaging failed: $msg"
+          fi
+          exit "$code"
 
       - name: Attach the installer to the release
         if: startsWith(github.ref, 'refs/tags/')
