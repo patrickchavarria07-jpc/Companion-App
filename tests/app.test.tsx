@@ -195,7 +195,21 @@ describe('App and SettingsView', () => {
     await act(async () => { button.click(); });
     // The reader never sees `$…$` or `**`, so the clipboard must not carry them either.
     expect(buddyMock.writeClipboard).toHaveBeenCalledExactlyOnceWith('Pythagorean theorem\n\na^2 + b^2 = c^2');
-    expect(button.textContent).toBe('Copied');
+    expect(button.getAttribute('aria-label')).toBe('Copied');
+  });
+
+  it('copies your own message from its icon button', async () => {
+    const question = 'Solve for x: 3(2x - 4) + 5 = 4x - 1';
+    vi.mocked(buddyMock.conversations).mockResolvedValueOnce({ conversations: [], activeId: 'copy-user' });
+    vi.mocked(buddyMock.loadConversation).mockResolvedValueOnce(savedConversation('copy-user', question, 'Answer'));
+    await renderOpenedApp();
+    await flush();
+
+    const button = container.querySelector<HTMLButtonElement>('button[aria-label="Copy message"]')!;
+    expect(button).toBeTruthy();
+    await act(async () => { button.click(); });
+    expect(buddyMock.writeClipboard).toHaveBeenCalledExactlyOnceWith(question);
+    expect(button.getAttribute('aria-label')).toBe('Copied');
   });
 
   it('shows an error rather than success when the native clipboard write fails', async () => {
@@ -208,7 +222,7 @@ describe('App and SettingsView', () => {
     const button = container.querySelector<HTMLButtonElement>('button[aria-label="Copy reply"]')!;
     await act(async () => { button.click(); });
     expect(buddyMock.writeClipboard).toHaveBeenCalledExactlyOnceWith('Answer');
-    expect(button.textContent).toBe('Copy');
+    expect(button.getAttribute('aria-label')).toBe('Copy reply');
     expect(container.textContent).toContain('Could not copy to the clipboard.');
   });
 
@@ -510,7 +524,7 @@ describe('App and SettingsView', () => {
     await act(async () => { [...container.querySelectorAll('button')].find(btn => btn.textContent === 'Send')!.click(); });
     expect(container.querySelectorAll('.message').length).toBe(2);
 
-    const retry = [...container.querySelectorAll<HTMLButtonElement>('button')].find(btn => btn.textContent === 'Retry')!;
+    const retry = [...container.querySelectorAll<HTMLButtonElement>('button')].find(btn => btn.getAttribute('aria-label') === 'Regenerate reply')!;
     await act(async () => { retry.click(); });
 
     expect(buddyMock.chat).toHaveBeenCalledTimes(2);
@@ -529,7 +543,7 @@ describe('App and SettingsView', () => {
     await act(async () => { [...container.querySelectorAll('button')].find(btn => btn.textContent === 'Send')!.click(); });
     expect(container.textContent).toContain('Original answer');
 
-    const editBtn = [...container.querySelectorAll<HTMLButtonElement>('button')].find(btn => btn.textContent === 'Edit')!;
+    const editBtn = [...container.querySelectorAll<HTMLButtonElement>('button')].find(btn => btn.getAttribute('aria-label') === 'Edit message')!;
     await act(async () => { editBtn.click(); });
     const editBox = container.querySelector('.edit-box textarea') as HTMLTextAreaElement;
     expect(editBox).toBeTruthy();

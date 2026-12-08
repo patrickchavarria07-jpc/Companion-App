@@ -290,6 +290,8 @@ button:focus-visible, input:focus-visible, textarea:focus-visible, select:focus-
   font-size: 11px; padding: 1px 5px; line-height: 1.3;
 }
 .msg-action:hover:not(:disabled) { background: var(--hover); color: var(--text); }
+.msg-action.icon { display: inline-flex; align-items: center; justify-content: center; padding: 3px; }
+.msg-action.icon svg { display: block; }
 .message > .plain, .error { white-space: pre-wrap; }
 .markdown > :first-child { margin-top: 0; }
 .markdown > :last-child { margin-bottom: 0; }
