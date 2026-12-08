@@ -1,6 +1,7 @@
 import { useEffect, useRef, useState, type ReactNode } from 'react';
 import { appName } from '../../shared/protocol';
 import { Markdown } from '../Markdown';
+import { renderedText } from '../plain-text';
 import { useReveal } from '../hooks/useSmoothText';
 import { api } from '../api';
 import type { AttachedImage, ChatMessage } from '../types';
@@ -98,8 +99,12 @@ export function MessageList({ messages, answer, busy, turnId, revealSpeed, motio
   async function copy(id: string, content: string) {
     const request = copyRequest.current;
     const copyId = ++request.id;
+    // Copy what is on screen, not the raw Markdown: the rendered reply has already had its math
+    // delimiters and emphasis consumed, so the source would paste `$…$` and `**` the reader never saw.
+    const body = document.querySelector<HTMLElement>(`[data-message-id="${id}"] .markdown`);
+    const text = (body ? renderedText(body) : '') || content;
     try {
-      await api.writeClipboard(content);
+      await api.writeClipboard(text);
       if (copyId !== request.id) return;
       clearTimeout(request.timer);
       setCopiedId(id);
@@ -136,6 +141,7 @@ export function MessageList({ messages, answer, busy, turnId, revealSpeed, motio
         <article
           className={'message ' + message.role
             + (message.id === endingId ? ' reveal-handoff' : '')}
+          data-message-id={message.id}
           key={message.id}
         >
           <div className="message-head">
