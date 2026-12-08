@@ -9,6 +9,7 @@ import { defaultPrompt } from '../shared/protocol';
 import { Markdown } from '../src/Markdown';
 import { MessageList } from '../src/components/MessageList';
 import { plotWindow } from '../src/components/plot-layout';
+import { prepareAsymptotePlot } from '../src/components/plot-compatibility';
 import { plotAnnotations } from '../src/components/plot-annotations';
 
 const plot: Extract<Drawing, { type: 'plot' }> = {
@@ -83,6 +84,63 @@ describe('rational plot annotations', () => {
     expect(plotWindow(plot)).toMatchObject({ yMin: -10, yMax: 15 });
     const ordinary: Extract<Drawing, { type: 'plot' }> = { type: 'plot', xRange: [-5, 8], curves: [{ expression: 'x^2' }] };
     expect(plotWindow({ ...ordinary, asymptotes: [{ type: 'vertical', x: 2 }] })).toEqual(plotWindow(ordinary));
+  });
+
+  it('repairs the screenshot-shaped response throughout the message rendering flow', () => {
+    const response: Extract<Drawing, { type: 'plot' }> = {
+      type: 'plot', xRange: [-5, 8], curves: [
+        { expression: '(x^2-1)/(x-2)', label: 'y = (x^2-1)/(x-2)' },
+        { expression: 'x+2', label: 'Slant Asymptote' },
+      ],
+    };
+    const question = 'Plot the rational function y = (x^2 - 1)/(x - 2) from x = -5 to x = 8. Include dashed lines for any vertical or slant asymptotes, and mark any holes or intercepts.';
+    const answer = '```agila-diagram\n' + JSON.stringify(response) + '\n```';
+    const props = { busy: false, turnId: '', empty: null, onRetry: () => {}, onResend: () => {}, onRemove: () => {}, onCopyError: () => {} };
+    const user = { id: 'u', role: 'user' as const, content: question };
+    const html = renderToStaticMarkup(<MessageList {...props} messages={[user, { id: 'a', role: 'assistant', content: answer }]} answer="" />);
+    expect(html.match(/class="plot-intercept"/g)).toHaveLength(3);
+    expect(html).toContain('Vertical asymptote x = 2');
+    expect(html).toContain('Asymptote: y = 1x + 2');
+    expect(html.match(/class="plot-asymptote"/g)).toHaveLength(4);
+    expect(html).not.toContain('Annotations require one expression curve');
+    expect(html).toContain('detected asymptotes may be incomplete');
+    const repaired = prepareAsymptotePlot(response);
+    expect(repaired.curves).toHaveLength(1);
+    expect(plotWindow(repaired).yMin).toBeGreaterThan(-25);
+    const node = document.createElement('div');
+    const root = createRoot(node);
+    (globalThis as Record<string, unknown>).IS_REACT_ACT_ENVIRONMENT = true;
+    act(() => root.render(<MessageList {...props} busy motion="off" messages={[user]} answer={answer} />));
+    expect(node.querySelectorAll('.plot-intercept')).toHaveLength(3);
+    expect(node.querySelectorAll('.plot-asymptote')).toHaveLength(4);
+    act(() => root.unmount());
+  });
+
+  it('does not reclassify ordinary or incorrect curves and avoids false poles', () => {
+    const original: Extract<Drawing, { type: 'plot' }> = { type: 'plot', xRange: [-5, 8], curves: [{ expression: 'x^2-4' }, { expression: '2*x-1' }] };
+    expect(prepareAsymptotePlot(original)).toEqual(original);
+    const wrong = { ...original, curves: [{ expression: 'x^2-4' }, { expression: '2*x-1', label: 'asymptote' }] };
+    expect(prepareAsymptotePlot(wrong)).toEqual(wrong);
+    const hole: Extract<Drawing, { type: 'plot' }> = { type: 'plot', xRange: [-5, 8], curves: [{ expression: '(x^2-1)/(x-1)' }] };
+    expect(prepareAsymptotePlot(hole).asymptotes).toEqual([]);
+    const zero = { ...hole, curves: [{ expression: 'x-1' }] };
+    expect(prepareAsymptotePlot(zero).asymptotes).toEqual([]);
+    const twoSided = { ...hole, curves: [{ expression: '1/x' }], xRange: [-5, 5] as [number, number] };
+    const poles = prepareAsymptotePlot(twoSided).asymptotes;
+    expect(poles).toHaveLength(1);
+    expect(poles?.[0].type).toBe('vertical');
+    if (poles?.[0].type === 'vertical') expect(poles[0].x).toBeCloseTo(0, 10);
+  });
+
+  it('does not repair an unsolicited asymptote or change comparisons and explicit y windows', () => {
+    const response: Extract<Drawing, { type: 'plot' }> = { type: 'plot', xRange: [-5, 8], yRange: [-90, 15], curves: [{ expression: '(x^2-1)/(x-2)' }, { expression: 'x+2', label: 'Slant asymptote' }] };
+    const answer = '```agila-diagram\n' + JSON.stringify(response) + '\n```';
+    const props = { busy: false, turnId: '', empty: null, onRetry: () => {}, onResend: () => {}, onRemove: () => {}, onCopyError: () => {} };
+    const html = renderToStaticMarkup(<MessageList {...props} messages={[{ id: 'u', role: 'user', content: 'Plot these curves without asymptotes.' }, { id: 'a', role: 'assistant', content: answer }]} answer="" />);
+    expect(html).not.toContain('class="plot-asymptote"');
+    const fitted = prepareAsymptotePlot(response);
+    expect(plotWindow(fitted)).toMatchObject({ yMin: -90, yMax: 15 });
+    expect(prepareAsymptotePlot({ ...response, showIntersections: true }).curves).toHaveLength(2);
   });
 
   it('shows a removable hole as an open marker rather than a vertical asymptote', () => {
