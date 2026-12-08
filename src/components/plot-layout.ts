@@ -1,6 +1,7 @@
 import { autoYRange, compileExpression, samplesYRange } from '../../shared/expression';
 import type { Drawing } from '../../shared/drawing';
 import { plotBox } from './drawing-layout';
+import { plotAnnotations } from './plot-annotations';
 
 type Plot = Extract<Drawing, { type: 'plot' }>;
 
@@ -16,7 +17,11 @@ export function plotWindow(diagram: Plot) {
     ...(diagram.points ?? []),
     ...(diagram.curves ?? []).flatMap(curve => ('expression' in curve ? [] : curve.points)),
   ];
-  const curvesRange = autoYRange(expressions, xMin, xMax);
+  // Only apply robust fitting when a vertical asymptote has passed numerical checks.
+  // Otherwise retain the established full-extent behavior for ordinary curves and data.
+  const hasVerticalAsymptote = !diagram.yRange && diagram.asymptotes?.some(item => item.type === 'vertical')
+    && plotAnnotations({ ...diagram, showIntercepts: false }, xMin, xMax, -1, 1).asymptotes.some(item => item.type === 'vertical');
+  const curvesRange = autoYRange(expressions, xMin, xMax, Boolean(hasVerticalAsymptote));
   const samplesRange = samplesYRange(samples);
   const combined: [number, number] | undefined = curvesRange && samplesRange
     ? [Math.min(curvesRange[0], samplesRange[0]), Math.max(curvesRange[1], samplesRange[1])]
