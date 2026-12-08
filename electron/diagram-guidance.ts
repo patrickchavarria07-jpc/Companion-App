@@ -1,5 +1,6 @@
 import { defaultPrompt, type Message } from '../shared/protocol';
 import { drawingInstructions, type DiagramKind } from '../shared/drawing';
+import { axisIntersections, coordinateCircleSpec, requestedCircleAxes } from '../shared/coordinate-circle';
 
 const triangleTopic = /\b(?:pythagorean|pythagoras(?:['’]s)?\s+theorem|hypotenuse|right[ -]+(?:angled?[ -]+)?triangle)s?\b|a[²2]\s*\+\s*b[²2]\s*=\s*c[²2]|a\^2\s*\+\s*b\^2\s*=\s*c\^2/i;
 const textOnly = /\b(?:no|without)\s+(?:any\s+)?(?:diagrams?|drawings?|circles?|rectangles?|triangles?|graphs?|plots?|flowcharts?|pictures?|images?|visuals?)\b|\btext[ -]only\b|\b(?:don't|do not)\s+(?:draw|include|show|add|make|create)\s+(?:(?:any|a|the)\s+)?(?:diagrams?|drawings?|circles?|rectangles?|triangles?|graphs?|plots?|flowcharts?|pictures?|images?|visuals?)\b|\b(?:huwag|walang)\s+(?:diagram|larawan|drawing)/i;
@@ -75,5 +76,12 @@ export function withDiagramGuidance(systemPrompt: string, messages: Message[]): 
   const annotationGuidance = kind === 'plot' && /\b(?:asymptotes?|intercepts?|holes?|discontinuit(?:y|ies))\b/i.test(latestUser)
     ? '\nFor a single expression curve, set "showIntercepts":true if intercepts are requested. Give requested asymptotes as "asymptotes":[{"type":"vertical","x":2},{"type":"linear","slope":1,"intercept":2}]; the linear form also supports horizontal lines with slope 0. Give removable holes as "holes":[{"x":1,"y":2}] only if they actually exist. Do not invent annotations; use an empty array if none exist. These are examples, not answers: calculate the correct values for the question. Do not add asymptotes as ordinary curves; the app draws them dashed and checks candidates numerically.'
     : '';
-  return defaultPrompt + '\n\n' + drawingInstructions(kind) + annotationGuidance + systemPrompt.slice(defaultPrompt.length);
+  const circle = kind === 'coordinate-circle' ? coordinateCircleSpec(latestUser) : undefined;
+  const axes = circle ? requestedCircleAxes(latestUser) : [];
+  const circleFacts = circle && axes.length ? '\nVerified circle calculations for this request (coordinates are approximate; do not round them to whole numbers): '
+    + axes.map(axis => {
+      const points = axisIntersections(circle, axis);
+      return `${axis}-axis: ${points.length ? points.map(point => `(${Number(point.x.toPrecision(10))}, ${Number(point.y.toPrecision(10))})`).join(' and ') : 'no intersections'}`;
+    }).join('; ') + '. Use these coordinates consistently in both your explanation and the diagram. If writing exact values, derive them from the circle equation; use the calculator for arithmetic.' : '';
+  return defaultPrompt + '\n\n' + drawingInstructions(kind) + annotationGuidance + circleFacts + systemPrompt.slice(defaultPrompt.length);
 }

@@ -7,9 +7,11 @@ import 'katex/dist/katex.min.css';
 import type { WebSource } from '../shared/protocol';
 import { normalizeDiagramFences, parseTriangleDiagram, triangleLanguage } from '../shared/diagrams';
 import { drawingLanguage, parseDrawing } from '../shared/drawing';
+import { requestedCircleAxes } from '../shared/coordinate-circle';
 import { Drawing } from './components/Drawing';
 import { prepareAsymptotePlot } from './components/plot-compatibility';
 import { coordinateCircleFromRequest } from './components/coordinate-circle-request';
+import { circleAnswerWarning } from './components/coordinate-circle-consistency';
 import { TriangleDiagram } from './components/TriangleDiagram';
 import { CodeBlock } from './components/CodeBlock';
 
@@ -46,12 +48,8 @@ function MarkdownPre({ children, node }: ComponentProps<'pre'> & ExtraProps) {
       const diagram = parsed && (coordinateCircleFromRequest(parsed, request.drawingRequest) ?? parsed);
       if (diagram) {
         if (diagram.type === 'coordinate-circle') {
-          const text = request.drawingRequest;
-          const asksIntersections = /\b(?:intersect(?:s|ions?|ing)?|intercepts?)\b/i.test(text);
-          const asksAxis = (axis: string) => asksIntersections && new RegExp(`\\b${axis}[ -]?axis\\b`, 'i').test(text)
-            && !new RegExp(`\\b(?:no|without|omit|exclude)\\s+(?:any\\s+)?(?:${axis}[ -]?axis\\s+)?(?:intersections?|intercepts?)`, 'i').test(text)
-            && !/\b(?:do not|don't|never)\s+(?:show|mark|label|include|draw)\b[^.!?;]{0,70}\b(?:intersections?|intercepts?)\b/i.test(text);
-          return <Drawing diagram={{ ...diagram, showXAxisIntersections: diagram.showXAxisIntersections || asksAxis('x'), showYAxisIntersections: diagram.showYAxisIntersections || asksAxis('y') }} />;
+          const axes = requestedCircleAxes(request.drawingRequest);
+          return <Drawing diagram={{ ...diagram, showXAxisIntersections: diagram.showXAxisIntersections || axes.includes('x'), showYAxisIntersections: diagram.showYAxisIntersections || axes.includes('y') }} />;
         }
         if (diagram.type !== 'plot') return <Drawing diagram={diagram} />;
         const plot = request.asymptotes ? prepareAsymptotePlot(diagram) : diagram;
@@ -155,6 +153,7 @@ export const Markdown = memo(function Markdown({ text, sources, streaming, inter
   }, [sources]);
 
   const normalized = normalizeDiagramFences(text);
+  const circleWarning = streaming ? undefined : circleAnswerWarning(drawingRequest, normalized);
   return (
     <div className="markdown">
       <PlotRequest.Provider value={{ intercepts: interceptsRequested, asymptotes: asymptotesRequested, drawingRequest }}>
@@ -162,6 +161,7 @@ export const Markdown = memo(function Markdown({ text, sources, streaming, inter
           <ReactMarkdown remarkPlugins={plugins} rehypePlugins={mathPlugins} components={components}>{normalized}</ReactMarkdown>
         </StreamSource.Provider>
       </PlotRequest.Provider>
+      {circleWarning && <p className="circle-answer-warning" role="status">{circleWarning}</p>}
     </div>
   );
 });
