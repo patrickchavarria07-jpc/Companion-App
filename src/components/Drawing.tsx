@@ -5,6 +5,7 @@ import { Flowchart } from './Flowchart';
 import { Plot } from './Plot';
 import { Polygon } from './Polygon';
 import { flowchartHeight, plotHeight } from './drawing-layout';
+import { plotFrame, plotWindow } from './plot-layout';
 
 /** All geometry is computed by the app. Text is escaped by React; no model markup is used. */
 export function Drawing({ diagram }: { diagram: Drawing }) {
@@ -97,9 +98,10 @@ function rectangleProblem(diagram: Extract<Drawing, { type: 'rectangle' }>): str
 function scaleNote(diagram: Drawing): string {
   switch (diagram.type) {
     case 'polygon': return 'Vertices drawn to scale';
-    case 'plot': return (diagram.curves ?? []).some(curve => 'expression' in curve)
-      ? 'Exact curve · axes to scale'
-      : 'Sampled points · axes to scale';
+    case 'plot': {
+      const content = (diagram.curves ?? []).some(curve => 'expression' in curve) ? 'Exact curve' : 'Sampled points';
+      return content + (plotFrame(plotWindow(diagram)).equalScale ? ' · equal axis scale' : ' · axes scaled independently');
+    }
     case 'triangle': {
       const mesh = triangleMesh(diagram);
       // A figure whose own numbers disagree says so, rather than quietly dismissing one of them.
