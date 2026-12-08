@@ -5,6 +5,7 @@ import { Flowchart } from './Flowchart';
 import { Plot } from './Plot';
 import { Polygon } from './Polygon';
 import { InscribedSquare } from './InscribedSquare';
+import { RightTriangleSquares } from './RightTriangleSquares';
 import { flowchartHeight, plotHeight } from './drawing-layout';
 import { plotFrame, plotWindow } from './plot-layout';
 
@@ -22,6 +23,7 @@ export function Drawing({ diagram }: { diagram: Drawing }) {
       <svg viewBox={`0 0 480 ${height}`} role="img" aria-label={description}>
         <title>{description}</title>
         {diagram.type === 'triangle' && <Triangle diagram={diagram} />}
+        {diagram.type === 'right-triangle-squares' && <RightTriangleSquares diagram={diagram} />}
         {diagram.type === 'circle' && <Circle diagram={diagram} />}
         {diagram.type === 'inscribed-square' && <InscribedSquare diagram={diagram} />}
         {diagram.type === 'rectangle' && <Rectangle diagram={diagram} />}
@@ -99,6 +101,7 @@ function rectangleProblem(diagram: Extract<Drawing, { type: 'rectangle' }>): str
 /** Tells the reader whether they are looking at a measured figure or a sketch. */
 function scaleNote(diagram: Drawing): string {
   switch (diagram.type) {
+    case 'right-triangle-squares': return 'Squares on the sides · proportions to scale';
     case 'inscribed-square': return 'Square inscribed in circle · proportions to scale';
     case 'polygon': return 'Vertices drawn to scale';
     case 'plot': {
@@ -138,6 +141,7 @@ function describe(d: Drawing): string {
         + ` Angles: A ${trim(A)}°, B ${trim(B)}°, C ${trim(C)}°.`
         + (mesh.right ? ' One angle is a right angle.' : '');
     }
+    case 'right-triangle-squares': return `Right triangle with legs ${trim(d.a)} and ${trim(d.b)}${d.c === undefined ? ', hypotenuse unknown' : ` and hypotenuse ${trim(d.c)}`}. Squares are attached outside all three sides.`;
     case 'inscribed-square': return `Square inscribed in a circle${d.radius !== undefined ? ` of radius ${sideText(d.radius)}` : ''}${d.center ? ` centered at (${d.center.join(', ')})` : ''}.`
       + (d.shade ? ' The region inside the circle and outside the square is shaded.' : '');
     case 'circle': {

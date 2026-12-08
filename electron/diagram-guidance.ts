@@ -38,6 +38,10 @@ export function drawingKind(messages: Message[]): DiagramKind | undefined {
     if (textOnly.test(text)) return undefined;
     if (creativeTask.test(text) && !explicitDrawing.test(text) && !/\bflow[ -]?chart\b/i.test(text)) return undefined;
     if (wordMeaning.test(text) && !explicitDrawing.test(text)) return undefined;
+    // A Pythagorean diagram with squares on the sides is not a plain triangle or rectangle.
+    if ((/\bsquares\b/i.test(text) || /\bsquare\b[\s\S]{0,60}\b(?:on|attached|built)\b/i.test(text)) &&
+      /\b(?:triangles?|pythagorean|pythagoras)\b/i.test(text) &&
+      /\b(?:sides?|legs?|attached|built|theorem)\b/i.test(text)) return 'right-triangle-squares';
     // Match the relationship, not merely both shape names: a circle inscribed in a square is different.
     const squareInCircle = /\bsquare\b[^.?!]{0,100}\b(?:inscribed|inside|within)\b[^.?!]{0,60}\bcircle\b/i.test(text)
       || /\bcircle\b[^.?!]{0,80}\b(?:with|containing|contains)\b[^.?!]{0,40}\b(?:an?\s+)?inscribed\s+square\b/i.test(text)
