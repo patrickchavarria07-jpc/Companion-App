@@ -1,7 +1,7 @@
 import { compileExpression } from './expression';
 
 /** Bounded declarative drawings. No model-supplied markup, code, paths, styles, or URLs. */
-export type DiagramKind = 'triangle' | 'right-triangle-squares' | 'circle' | 'inscribed-square' | 'rectangle' | 'polygon' | 'plot' | 'flowchart';
+export type DiagramKind = 'triangle' | 'right-triangle-squares' | 'circle' | 'coordinate-circle' | 'inscribed-square' | 'rectangle' | 'polygon' | 'plot' | 'flowchart';
 
 /**
  * A side or other length: a real number in the diagram's own unit (the figure is then drawn to
@@ -43,6 +43,7 @@ export type Drawing = Caption & (
   | { type: 'right-triangle-squares'; a: number; b: number; c?: number }
   | { type: 'polygon'; vertices: [number, number][]; labels?: string[] }
   | { type: 'inscribed-square'; radius?: Side; center?: [number, number]; shade?: boolean }
+  | { type: 'coordinate-circle'; center: [number, number]; radius: number; showXAxisIntersections?: boolean; showYAxisIntersections?: boolean }
   | { type: 'circle'; radius?: Side; diameter?: Side; circumference?: Side; area?: Side; radiusLabel?: string }
   | { type: 'rectangle'; width?: Side; height?: Side; area?: Side; perimeter?: Side; widthLabel?: string; heightLabel?: string }
   | {
@@ -81,6 +82,7 @@ const formats: Record<DiagramKind, string> = {
   'right-triangle-squares': '{"type":"right-triangle-squares","a":3,"b":4,"c":5}. Use this exact type for a right triangle with squares on all three sides. Supply a and b as positive NUMERIC leg lengths; optionally give c as the hypotenuse if known. The app constructs the triangle and all three squares from the legs. If the hypotenuse is an unknown in a quiz, omit c so it remains labeled ?. Never give lengths that contradict the Pythagorean theorem.',
   polygon: '{"type":"polygon","vertices":[[1,1],[5,1],[3,4]],"labels":["A (1, 1)","B (5, 1)","C (3, 4)"]}. Use this format for a triangle or polygon with given vertex coordinates. Supply 3-12 coordinate pairs in boundary order and optional one plain-text label per vertex (<=40 chars). Coordinates must be numbers; preserve their exact values and order. The app uses equal x/y scale and labels the vertices.',
   'inscribed-square': '{"type":"inscribed-square","radius":5,"center":[0,0],"shade":true}. Use this exact type when a square is inscribed inside a circle. The app draws both shapes and shades the area inside the circle but outside the square when shade is true. Set shade to true only if that region is requested, otherwise false. Give the actual radius as a NUMBER if known, otherwise omit radius; center is an optional [x,y] numeric pair. Do not replace this with a circle-only diagram.',
+  'coordinate-circle': '{"type":"coordinate-circle","center":[2,-3],"radius":5,"showYAxisIntersections":true}. Use for a circle with numeric center coordinates and radius on coordinate axes. Give the actual center and radius as numbers. Set showYAxisIntersections or showXAxisIntersections true only when those axis intersections are requested. The app calculates and labels the center and requested intersections, including tangency and no-intersection cases. Do not substitute a generic circle. Example values are not answers.',
   circle: '{"type":"circle","radius":5} or {"type":"circle","diameter":10} or {"type":"circle","area":"?"}. Give one known measure as a NUMBER — radius, diameter, circumference or area — and the app computes and draws the rest; further measures can be strings naming what to find. Unknowns are strings such as "?" or "r = ?". Optional radiusLabel/radius text <=24 chars.',
   rectangle: '{"type":"rectangle","width":8,"height":2} or {"type":"rectangle","width":8,"area":24}. Give known width/height/area/perimeter as NUMBERS so the figure is drawn to scale; unknowns are strings such as "w = ?". Optional widthLabel/heightLabel text <=24 chars. Squares are rectangles with equal sides.',
   plot: '{"type":"plot","xRange":[-2,6],"curves":[{"expression":"x^2 - 3x + 1"}]}. Give the requested whole x-window as xRange [min,max], not per-curve from/to. Up to 4 curves; use expression and optional label (<=40 chars). Expressions support + - * / ^, parentheses, x, pi, e, implicit multiplication, and sin cos tan asin acos atan sinh cosh tanh sqrt cbrt abs exp ln log log10 log2 floor ceil. For piecewise curves use from/to on each piece. Set yRange only to force a window; otherwise it is fitted. Legacy points: 2-80 [x,y] pairs. For exactly two expression curves, use "showIntersections":true when asked to highlight intersections and "shadeBetween":true for the bounded region. The app estimates both; include their intersections in xRange. Optional xLabel/yLabel <=16 chars. No LaTeX or code.',
@@ -297,10 +299,20 @@ export function parseDrawing(source: string): Drawing | undefined {
         if (!optionalSide(v.radius) || (v.center !== undefined && !pair(v.center))) return undefined;
         if (v.shade !== undefined && typeof v.shade !== 'boolean') return undefined;
         break;
+      case 'coordinate-circle':
+        if (hasDangerousKey(v, [...base, 'center', 'radius', 'showXAxisIntersections', 'showYAxisIntersections'])) return undefined;
+        if (!pair(v.center) || !number(v.radius) || v.radius < 0.001) return undefined;
+        if (v.showXAxisIntersections !== undefined && typeof v.showXAxisIntersections !== 'boolean') return undefined;
+        if (v.showYAxisIntersections !== undefined && typeof v.showYAxisIntersections !== 'boolean') return undefined;
+        break;
       case 'circle':
-        if (hasDangerousKey(v, [...base, 'radius', 'diameter', 'circumference', 'area', 'radiusLabel'])) return undefined;
+        if (hasDangerousKey(v, [...base, 'radius', 'diameter', 'circumference', 'area', 'radiusLabel', 'center', 'showXAxisIntersections', 'showYAxisIntersections'])) return undefined;
         if (!optionalSide(v.radius) || !optionalSide(v.diameter) || !optionalSide(v.circumference) || !optionalSide(v.area)) return undefined;
         if (!optionalText(v.radiusLabel, 24)) return undefined;
+        // Accept a common model variant only when the coordinate geometry is fully specified.
+        if (pair(v.center) && number(v.radius) && v.radius >= 0.001 &&
+          (v.showXAxisIntersections === undefined || typeof v.showXAxisIntersections === 'boolean') &&
+          (v.showYAxisIntersections === undefined || typeof v.showYAxisIntersections === 'boolean')) v.type = 'coordinate-circle';
         break;
       case 'rectangle':
         if (hasDangerousKey(v, [...base, 'width', 'height', 'area', 'perimeter', 'widthLabel', 'heightLabel'])) return undefined;

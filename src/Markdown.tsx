@@ -9,6 +9,7 @@ import { normalizeDiagramFences, parseTriangleDiagram, triangleLanguage } from '
 import { drawingLanguage, parseDrawing } from '../shared/drawing';
 import { Drawing } from './components/Drawing';
 import { prepareAsymptotePlot } from './components/plot-compatibility';
+import { coordinateCircleFromRequest } from './components/coordinate-circle-request';
 import { TriangleDiagram } from './components/TriangleDiagram';
 import { CodeBlock } from './components/CodeBlock';
 
@@ -16,7 +17,7 @@ import { CodeBlock } from './components/CodeBlock';
 const isExternal = (href: unknown): href is string => typeof href === 'string' && /^(https?:\/\/|mailto:)/i.test(href);
 
 const StreamSource = createContext<string | undefined>(undefined);
-const PlotRequest = createContext({ intercepts: false, asymptotes: false });
+const PlotRequest = createContext({ intercepts: false, asymptotes: false, drawingRequest: '' });
 
 function MarkdownPre({ children, node }: ComponentProps<'pre'> & ExtraProps) {
   const stream = useContext(StreamSource);
@@ -41,8 +42,17 @@ function MarkdownPre({ children, node }: ComponentProps<'pre'> & ExtraProps) {
       if (diagram) return <TriangleDiagram diagram={diagram} />;
     }
     if (language === drawingLanguage) {
-      const diagram = parseDrawing(content);
+      const parsed = parseDrawing(content);
+      const diagram = parsed && (coordinateCircleFromRequest(parsed, request.drawingRequest) ?? parsed);
       if (diagram) {
+        if (diagram.type === 'coordinate-circle') {
+          const text = request.drawingRequest;
+          const asksIntersections = /\b(?:intersect(?:s|ions?|ing)?|intercepts?)\b/i.test(text);
+          const asksAxis = (axis: string) => asksIntersections && new RegExp(`\\b${axis}[ -]?axis\\b`, 'i').test(text)
+            && !new RegExp(`\\b(?:no|without|omit|exclude)\\s+(?:any\\s+)?(?:${axis}[ -]?axis\\s+)?(?:intersections?|intercepts?)`, 'i').test(text)
+            && !/\b(?:do not|don't|never)\s+(?:show|mark|label|include|draw)\b[^.!?;]{0,70}\b(?:intersections?|intercepts?)\b/i.test(text);
+          return <Drawing diagram={{ ...diagram, showXAxisIntersections: diagram.showXAxisIntersections || asksAxis('x'), showYAxisIntersections: diagram.showYAxisIntersections || asksAxis('y') }} />;
+        }
         if (diagram.type !== 'plot') return <Drawing diagram={diagram} />;
         const plot = request.asymptotes ? prepareAsymptotePlot(diagram) : diagram;
         return <Drawing diagram={request.intercepts ? { ...plot, showIntercepts: true } : plot} estimatedAsymptotes={request.asymptotes} />;
@@ -137,7 +147,7 @@ const basePlugins = [remarkGfm, remarkMath];
 const mathPlugins = [[rehypeKatex, { trust: false, maxSize: 20, maxExpand: 1000 }]] satisfies NonNullable<ComponentProps<typeof ReactMarkdown>['rehypePlugins']>;
 
 /** Renders model output as Markdown. Raw HTML is shown as text, never rendered. */
-export const Markdown = memo(function Markdown({ text, sources, streaming, interceptsRequested = false, asymptotesRequested = false }: { text: string; sources?: WebSource[]; streaming?: boolean; interceptsRequested?: boolean; asymptotesRequested?: boolean }) {
+export const Markdown = memo(function Markdown({ text, sources, streaming, interceptsRequested = false, asymptotesRequested = false, drawingRequest = '' }: { text: string; sources?: WebSource[]; streaming?: boolean; interceptsRequested?: boolean; asymptotesRequested?: boolean; drawingRequest?: string }) {
   const plugins = useMemo(() => {
     if (!sources?.length) return basePlugins;
     const linkCitations = () => (tree: MdNode) => walkAst(tree, sources);
@@ -147,7 +157,7 @@ export const Markdown = memo(function Markdown({ text, sources, streaming, inter
   const normalized = normalizeDiagramFences(text);
   return (
     <div className="markdown">
-      <PlotRequest.Provider value={{ intercepts: interceptsRequested, asymptotes: asymptotesRequested }}>
+      <PlotRequest.Provider value={{ intercepts: interceptsRequested, asymptotes: asymptotesRequested, drawingRequest }}>
         <StreamSource.Provider value={streaming ? normalized : undefined}>
           <ReactMarkdown remarkPlugins={plugins} rehypePlugins={mathPlugins} components={components}>{normalized}</ReactMarkdown>
         </StreamSource.Provider>
