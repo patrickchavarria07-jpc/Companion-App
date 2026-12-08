@@ -117,7 +117,7 @@ export function Plot({ diagram }: { diagram: Extract<Drawing, { type: 'plot' }> 
       {[...(annotations?.intercepts ?? []).map(point => ({ ...point, hole: false })), ...(annotations?.holes ?? []).map(point => ({ ...point, hole: true }))].map((point, index) => {
         const right = x(point.x) > plotBox.right - 90;
         const label = `${point.hole ? 'Hole ' : ''}≈ (${trim(point.x, 4)}, ${trim(point.y, 4)})`;
-        const offsetY = index % 2 ? 16 : -8;
+        const offsetY = [-9, 18, -25, 32][index % 4];
         return <text key={index} className="plot-intersection-label" {...fitLabel(label, 19, 95)} x={x(point.x) + (right ? -7 : 7)} y={Math.min(plotBox.bottom - 3, Math.max(plotBox.top + 12, y(point.y) + offsetY))} textAnchor={right ? 'end' : 'start'}>{label}</text>;
       })}
       {diagram.points && diagram.points.length <= 40 && diagram.points.map(([px, py], index) => (

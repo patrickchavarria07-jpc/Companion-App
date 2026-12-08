@@ -1,9 +1,14 @@
+// @vitest-environment happy-dom
+import { act } from 'react';
+import { createRoot } from 'react-dom/client';
 import { renderToStaticMarkup } from 'react-dom/server';
 import { describe, expect, it } from 'vitest';
 import { drawingKind, withDiagramGuidance } from '../electron/diagram-guidance';
 import { parseDrawing, type Drawing } from '../shared/drawing';
 import { defaultPrompt } from '../shared/protocol';
 import { Markdown } from '../src/Markdown';
+import { MessageList } from '../src/components/MessageList';
+import { plotWindow } from '../src/components/plot-layout';
 import { plotAnnotations } from '../src/components/plot-annotations';
 
 const plot: Extract<Drawing, { type: 'plot' }> = {
@@ -45,6 +50,39 @@ describe('rational plot annotations', () => {
     expect(html).toContain('(0, 0.5)');
     expect(html).not.toContain('class="plot-hole"');
     expect(html).not.toContain('<pre>');
+  });
+
+  it('uses the actual request to recover omitted intercepts in saved and streaming replies', () => {
+    const response = { ...plot, showIntercepts: undefined, yRange: undefined };
+    const answer = '```agila-diagram\n' + JSON.stringify(response) + '\n```';
+    const question = 'Plot the rational function y = (x^2 - 1)/(x - 2) from x = -5 to x = 8. Include dashed lines for any vertical or slant asymptotes, and mark any holes or intercepts.';
+    const user = { id: 'u', role: 'user' as const, content: question };
+    const props = { busy: false, turnId: '', empty: null, onRetry: () => {}, onResend: () => {}, onRemove: () => {}, onCopyError: () => {} };
+    const saved = renderToStaticMarkup(<MessageList {...props} messages={[user, { id: 'a', role: 'assistant', content: answer }]} answer="" />);
+    expect(saved.match(/class="plot-intercept"/g)).toHaveLength(3);
+    expect(saved).toContain('(0, 0.5)');
+    const container = document.createElement('div');
+    const root = createRoot(container);
+    (globalThis as Record<string, unknown>).IS_REACT_ACT_ENVIRONMENT = true;
+    act(() => root.render(<MessageList {...props} busy motion="off" messages={[user]} answer={answer} />));
+    expect(container.querySelectorAll('.plot-intercept')).toHaveLength(3);
+    act(() => root.unmount());
+    const unrequested = renderToStaticMarkup(<MessageList {...props} messages={[{ ...user, content: 'Plot the function with asymptotes, without intercepts.' }, { id: 'a', role: 'assistant', content: answer }]} answer="" />);
+    expect(unrequested).not.toContain('class="plot-intercept"');
+    const nextTurn = renderToStaticMarkup(<MessageList {...props} messages={[user, { id: 'a', role: 'assistant', content: answer }, { id: 'u2', role: 'user', content: 'Plot another curve.' }, { id: 'a2', role: 'assistant', content: answer }]} answer="" />);
+    expect(nextTurn.match(/class="plot-intercept"/g)).toHaveLength(3);
+  });
+
+  it('fits a readable automatic window around verified poles, without changing explicit or ordinary windows', () => {
+    const automatic = { ...plot, yRange: undefined };
+    const window = plotWindow(automatic);
+    expect(window.yMin).toBeGreaterThan(-25);
+    expect(window.yMax).toBeLessThan(25);
+    expect(window.yMin).toBeLessThan(0);
+    expect(window.yMax).toBeGreaterThan(0.5);
+    expect(plotWindow(plot)).toMatchObject({ yMin: -10, yMax: 15 });
+    const ordinary: Extract<Drawing, { type: 'plot' }> = { type: 'plot', xRange: [-5, 8], curves: [{ expression: 'x^2' }] };
+    expect(plotWindow({ ...ordinary, asymptotes: [{ type: 'vertical', x: 2 }] })).toEqual(plotWindow(ordinary));
   });
 
   it('shows a removable hole as an open marker rather than a vertical asymptote', () => {

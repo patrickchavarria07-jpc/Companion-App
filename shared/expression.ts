@@ -328,7 +328,7 @@ export function sampleCurve(
  * thousands, which squashes the actual curve into a flat line). Trimming to the 2nd/98th percentile
  * and padding keeps the shape readable, and a function that is nearly constant still gets a sane box.
  */
-export function autoYRange(expressions: Expression[], from: number, to: number): [number, number] | undefined {
+export function autoYRange(expressions: Expression[], from: number, to: number, robust = false): [number, number] | undefined {
   const values: number[] = [];
   for (const expression of expressions) {
     for (let index = 0; index <= 200; index++) {
@@ -339,8 +339,8 @@ export function autoYRange(expressions: Expression[], from: number, to: number):
   if (!values.length) return undefined;
   values.sort((a, b) => a - b);
   const at = (quantile: number) => values[Math.min(values.length - 1, Math.max(0, Math.round((values.length - 1) * quantile)))];
-  let low = at(0.02);
-  let high = at(0.98);
+  let low = at(robust ? 0.05 : 0.02);
+  let high = at(robust ? 0.95 : 0.98);
   if (high - low < 1e-6) {
     // A constant function: give it a window rather than a zero-height axis range.
     const centre = values[Math.floor(values.length / 2)];
@@ -366,8 +366,8 @@ export function autoYRange(expressions: Expression[], from: number, to: number):
   const trueLow = values[0];
   const trueHigh = values[values.length - 1];
   // The curve's own extent, with the same proportion of padding as the percentile window got.
-  if (trueHigh > high && trueHigh - high < window * 4) high = trueHigh + (trueHigh - trueLow) * 0.06;
-  if (trueLow < low && low - trueLow < window * 4) low = trueLow - (trueHigh - trueLow) * 0.06;
+  if (!robust && trueHigh > high && trueHigh - high < window * 4) high = trueHigh + (trueHigh - trueLow) * 0.06;
+  if (!robust && trueLow < low && low - trueLow < window * 4) low = trueLow - (trueHigh - trueLow) * 0.06;
   if (!Number.isFinite(low) || !Number.isFinite(high) || high - low < 1e-9) return undefined;
   return [Number(low.toPrecision(6)), Number(high.toPrecision(6))];
 }
