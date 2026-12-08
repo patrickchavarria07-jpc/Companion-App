@@ -5,6 +5,7 @@ import { Flowchart } from './Flowchart';
 import { Plot } from './Plot';
 import { Polygon } from './Polygon';
 import { CoordinateCircle } from './CoordinateCircle';
+import { TriangleIncircle, CylinderSection, BarChart } from './ExtendedDiagrams';
 import { InscribedSquare } from './InscribedSquare';
 import { RightTriangleSquares } from './RightTriangleSquares';
 import { flowchartHeight, plotHeight } from './drawing-layout';
@@ -14,6 +15,7 @@ import { plotFrame, plotWindow } from './plot-layout';
 export function Drawing({ diagram, estimatedAsymptotes = false }: { diagram: Drawing; estimatedAsymptotes?: boolean }) {
   const height = diagram.type === 'flowchart' ? flowchartHeight(diagram)
     : diagram.type === 'plot' ? plotHeight(diagram)
+    : diagram.type === 'bar-chart' ? Math.max(340, 320 + diagram.series.length * 19)
     : diagram.type === 'circle' ? circleHeight(diagram)
     : diagram.type === 'triangle' ? triangleHeight(diagram)
     : diagram.type === 'rectangle' ? rectangleHeight(diagram)
@@ -31,6 +33,9 @@ export function Drawing({ diagram, estimatedAsymptotes = false }: { diagram: Dra
         {diagram.type === 'rectangle' && <Rectangle diagram={diagram} />}
         {diagram.type === 'plot' && <Plot diagram={diagram} />}
         {diagram.type === 'polygon' && <Polygon diagram={diagram} />}
+        {diagram.type === 'triangle-incircle' && <TriangleIncircle diagram={diagram} />}
+        {diagram.type === 'cylinder-section' && <CylinderSection diagram={diagram} />}
+        {diagram.type === 'bar-chart' && <BarChart diagram={diagram} />}
         {diagram.type === 'flowchart' && <Flowchart diagram={diagram} />}
       </svg>
       {diagram.caption && <figcaption>{diagram.caption}</figcaption>}
@@ -105,12 +110,15 @@ function scaleNote(diagram: Drawing): string {
   switch (diagram.type) {
     case 'right-triangle-squares': return 'Squares on the sides · proportions to scale';
     case 'inscribed-square': return 'Square inscribed in circle · proportions to scale';
+    case 'triangle-incircle': return 'Equal axis scale · incenter computed from vertices';
+    case 'cylinder-section': return 'Axial side view · proportions to scale';
+    case 'bar-chart': return 'Grouped values · axis starts at zero';
     case 'coordinate-circle': return 'Equal axis scale · intersections rounded';
     case 'polygon': return 'Vertices drawn to scale';
     case 'plot': {
       const content = (diagram.curves ?? []).some(curve => 'expression' in curve) ? 'Exact curve' : 'Sampled points';
       return content + (plotFrame(plotWindow(diagram)).equalScale ? ' · equal axis scale' : ' · axes scaled independently')
-        + (diagram.showIntersections || diagram.shadeBetween ? ' · intersections and regions estimated numerically' : '')
+        + (diagram.showIntersections || diagram.shadeBetween || diagram.shadeToAxis || diagram.extrema?.length ? ' · intersections and regions estimated numerically' : '')
         + (diagram.showIntercepts || diagram.asymptotes?.length || diagram.holes?.length ? ' · annotations checked numerically' : '');
     }
     case 'triangle': {
@@ -147,6 +155,9 @@ function describe(d: Drawing): string {
         + (mesh.right ? ' One angle is a right angle.' : '');
     }
     case 'right-triangle-squares': return `Right triangle with legs ${trim(d.a)} and ${trim(d.b)}${d.c === undefined ? ', hypotenuse unknown' : ` and hypotenuse ${trim(d.c)}`}. Squares are attached outside all three sides.`;
+    case 'triangle-incircle': return `Triangle with vertices ${d.vertices.map(p => `(${p.join(', ')})`).join(', ')} and its incircle.${d.shade ? ' The region inside the triangle and outside the circle is shaded.' : ''}`;
+    case 'cylinder-section': return `Axial cross-section of cylinder, radius ${d.radius}, height ${d.height}, with a diagonal from top left to bottom right.`;
+    case 'bar-chart': return `Grouped bar chart: ${d.categories.join(', ')}. ${d.series.map(series => `${series.label}: ${series.values.join(', ')}`).join('; ')}. ${d.yLabel ?? ''}`;
     case 'coordinate-circle': return `Circle centered at (${d.center.join(', ')}) with radius ${d.radius} on coordinate axes.`;
     case 'inscribed-square': return `Square inscribed in a circle${d.radius !== undefined ? ` of radius ${sideText(d.radius)}` : ''}${d.center ? ` centered at (${d.center.join(', ')})` : ''}.`
       + (d.shade ? ' The region inside the circle and outside the square is shaded.' : '');

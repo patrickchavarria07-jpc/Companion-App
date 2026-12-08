@@ -1,5 +1,5 @@
 import { Fragment, useId } from 'react';
-import { compileExpression, sampleCurve, type CurveSegment } from '../../shared/expression';
+import { compileExpression, plottable, sampleCurve, type CurveSegment } from '../../shared/expression';
 import type { Drawing } from '../../shared/drawing';
 import { fitLabel } from '../diagram-labels';
 import { ticks, trim } from '../diagram-geometry';
@@ -38,6 +38,36 @@ export function Plot({ diagram }: { diagram: Extract<Drawing, { type: 'plot' }> 
   // The legacy top-level list is data in its own right, not a fallback for when curves drew nothing.
   if (diagram.points) segments.push({ points: diagram.points.map(([px, py]) => ({ x: px, y: py })), curve: 0 });
 
+  // Requested interval shading is sampled only within the curve's declared domain and viewport.
+  const shading = diagram.shadeToAxis;
+  const shadeCurve = shading && diagram.curves?.[shading.curve];
+  const shadeFn = shading && compiled[shading.curve];
+  let area: { x: number; y: number }[] = [];
+  let annotationWarning = '';
+  if (shading) {
+    if (!shadeCurve || !('expression' in shadeCurve) || !shadeFn || shading.from < xMin || shading.to > xMax || shading.from < (shadeCurve.from ?? -Infinity) || shading.to > (shadeCurve.to ?? Infinity)) annotationWarning = 'Could not shade the requested interval.';
+    else {
+      const samples = Array.from({ length: 257 }, (_, i) => { const px = shading.from + (shading.to - shading.from) * i / 256; return { x: px, y: shadeFn.evaluate(px) }; });
+      if (samples.some((p, i) => !plottable(p.y) || (i > 0 && Math.abs(p.y - samples[i - 1].y) > (yMax - yMin) * 0.6))) annotationWarning = 'Could not safely shade the requested interval.';
+      else area = [{ x: shading.from, y: 0 }, ...samples, { x: shading.to, y: 0 }];
+    }
+  }
+  const extrema = (diagram.extrema ?? []).flatMap(item => {
+    const curve = diagram.curves?.[item.curve], fn = compiled[item.curve];
+    if (!curve || !('expression' in curve) || !fn || item.x <= Math.max(xMin, curve.from ?? xMin) || item.x >= Math.min(xMax, curve.to ?? xMax)) { annotationWarning = 'Some extrema could not be verified.'; return []; }
+    const h = (xMax - xMin) / 1000, value = fn.evaluate(item.x), before = fn.evaluate(item.x - h), after = fn.evaluate(item.x + h);
+    const valid = [value, before, after].every(plottable) && (item.kind === 'minimum' ? before > value && after > value : before < value && after < value);
+    if (!valid || value < yMin || value > yMax) { annotationWarning = 'Some extrema could not be verified.'; return []; }
+    return [{ ...item, y: value }];
+  });
+  const endpoints = (diagram.curves ?? []).flatMap((curve, index) => {
+    if (!('expression' in curve) || !compiled[index]) return [];
+    return ([{ value: curve.from, closed: curve.fromClosed }, { value: curve.to, closed: curve.toClosed }]).flatMap(endpoint => {
+      if (endpoint.value === undefined || endpoint.closed === undefined || endpoint.value < xMin || endpoint.value > xMax) return [];
+      const value = compiled[index]!.evaluate(endpoint.value);
+      return plottable(value) && value >= yMin && value <= yMax ? [{ x: endpoint.value, y: value, closed: endpoint.closed, curve: index }] : [];
+    });
+  });
   const xTicks = ticks(xMin, xMax);
   const yTicks = ticks(yMin, yMax);
   // Only label the origin when the axes actually cross inside the frame; otherwise x(0) is off-canvas.
@@ -71,6 +101,7 @@ export function Plot({ diagram }: { diagram: Extract<Drawing, { type: 'plot' }> 
         </Fragment>
       ))}
       <g clipPath={`url(#${clip})`}>
+        {area.length > 0 && <polygon className="plot-region" points={area.map(point => `${x(point.x)},${y(point.y)}`).join(' ')} />}
         {diagram.shadeBetween && regions?.regions.map((points, index) => (
           <polygon className="plot-region" key={index} points={points.map(point => `${x(point.x)},${y(point.y)}`).join(' ')} />
         ))}
@@ -90,6 +121,8 @@ export function Plot({ diagram }: { diagram: Extract<Drawing, { type: 'plot' }> 
             points={segment.points.map(p => `${x(p.x)},${y(p.y)}`).join(' ')}
           />
         ))}
+        {[...endpoints].sort((a, b) => Number(a.closed) - Number(b.closed)).map((point, index) => <circle key={`endpoint-${index}`} className={point.closed ? 'plot-endpoint-closed' : 'plot-endpoint-open'} cx={x(point.x)} cy={y(point.y)} r={point.closed ? 3.5 : 6}><title>{`${point.closed ? 'Closed' : 'Open'} endpoint (${trim(point.x, 5)}, ${trim(point.y, 5)})`}</title></circle>)}
+        {extrema.map((point, index) => <circle key={`extreme-${index}`} className="plot-intersection" cx={x(point.x)} cy={y(point.y)} r="4"><title>{`Local ${point.kind} ≈ (${trim(point.x, 5)}, ${trim(point.y, 5)})`}</title></circle>)}
         {annotations?.intercepts.map((point, index) => (
           <circle key={`intercept-${index}`} className="plot-intercept" cx={x(point.x)} cy={y(point.y)} r="4">
             <title>{`Intercept ≈ (${trim(point.x, 5)}, ${trim(point.y, 5)})`}</title>
@@ -106,6 +139,7 @@ export function Plot({ diagram }: { diagram: Extract<Drawing, { type: 'plot' }> 
           </circle>
         ))}
       </g>
+      {extrema.map((point, index) => <text key={`extreme-label-${index}`} className="plot-intersection-label" x={x(point.x) + 7} y={Math.max(plotBox.top + 14, y(point.y) - 9)}>{`${point.kind} ≈ (${trim(point.x, 4)}, ${trim(point.y, 4)})`}</text>)}
       {diagram.showIntersections && regions?.points.map((point, index) => {
         const nearRight = x(point.x) > plotBox.right - 100;
         return (
@@ -153,7 +187,7 @@ export function Plot({ diagram }: { diagram: Extract<Drawing, { type: 'plot' }> 
           </g>
         );
       })}
-      {warning && <text className="diagram-derived" {...fitLabel(warning, 50, 360)} x="240" y={plotBox.bottom + 88 + (((diagram.curves ?? []).length > 1 ? (diagram.curves ?? []).length * 18 : 0) + (annotations?.asymptotes.length ?? 0) * 18)} textAnchor="middle">{warning}</text>}
+      {(warning || annotationWarning) && <text className="diagram-derived" {...fitLabel([warning, annotationWarning].filter(Boolean).join(' '), 50, 360)} x="240" y={plotBox.bottom + 88 + (((diagram.curves ?? []).length > 1 ? (diagram.curves ?? []).length * 18 : 0) + (annotations?.asymptotes.length ?? 0) * 18)} textAnchor="middle">{[warning, annotationWarning].filter(Boolean).join(' ')}</text>}
     </>
   );
 }

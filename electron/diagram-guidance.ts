@@ -39,6 +39,10 @@ export function drawingKind(messages: Message[]): DiagramKind | undefined {
     if (textOnly.test(text)) return undefined;
     if (creativeTask.test(text) && !explicitDrawing.test(text) && !/\bflow[ -]?chart\b/i.test(text)) return undefined;
     if (wordMeaning.test(text) && !explicitDrawing.test(text)) return undefined;
+    if (/\b(?:bar[ -]chart|bar[ -]graph)\b/i.test(text)) return 'bar-chart';
+    if (/\bcylinder\b/i.test(text) && /\b(?:cross[ -]?section|section|slice|sliced)\b/i.test(text)) return 'cylinder-section';
+    if (/\btriangle\b/i.test(text) && /\bcircle\b/i.test(text) && /\b(?:inscrib(?:e|ed)|incircle)\b/i.test(text)) return 'triangle-incircle';
+    if (/\b(?:state machine|lifecycle)\b/i.test(text) && /\b(?:map|draw|show|diagram|chart)\b/i.test(text)) return 'flowchart';
     // A Pythagorean diagram with squares on the sides is not a plain triangle or rectangle.
     if ((/\bsquares\b/i.test(text) || /\bsquare\b[\s\S]{0,60}\b(?:on|attached|built)\b/i.test(text)) &&
       /\b(?:triangles?|pythagorean|pythagoras)\b/i.test(text) &&

@@ -563,7 +563,15 @@ button.msg-image:hover { border-color: var(--accent); }
 .app-diagram .plot-intercept { fill: var(--accent); stroke: var(--diagram-bg); stroke-width: 1.5; }
 .app-diagram .plot-hole { fill: var(--diagram-bg); stroke: var(--accent); stroke-width: 2; }
 .app-diagram .plot-region { fill: rgb(var(--accent-rgb) / 24%); stroke: none; }
+.app-diagram .plot-endpoint-open { fill: var(--diagram-bg); stroke: var(--accent); stroke-width: 2; }
+.app-diagram .plot-endpoint-closed { fill: var(--accent); stroke: var(--diagram-bg); stroke-width: 1.5; }
 .app-diagram .plot-intersection { fill: var(--accent); stroke: var(--diagram-bg); stroke-width: 1.5; }
+.app-diagram .cylinder-diagonal { stroke: var(--accent); stroke-width: 2; }
+.app-diagram .chart-bar { stroke: none; fill: var(--accent); }
+.app-diagram .chart-bar-1 { fill: var(--plot-2); }
+.app-diagram .chart-bar-2 { fill: var(--plot-3); }
+.app-diagram .chart-bar-3 { fill: var(--plot-4); }
+.app-diagram .chart-value { font-size: 10px; fill: var(--text); }
 .app-diagram .coordinate-circle-label { font-size: 12px; paint-order: stroke; stroke: var(--diagram-bg); stroke-width: 3px; stroke-linejoin: round; }
 .app-diagram .plot-intersection-label { font-size: 11px; fill: var(--text); }
 .app-diagram .plot-frame { stroke: var(--edge); stroke-width: 1; }
