@@ -1,0 +1,483 @@
+[
+  {
+    "question": "Draw a circle centered at \\((-2, 3)\\) with a radius of \\(4\\). Label the center and the four cardinal boundary points.",
+    "answer": "```agila-diagram\n{\n  \"type\": \"coordinate-circle\",\n  \"center\": [-2, 3],\n  \"radius\": 4,\n  \"showYAxisIntersections\": true\n}\n```",
+    "diagram": {
+      "type": "coordinate-circle",
+      "center": [
+        -2,
+        3
+      ],
+      "radius": 4,
+      "showYAxisIntersections": true
+    }
+  },
+  {
+    "question": "Plot a triangle with vertices at \\((0, 0)\\), \\((6, 0)\\), and \\((2, 5)\\), along with its inscribed circle. Calculate the triangle's area.",
+    "answer": "To find the area of a triangle with vertices on a coordinate plane, we can use a handy formula derived from the cross product, sometimes called the Shoelace formula for triangles. We take half of the absolute value of the expression formed by crossing the coordinates. \n\nFirst, let's plug our coordinates \\((0, 0)\\), \\((6, 0)\\), and \\((2, 5)\\) into the formula:\n$$\\text{Area} = \\frac{1}{2} |x_1(y_2 - y_3) + x_2(y_3 - y_1) + x_3(y_1 - y_2)|$$\n\nSubstituting our points:\n$$\\text{Area} = \\frac{1}{2} |0(0 - 5) + 6(5 - 0) + 2(0 - 0)|$$\n$$\\text{Area} = \\frac{1}{2} |0 + 30 + 0|$$\n$$\\text{Area} = \\frac{1}{2} \\times 30$$\n\nThe area of the triangle is **15**.\n\n```agila-diagram\n{\n  \"type\": \"triangle-incircle\",\n  \"vertices\": [[0, 0], [6, 0], [2, 5]],\n  \"labels\": [\"(0,0)\", \"(6,0)\", \"(2,5)\"],\n  \"shade\": true\n}\n```",
+    "diagram": {
+      "type": "triangle-incircle",
+      "vertices": [
+        [
+          0,
+          0
+        ],
+        [
+          6,
+          0
+        ],
+        [
+          2,
+          5
+        ]
+      ],
+      "labels": [
+        "(0,0)",
+        "(6,0)",
+        "(2,5)"
+      ],
+      "shade": true
+    }
+  },
+  {
+    "question": "Graph the quadrilateral with vertices \\(A(1,1)\\), \\(B(4,1)\\), \\(C(3,4)\\), and \\(D(1,3)\\), then show its reflection across the line \\(y = -x\\).",
+    "answer": "To reflect a point across the line \\(y = -x\\), you swap its coordinates and negate both of them. So, a point \\((x, y)\\) becomes \\((-y, -x)\\). \n\nLet's apply this transformation to each vertex of our quadrilateral:\n- Vertex \\(A(1, 1)\\) reflects to \\(A'(-1, -1)\\)\n- Vertex \\(B(4, 1)\\) reflects to \\((-1, -4)\\)\n- Vertex \\(C(3, 4)\\) reflects to \\((-4, -3)\\)\n- Vertex \\(D(1, 3)\\) reflects to \\((-3, -1)\\)\n\n```agila-diagram\n{\n  \"type\": \"polygon-reflection\",\n  \"polygon\": [[1, 1], [4, 1], [3, 4], [1, 3]],\n  \"reflectionLine\": \"y = -x\",\n  \"labels\": [\"A(1,1)\", \"B(4,1)\", \"C(3,4)\", \"D(1,3)\"]\n}\n```",
+    "diagram": {
+      "type": "polygon-reflection",
+      "polygon": [
+        [
+          1,
+          1
+        ],
+        [
+          4,
+          1
+        ],
+        [
+          3,
+          4
+        ],
+        [
+          1,
+          3
+        ]
+      ],
+      "reflectionLine": "y = -x",
+      "labels": [
+        "A(1,1)",
+        "B(4,1)",
+        "C(3,4)",
+        "D(1,3)"
+      ]
+    }
+  },
+  {
+    "question": "Plot \\(f(x) = x^2 - 4x + 3\\) and \\(g(x) = -x + 3\\) on the same graph. Shade the area enclosed between the two curves and label their intersection points.",
+    "answer": "To find where the curves intersect, we set them equal to each other:\n$$x^2 - 4x + 3 = -x + 3$$\n\nAdding \\(x - 3\\) to both sides gives:\n$$x^2 - 3x = 0$$\n$$x(x - 3) = 0$$\n\nSo the intersection points occur at \\(x = 0\\) and \\(x = 3\\). Plugging these back into either equation gives the points \\((0, 3)\\) and \\((3, 0)\\).\n\n```agila-diagram\n{\n  \"type\": \"plot\",\n  \"xRange\": [-1, 4],\n  \"curves\": [\n    {\"expression\": \"x^2 - 4x + 3\", \"label\": \"f(x)\"},\n    {\"expression\": \"-x + 3\", \"label\": \"g(x)\"}\n  ],\n  \"showIntersections\": true,\n  \"shadeBetween\": true,\n  \"caption\": \"Enclosed area between f(x) and g(x)\"\n}\n```",
+    "diagram": {
+      "type": "plot",
+      "xRange": [
+        -1,
+        4
+      ],
+      "curves": [
+        {
+          "expression": "x^2 - 4x + 3",
+          "label": "f(x)"
+        },
+        {
+          "expression": "-x + 3",
+          "label": "g(x)"
+        }
+      ],
+      "showIntersections": true,
+      "shadeBetween": true,
+      "caption": "Enclosed area between f(x) and g(x)"
+    }
+  },
+  {
+    "question": "Graph the rational function \\(y = \\frac{2x^2 - 8}{x^2 - 1}\\) from \\(x = -5\\) to \\(5\\). Clearly mark all vertical and horizontal asymptotes, as well as the x- and y-intercepts.",
+    "answer": "To understand the rational function \\(y = \\frac{2x^2 - 8}{x^2 - 1}\\), we can look at its key features:\n\n- **Vertical Asymptotes:** Occur where the denominator is zero and the numerator is non-zero, which gives \\(x^2 - 1 = 0\\), or \\(x = 1\\) and \\(x = -1\\).\n- **Horizontal Asymptote:** Since the degree of the numerator and denominator are both 2, the horizontal asymptote is the ratio of their leading coefficients, which is \\(y = \\frac{2}{1}\\), or \\(y = 2\\).\n- **Y-Intercept:** Found by evaluating the function at \\(x = 0\\), which gives \\(\\frac{-8}{-1} = 8\\).\n- **X-Intercepts:** Occur where the numerator is zero, giving \\(2x^2 - 8 = 0\\), which simplifies to \\(x^2 = 4\\), meaning \\(x = 2\\) and \\(x = -2\\).\n\n```agila-diagram\n{\n  \"type\": \"plot\",\n  \"xRange\": [-5, 5],\n  \"curves\": [\n    {\"expression\": \"(2*x^2 - 8)/(x^2 - 1)\", \"label\": \"y\"}\n  ],\n  \"asymptotes\": [\n    {\"type\": \"vertical\", \"x\": 1},\n    {\"type\": \"vertical\", \"x\": -1},\n    {\"type\": \"linear\", \"slope\": 0, \"intercept\": 2}\n  ],\n  \"showIntercepts\": true,\n  \"caption\": \"Rational function with asymptotes and intercepts\"\n}\n```",
+    "diagram": {
+      "type": "plot",
+      "xRange": [
+        -5,
+        5
+      ],
+      "curves": [
+        {
+          "expression": "(2*x^2 - 8)/(x^2 - 1)",
+          "label": "y"
+        }
+      ],
+      "asymptotes": [
+        {
+          "type": "vertical",
+          "x": 1
+        },
+        {
+          "type": "vertical",
+          "x": -1
+        },
+        {
+          "type": "linear",
+          "slope": 0,
+          "intercept": 2
+        }
+      ],
+      "showIntercepts": true,
+      "caption": "Rational function with asymptotes and intercepts"
+    }
+  },
+  {
+    "question": "Plot the piecewise function: \\(f(x) = x + 2\\) for \\(x < 0\\), \\(f(x) = 1\\) for \\(x = 0\\), and \\(f(x) = x^2\\) for \\(x > 0\\). Make sure open and closed endpoints are distinct.",
+    "answer": "To graph this piecewise function, we look at its three separate pieces across their respective domains:\n\n- For \\(x < 0\\), the function is a line with a y-intercept of 2 and a slope of 1, approaching the point \\((0, 2)\\) with an open circle.\n- At \\(x = 0\\), the function has a single isolated point at \\((0, 1)\\), marked with a solid closed circle.\n- For \\(x > 0\\), the function follows the parabola \\(x^2\\), starting at \\((0, 0)\\) with an open circle and curving upwards.\n\n```agila-diagram\n{\n  \"type\": \"plot\",\n  \"xRange\": [-4, 4],\n  \"curves\": [\n    {\"expression\": \"x + 2\", \"from\": -4, \"to\": 0, \"fromClosed\": false, \"toClosed\": false, \"label\": \"x + 2\"},\n    {\"expression\": \"x^2\", \"from\": 0, \"to\": 4, \"fromClosed\": false, \"toClosed\": true, \"label\": \"x^2\"}\n  ],\n  \"points\": [[0, 1]],\n  \"caption\": \"Piecewise function with open and closed endpoints\"\n}\n```",
+    "diagram": {
+      "type": "plot",
+      "xRange": [
+        -4,
+        4
+      ],
+      "curves": [
+        {
+          "expression": "x + 2",
+          "from": -4,
+          "to": 0,
+          "fromClosed": false,
+          "toClosed": false,
+          "label": "x + 2"
+        },
+        {
+          "expression": "x^2",
+          "from": 0,
+          "to": 4,
+          "fromClosed": false,
+          "toClosed": true,
+          "label": "x^2"
+        }
+      ],
+      "points": [
+        [
+          0,
+          1
+        ]
+      ],
+      "caption": "Piecewise function with open and closed endpoints"
+    }
+  },
+  {
+    "question": "Create a line chart comparing monthly revenue ($12K, $15K, $14K, $22K) against monthly expenses ($10K, $11K, $16K, $14K) from Jan to Apr 2026. Highlight the month where expenses exceeded revenue.",
+    "answer": "To see how the business is doing, we can compare our monthly revenue and expenses side by side. Over these four months, revenue started at $12,000 in January, dipped slightly in March before jumping to $22,000 in April. Meanwhile, expenses fluctuated between $10,000 and $16,000. \n\nMost months showed a healthy profit, but March stands out as the exception. In March, revenue was $14,000 while expenses climbed to $16,000, leaving a net loss of **$2,000**.\n\n```agila-diagram\n{\n  \"type\": \"line-chart\",\n  \"months\": [\"Jan 2026\", \"Feb 2026\", \"Mar 2026\", \"Apr 2026\"],\n  \"series\": [\n    {\n      \"name\": \"Revenue\",\n      \"values\": [12, 15, 14, 22]\n    },\n    {\n      \"name\": \"Expenses\",\n      \"values\": [10, 11, 16, 14]\n    }\n  ],\n  \"highlightMonth\": \"Mar 2026\"\n}\n```",
+    "diagram": {
+      "type": "line-chart",
+      "months": [
+        "Jan 2026",
+        "Feb 2026",
+        "Mar 2026",
+        "Apr 2026"
+      ],
+      "series": [
+        {
+          "name": "Revenue",
+          "values": [
+            12,
+            15,
+            14,
+            22
+          ]
+        },
+        {
+          "name": "Expenses",
+          "values": [
+            10,
+            11,
+            16,
+            14
+          ]
+        }
+      ],
+      "highlightMonth": "Mar 2026"
+    }
+  },
+  {
+    "question": "Create a flowchart for a user login system. Include checks for valid email format, account lockout after 3 failed password attempts, and a 2FA verification step before granting dashboard access.",
+    "answer": "```agila-diagram\n{\n  \"type\": \"flowchart\",\n  \"direction\": \"top-to-bottom\",\n  \"nodes\": [\n    {\"id\": \"start\", \"label\": \"User enters credentials\"},\n    {\"id\": \"email_check\", \"shape\": \"decision\", \"label\": \"Valid email format?\"},\n    {\"id\": \"bad_email\", \"label\": \"Show error: Invalid email\"},\n    {\"id\": \"lockout_check\", \"shape\": \"decision\", \"label\": \"Account locked (>3 fails)?\"},\n    {\"id\": \"locked_out\", \"label\": \"Show error: Account locked\"},\n    {\"id\": \"pwd_check\", \"shape\": \"decision\", \"label\": \"Password correct?\"},\n    {\"id\": \"inc_fails\", \"label\": \"Increment failed attempt counter\"},\n    {\"id\": \"tfa_check\", \"shape\": \"decision\", \"label\": \"2FA code valid?\"},\n    {\"id\": \"bad_tfa\", \"label\": \"Show error: Invalid 2FA\"},\n    {\"id\": \"success\", \"label\": \"Grant dashboard access\"}\n  ],\n  \"edges\": [\n    {\"from\": \"start\", \"to\": \"email_check\"},\n    {\"from\": \"email_check\", \"to\": \"lockout_check\", \"label\": \"yes\"},\n    {\"from\": \"email_check\", \"to\": \"bad_email\", \"label\": \"no\"},\n    {\"from\": \"lockout_check\", \"to\": \"pwd_check\", \"label\": \"no\"},\n    {\"from\": \"lockout_check\", \"to\": \"locked_out\", \"label\": \"yes\"},\n    {\"from\": \"pwd_check\", \"to\": \"tfa_check\", \"label\": \"yes\"},\n    {\"from\": \"pwd_check\", \"to\": \"inc_fails\", \"label\": \"no\"},\n    {\"from\": \"inc_fails\", \"to\": \"locked_out\"},\n    {\"from\": \"tfa_check\", \"to\": \"success\", \"label\": \"yes\"},\n    {\"from\": \"tfa_check\", \"to\": \"bad_tfa\", \"label\": \"no\"}\n  ],\n  \"caption\": \"User Login System with Email Validation, Lockout, and 2FA\"\n}\n```",
+    "diagram": {
+      "type": "flowchart",
+      "direction": "top-to-bottom",
+      "nodes": [
+        {
+          "id": "start",
+          "label": "User enters credentials"
+        },
+        {
+          "id": "email_check",
+          "shape": "decision",
+          "label": "Valid email format?"
+        },
+        {
+          "id": "bad_email",
+          "label": "Show error: Invalid email"
+        },
+        {
+          "id": "lockout_check",
+          "shape": "decision",
+          "label": "Account locked (>3 fails)?"
+        },
+        {
+          "id": "locked_out",
+          "label": "Show error: Account locked"
+        },
+        {
+          "id": "pwd_check",
+          "shape": "decision",
+          "label": "Password correct?"
+        },
+        {
+          "id": "inc_fails",
+          "label": "Increment failed attempt counter"
+        },
+        {
+          "id": "tfa_check",
+          "shape": "decision",
+          "label": "2FA code valid?"
+        },
+        {
+          "id": "bad_tfa",
+          "label": "Show error: Invalid 2FA"
+        },
+        {
+          "id": "success",
+          "label": "Grant dashboard access"
+        }
+      ],
+      "edges": [
+        {
+          "from": "start",
+          "to": "email_check"
+        },
+        {
+          "from": "email_check",
+          "to": "lockout_check",
+          "label": "yes"
+        },
+        {
+          "from": "email_check",
+          "to": "bad_email",
+          "label": "no"
+        },
+        {
+          "from": "lockout_check",
+          "to": "pwd_check",
+          "label": "no"
+        },
+        {
+          "from": "lockout_check",
+          "to": "locked_out",
+          "label": "yes"
+        },
+        {
+          "from": "pwd_check",
+          "to": "tfa_check",
+          "label": "yes"
+        },
+        {
+          "from": "pwd_check",
+          "to": "inc_fails",
+          "label": "no"
+        },
+        {
+          "from": "inc_fails",
+          "to": "locked_out"
+        },
+        {
+          "from": "tfa_check",
+          "to": "success",
+          "label": "yes"
+        },
+        {
+          "from": "tfa_check",
+          "to": "bad_tfa",
+          "label": "no"
+        }
+      ],
+      "caption": "User Login System with Email Validation, Lockout, and 2FA"
+    }
+  },
+  {
+    "question": "Build a flowchart for an e-commerce return policy: items under 30 days are eligible; opened electronics incur a 15% restocking fee; damaged items require photo upload and manual review; anything over 30 days is rejected.",
+    "answer": "```agila-diagram\n{\n  \"type\": \"flowchart\",\n  \"direction\": \"top-to-bottom\",\n  \"nodes\": [\n    {\"id\": \"start\", \"label\": \"Customer requests return\"},\n    {\"id\": \"time_check\", \"shape\": \"decision\", \"label\": \"Within 30 days?\"},\n    {\"id\": \"reject\", \"label\": \"Reject return (over 30 days)\"},\n    {\"id\": \"damage_check\", \"shape\": \"decision\", \"label\": \"Is item damaged?\"},\n    {\"id\": \"manual_rev\", \"label\": \"Require photo & manual review\"},\n    {\"id\": \"category_check\", \"shape\": \"decision\", \"label\": \"Opened electronic?\"},\n    {\"id\": \"fee_app\", \"label\": \"Apply 15% restocking fee\"},\n    {\"id\": \"approve\", \"label\": \"Approve standard return\"}\n  ],\n  \"edges\": [\n    {\"from\": \"start\", \"to\": \"time_check\"},\n    {\"from\": \"time_check\", \"to\": \"reject\", \"label\": \"no\"},\n    {\"from\": \"time_check\", \"to\": \"damage_check\", \"label\": \"yes\"},\n    {\"from\": \"damage_check\", \"to\": \"manual_rev\", \"label\": \"yes\"},\n    {\"from\": \"damage_check\", \"to\": \"category_check\", \"label\": \"no\"},\n    {\"from\": \"category_check\", \"to\": \"fee_app\", \"label\": \"yes\"},\n    {\"from\": \"category_check\", \"to\": \"approve\", \"label\": \"no\"}\n  ],\n  \"caption\": \"E-Commerce Return Policy Workflow\"\n}\n```",
+    "diagram": {
+      "type": "flowchart",
+      "direction": "top-to-bottom",
+      "nodes": [
+        {
+          "id": "start",
+          "label": "Customer requests return"
+        },
+        {
+          "id": "time_check",
+          "shape": "decision",
+          "label": "Within 30 days?"
+        },
+        {
+          "id": "reject",
+          "label": "Reject return (over 30 days)"
+        },
+        {
+          "id": "damage_check",
+          "shape": "decision",
+          "label": "Is item damaged?"
+        },
+        {
+          "id": "manual_rev",
+          "label": "Require photo & manual review"
+        },
+        {
+          "id": "category_check",
+          "shape": "decision",
+          "label": "Opened electronic?"
+        },
+        {
+          "id": "fee_app",
+          "label": "Apply 15% restocking fee"
+        },
+        {
+          "id": "approve",
+          "label": "Approve standard return"
+        }
+      ],
+      "edges": [
+        {
+          "from": "start",
+          "to": "time_check"
+        },
+        {
+          "from": "time_check",
+          "to": "reject",
+          "label": "no"
+        },
+        {
+          "from": "time_check",
+          "to": "damage_check",
+          "label": "yes"
+        },
+        {
+          "from": "damage_check",
+          "to": "manual_rev",
+          "label": "yes"
+        },
+        {
+          "from": "damage_check",
+          "to": "category_check",
+          "label": "no"
+        },
+        {
+          "from": "category_check",
+          "to": "fee_app",
+          "label": "yes"
+        },
+        {
+          "from": "category_check",
+          "to": "approve",
+          "label": "no"
+        }
+      ],
+      "caption": "E-Commerce Return Policy Workflow"
+    }
+  },
+  {
+    "question": "Draw a flowchart representing a basic vending machine controller: waiting for coins, checking if balance meets item price, dispensing item, returning change, or handling an out-of-stock cancellation.",
+    "answer": "```agila-diagram\n{\n  \"type\": \"flowchart\",\n  \"direction\": \"top-to-bottom\",\n  \"nodes\": [\n    {\"id\": \"wait\", \"label\": \"Waiting for coins & selection\"},\n    {\"id\": \"stock_check\", \"shape\": \"decision\", \"label\": \"Item in stock?\"},\n    {\"id\": \"cancel_out\", \"label\": \"Return coins & show out-of-stock\"},\n    {\"id\": \"balance_check\", \"shape\": \"decision\", \"label\": \"Balance >= item price?\"},\n    {\"id\": \"dispense\", \"label\": \"Dispense item\"},\n    {\"id\": \"change_check\", \"shape\": \"decision\", \"label\": \"Any change due?\"},\n    {\"id\": \"return_change\", \"label\": \"Return excess coins\"},\n    {\"id\": \"complete\", \"label\": \"Return to idle\"}\n  ],\n  \"edges\": [\n    {\"from\": \"wait\", \"to\": \"stock_check\"},\n    {\"from\": \"stock_check\", \"to\": \"cancel_out\", \"label\": \"no\"},\n    {\"from\": \"stock_check\", \"to\": \"balance_check\", \"label\": \"yes\"},\n    {\"from\": \"balance_check\", \"to\": \"dispense\", \"label\": \"yes\"},\n    {\"from\": \"balance_check\", \"to\": \"wait\", \"label\": \"no\"},\n    {\"from\": \"dispense\", \"to\": \"change_check\"},\n    {\"from\": \"change_check\", \"to\": \"return_change\", \"label\": \"yes\"},\n    {\"from\": \"change_check\", \"to\": \"complete\", \"label\": \"no\"},\n    {\"from\": \"return_change\", \"to\": \"complete\"},\n    {\"from\": \"cancel_out\", \"to\": \"complete\"}\n  ],\n  \"caption\": \"Basic Vending Machine Controller\"\n}\n```",
+    "diagram": {
+      "type": "flowchart",
+      "direction": "top-to-bottom",
+      "nodes": [
+        {
+          "id": "wait",
+          "label": "Waiting for coins & selection"
+        },
+        {
+          "id": "stock_check",
+          "shape": "decision",
+          "label": "Item in stock?"
+        },
+        {
+          "id": "cancel_out",
+          "label": "Return coins & show out-of-stock"
+        },
+        {
+          "id": "balance_check",
+          "shape": "decision",
+          "label": "Balance >= item price?"
+        },
+        {
+          "id": "dispense",
+          "label": "Dispense item"
+        },
+        {
+          "id": "change_check",
+          "shape": "decision",
+          "label": "Any change due?"
+        },
+        {
+          "id": "return_change",
+          "label": "Return excess coins"
+        },
+        {
+          "id": "complete",
+          "label": "Return to idle"
+        }
+      ],
+      "edges": [
+        {
+          "from": "wait",
+          "to": "stock_check"
+        },
+        {
+          "from": "stock_check",
+          "to": "cancel_out",
+          "label": "no"
+        },
+        {
+          "from": "stock_check",
+          "to": "balance_check",
+          "label": "yes"
+        },
+        {
+          "from": "balance_check",
+          "to": "dispense",
+          "label": "yes"
+        },
+        {
+          "from": "balance_check",
+          "to": "wait",
+          "label": "no"
+        },
+        {
+          "from": "dispense",
+          "to": "change_check"
+        },
+        {
+          "from": "change_check",
+          "to": "return_change",
+          "label": "yes"
+        },
+        {
+          "from": "change_check",
+          "to": "complete",
+          "label": "no"
+        },
+        {
+          "from": "return_change",
+          "to": "complete"
+        },
+        {
+          "from": "cancel_out",
+          "to": "complete"
+        }
+      ],
+      "caption": "Basic Vending Machine Controller"
+    }
+  }
+]

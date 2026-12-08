@@ -46,6 +46,15 @@ export function CoordinateCircle({ diagram }: { diagram: CoordinateCircleDiagram
           <text className="coordinate-circle-label" x={x(point.x) + (x(point.x) > 340 ? -7 : 7)} y={Math.min(280, Math.max(16, y(point.y) + (index % 2 ? 15 : -9)))} textAnchor={x(point.x) > 340 ? 'end' : 'start'}>{`≈ (${trim(point.x, 4)}, ${trim(point.y, 4)})`}</text>
         </g>
       ))}
+      {diagram.showCardinalPoints && ([
+        { px: cx - r, py: cy, side: 'left' }, { px: cx + r, py: cy, side: 'right' },
+        { px: cx, py: cy + r, side: 'top' }, { px: cx, py: cy - r, side: 'bottom' },
+      ]).map(point => {
+        const leftSide = point.side === 'left';
+        const label = `(${trim(point.px, 6)}, ${trim(point.py, 6)})`;
+        return <g key={point.side}><circle className="cardinal-point" cx={x(point.px)} cy={y(point.py)} r="4"><title>{`Cardinal point ${label}`}</title></circle>
+          <text className="coordinate-circle-label" x={x(point.px) + (leftSide ? -7 : 7)} y={Math.min(280, Math.max(16, y(point.py) + (point.side === 'bottom' ? 16 : -8)))} textAnchor={leftSide ? 'end' : 'start'}>{label}</text></g>;
+      })}
       <text className="diagram-derived" x="240" y="316" textAnchor="middle">{`Radius = ${trim(r, 6)}`}</text>
       {(missingX || missingY) && <text className="diagram-derived" x="240" y="292" textAnchor="middle">{`No intersection with the ${missingX && missingY ? 'x- or y-axis' : missingX ? 'x-axis' : 'y-axis'}.`}</text>}
     </>

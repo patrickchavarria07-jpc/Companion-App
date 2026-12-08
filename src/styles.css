@@ -567,6 +567,15 @@ button.msg-image:hover { border-color: var(--accent); }
 .app-diagram .plot-endpoint-closed { fill: var(--accent); stroke: var(--diagram-bg); stroke-width: 1.5; }
 .app-diagram .plot-intersection { fill: var(--accent); stroke: var(--diagram-bg); stroke-width: 1.5; }
 .app-diagram .cylinder-diagonal { stroke: var(--accent); stroke-width: 2; }
+.app-diagram .cardinal-point { fill: var(--accent); stroke: var(--diagram-bg); stroke-width: 1.5; }
+.app-diagram .reflection-original { fill: rgb(var(--accent-rgb) / 10%); stroke: var(--accent); }
+.app-diagram .reflection-copy { fill: none; stroke: var(--plot-2); }
+.app-diagram .reflection-dot-copy { fill: var(--plot-2); stroke: none; }
+.app-diagram .chart-highlight { fill: rgb(var(--accent-rgb) / 15%); stroke: none; }
+.app-diagram .line-chart-dot { fill: var(--accent); stroke: var(--diagram-bg); stroke-width: 1; }
+.app-diagram .line-chart-dot-1 { fill: var(--plot-2); }
+.app-diagram .line-chart-dot-2 { fill: var(--plot-3); }
+.app-diagram .line-chart-dot-3 { fill: var(--plot-4); }
 .app-diagram .chart-bar { stroke: none; fill: var(--accent); }
 .app-diagram .chart-bar-1 { fill: var(--plot-2); }
 .app-diagram .chart-bar-2 { fill: var(--plot-3); }

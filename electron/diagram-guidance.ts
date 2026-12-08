@@ -39,6 +39,8 @@ export function drawingKind(messages: Message[]): DiagramKind | undefined {
     if (textOnly.test(text)) return undefined;
     if (creativeTask.test(text) && !explicitDrawing.test(text) && !/\bflow[ -]?chart\b/i.test(text)) return undefined;
     if (wordMeaning.test(text) && !explicitDrawing.test(text)) return undefined;
+    if (/\b(?:line[ -]chart|line[ -]graph)\b/i.test(text)) return 'line-chart';
+    if (/\b(?:reflect(?:ion|ed)?|mirror)\b/i.test(text) && /\b(?:polygon|quadrilateral|triangle|vertices)\b/i.test(text)) return 'polygon-reflection';
     if (/\b(?:bar[ -]chart|bar[ -]graph)\b/i.test(text)) return 'bar-chart';
     if (/\bcylinder\b/i.test(text) && /\b(?:cross[ -]?section|section|slice|sliced)\b/i.test(text)) return 'cylinder-section';
     if (/\btriangle\b/i.test(text) && /\bcircle\b/i.test(text) && /\b(?:inscrib(?:e|ed)|incircle)\b/i.test(text)) return 'triangle-incircle';
@@ -87,5 +89,7 @@ export function withDiagramGuidance(systemPrompt: string, messages: Message[]): 
       const points = axisIntersections(circle, axis);
       return `${axis}-axis: ${points.length ? points.map(point => `(${Number(point.x.toPrecision(10))}, ${Number(point.y.toPrecision(10))})`).join(' and ') : 'no intersections'}`;
     }).join('; ') + '. Use these coordinates consistently in both your explanation and the diagram. If writing exact values, derive them from the circle equation; use the calculator for arithmetic.' : '';
-  return defaultPrompt + '\n\n' + drawingInstructions(kind) + annotationGuidance + circleFacts + systemPrompt.slice(defaultPrompt.length);
+  const loginGuidance = kind === 'flowchart' && /\b(?:login|log[ -]?in|sign[ -]?in)\b/i.test(latestUser) && /\b(?:lockout|locked|lock)\b/i.test(latestUser)
+    ? '\nFor login lockout, follow the requested failure threshold exactly. After a bad password, increment attempts and use a decision comparing the updated count to the threshold: retry below it, lock at or above it. Never route every first failure straight to lockout. Grant access only after all requested authentication checks. Use "direction":"down" or omit it.' : '';
+  return defaultPrompt + '\n\n' + drawingInstructions(kind) + annotationGuidance + circleFacts + loginGuidance + systemPrompt.slice(defaultPrompt.length);
 }
