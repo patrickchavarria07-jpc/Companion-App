@@ -24,7 +24,7 @@ export function TriangleIncircle({ diagram }: { diagram: Extract<Drawing, { type
     {diagram.shade && <path className="inscribed-shade" fillRule="evenodd" d={path} />}
     <polygon className="triangle-outline" points={polygon} />
     <circle className="triangle-incircle" cx={cx} cy={cy} r={r} />
-    {diagram.vertices.map((p, i) => <g key={i}><circle className="diagram-dot" cx={x(p[0])} cy={y(p[1])} r="3" /><text className="coordinate-circle-label" x={x(p[0]) + (x(p[0]) > 320 ? -8 : 8)} y={y(p[1]) + (y(p[1]) > 160 ? 17 : -8)} textAnchor={x(p[0]) > 320 ? 'end' : 'start'}>{`${diagram.labels?.[i] ?? String.fromCharCode(65 + i)} (${trim(p[0], 5)}, ${trim(p[1], 5)})`}</text></g>)}
+    {diagram.vertices.map((p, i) => <g key={i}><circle className="diagram-dot" cx={x(p[0])} cy={y(p[1])} r="3" /><text className="coordinate-circle-label" x={x(p[0]) + (x(p[0]) > 320 ? -8 : 8)} y={y(p[1]) + (y(p[1]) > 160 ? 17 : -8)} textAnchor={x(p[0]) > 320 ? 'end' : 'start'}>{`${(diagram.labels?.[i] ?? String.fromCharCode(65 + i)).replace(/\s*\([^)]*\)\s*$/, '') || String.fromCharCode(65 + i)} (${trim(p[0], 5)}, ${trim(p[1], 5)})`}</text></g>)}
     <text className="diagram-derived" x="240" y="312" textAnchor="middle">{`Inradius ≈ ${trim(radius, 5)} · incenter ≈ (${trim(center[0], 5)}, ${trim(center[1], 5)})`}</text>
   </>;
 }

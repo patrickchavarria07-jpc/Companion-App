@@ -12,6 +12,7 @@ import { Drawing } from './components/Drawing';
 import { prepareAsymptotePlot } from './components/plot-compatibility';
 import { coordinateCircleFromRequest } from './components/coordinate-circle-request';
 import { circleAnswerWarning } from './components/coordinate-circle-consistency';
+import { flowchartConsistency } from './components/flowchart-consistency';
 import { TriangleDiagram } from './components/TriangleDiagram';
 import { CodeBlock } from './components/CodeBlock';
 
@@ -49,10 +50,24 @@ function MarkdownPre({ children, node }: ComponentProps<'pre'> & ExtraProps) {
       if (diagram) {
         if (diagram.type === 'coordinate-circle') {
           const axes = requestedCircleAxes(request.drawingRequest);
-          return <Drawing diagram={{ ...diagram, showXAxisIntersections: diagram.showXAxisIntersections || axes.includes('x'), showYAxisIntersections: diagram.showYAxisIntersections || axes.includes('y') }} />;
+          const cardinal = /\bcardinal\b/i.test(request.drawingRequest);
+          const noCardinal = /\b(?:no|without)\s+(?:(?:any|four)\s+)*cardinal\b|\b(?:do not|don't)\s+(?:show|mark|label|include)\b[^.!?;]{0,50}\bcardinal\b/i.test(request.drawingRequest);
+          return <Drawing diagram={{ ...diagram, showCardinalPoints: noCardinal ? false : diagram.showCardinalPoints || cardinal, showXAxisIntersections: axes.includes('x') || (!cardinal && diagram.showXAxisIntersections), showYAxisIntersections: axes.includes('y') || (!cardinal && diagram.showYAxisIntersections) }} />;
         }
+        if (diagram.type === 'flowchart') return <Drawing diagram={diagram} warning={flowchartConsistency(diagram, request.drawingRequest)} />;
+        if (diagram.type === 'triangle-incircle' && /\btriangle\b/i.test(request.drawingRequest) && /\bcircle\b/i.test(request.drawingRequest) && (!/\b(?:shade|shaded|shading|shades|fill|filled|color|colour)\b/i.test(request.drawingRequest) || /\b(?:no|without)\s+(?:any\s+)?(?:shade|shading|fill)\b|\b(?:do not|don't)\s+(?:shade|fill|color|colour)\b/i.test(request.drawingRequest))) return <Drawing diagram={{ ...diagram, shade: false }} />;
+        if (diagram.type === 'line-chart' && !diagram.yLabel && /\$\s*\d+(?:\.\d+)?\s*k\b/i.test(request.drawingRequest)) return <Drawing diagram={{ ...diagram, yLabel: '$K' }} />;
         if (diagram.type !== 'plot') return <Drawing diagram={diagram} />;
-        const plot = request.asymptotes ? prepareAsymptotePlot(diagram) : diagram;
+        let plot = request.asymptotes ? prepareAsymptotePlot(diagram) : diagram;
+        // Window edges are not piecewise boundaries unless the user actually mentioned them.
+        if (/\bpiecewise\b/i.test(request.drawingRequest) && plot.xRange && plot.curves) {
+          const [min, max] = plot.xRange;
+          const mentioned = (value: number) => new RegExp(`(^|[^\\d.])${String(value).replace('-', '\\-')}(?![\\d.])`).test(request.drawingRequest);
+          plot = { ...plot, curves: plot.curves.map(curve => {
+            if (!('expression' in curve)) return curve;
+            return { ...curve, ...(curve.from === min && !mentioned(min) ? { fromClosed: undefined } : {}), ...(curve.to === max && !mentioned(max) ? { toClosed: undefined } : {}) };
+          }) };
+        }
         return <Drawing diagram={request.intercepts ? { ...plot, showIntercepts: true } : plot} estimatedAsymptotes={request.asymptotes} />;
       }
     }

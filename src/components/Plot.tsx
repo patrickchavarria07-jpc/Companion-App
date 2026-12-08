@@ -36,7 +36,7 @@ export function Plot({ diagram }: { diagram: Extract<Drawing, { type: 'plot' }> 
     }
   });
   // The legacy top-level list is data in its own right, not a fallback for when curves drew nothing.
-  if (diagram.points) segments.push({ points: diagram.points.map(([px, py]) => ({ x: px, y: py })), curve: 0 });
+  if (diagram.points && diagram.points.length > 1) segments.push({ points: diagram.points.map(([px, py]) => ({ x: px, y: py })), curve: 0 });
 
   // Requested interval shading is sampled only within the curve's declared domain and viewport.
   const shading = diagram.shadeToAxis;
@@ -155,7 +155,7 @@ export function Plot({ diagram }: { diagram: Extract<Drawing, { type: 'plot' }> 
         return <text key={index} className="plot-intersection-label" {...fitLabel(label, 19, 95)} x={x(point.x) + (right ? -7 : 7)} y={Math.min(plotBox.bottom - 3, Math.max(plotBox.top + 12, y(point.y) + offsetY))} textAnchor={right ? 'end' : 'start'}>{label}</text>;
       })}
       {diagram.points && diagram.points.length <= 40 && diagram.points.map(([px, py], index) => (
-        <circle className="diagram-dot" key={index} cx={x(px)} cy={y(py)} r="2.5" />
+        <circle className={diagram.points!.length === 1 ? 'plot-endpoint-closed' : 'diagram-dot'} key={index} cx={x(px)} cy={y(py)} r={diagram.points!.length === 1 ? 4 : 2.5}><title>{`Point (${trim(px, 5)}, ${trim(py, 5)})`}</title></circle>
       ))}
       <text {...fitLabel(diagram.xLabel || 'x', 12, 160)} x={(plotBox.left + plotBox.right) / 2} y={plotBox.bottom + 44} textAnchor="middle">{diagram.xLabel || 'x'}</text>
       <text {...fitLabel(diagram.yLabel || 'y', 12, 160)} x={plotBox.left - 44} y={plotBox.top - 8}>{diagram.yLabel || 'y'}</text>

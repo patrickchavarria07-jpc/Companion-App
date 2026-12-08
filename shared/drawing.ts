@@ -1,7 +1,7 @@
 import { compileExpression } from './expression';
 
 /** Bounded declarative drawings. No model-supplied markup, code, paths, styles, or URLs. */
-export type DiagramKind = 'triangle' | 'right-triangle-squares' | 'circle' | 'coordinate-circle' | 'inscribed-square' | 'rectangle' | 'polygon' | 'triangle-incircle' | 'cylinder-section' | 'bar-chart' | 'plot' | 'flowchart';
+export type DiagramKind = 'triangle' | 'right-triangle-squares' | 'circle' | 'coordinate-circle' | 'inscribed-square' | 'rectangle' | 'polygon' | 'polygon-reflection' | 'line-chart' | 'triangle-incircle' | 'cylinder-section' | 'bar-chart' | 'plot' | 'flowchart';
 
 /**
  * A side or other length: a real number in the diagram's own unit (the figure is then drawn to
@@ -42,11 +42,13 @@ export type Drawing = Caption & (
   }
   | { type: 'right-triangle-squares'; a: number; b: number; c?: number }
   | { type: 'polygon'; vertices: [number, number][]; labels?: string[] }
+  | { type: 'polygon-reflection'; polygon: [number, number][]; reflectionLine: 'x-axis' | 'y-axis' | 'y=x' | 'y=-x'; labels?: string[] }
+  | { type: 'line-chart'; categories: string[]; series: { label: string; values: number[] }[]; yLabel?: string; highlightCategory?: string }
   | { type: 'triangle-incircle'; vertices: [[number, number], [number, number], [number, number]]; labels?: string[]; shade?: boolean }
   | { type: 'cylinder-section'; radius: number; height: number }
   | { type: 'bar-chart'; categories: string[]; series: { label: string; values: number[] }[]; yLabel?: string }
   | { type: 'inscribed-square'; radius?: Side; center?: [number, number]; shade?: boolean }
-  | { type: 'coordinate-circle'; center: [number, number]; radius: number; showXAxisIntersections?: boolean; showYAxisIntersections?: boolean }
+  | { type: 'coordinate-circle'; center: [number, number]; radius: number; showXAxisIntersections?: boolean; showYAxisIntersections?: boolean; showCardinalPoints?: boolean }
   | { type: 'circle'; radius?: Side; diameter?: Side; circumference?: Side; area?: Side; radiusLabel?: string }
   | { type: 'rectangle'; width?: Side; height?: Side; area?: Side; perimeter?: Side; widthLabel?: string; heightLabel?: string }
   | {
@@ -87,13 +89,15 @@ const formats: Record<DiagramKind, string> = {
   'right-triangle-squares': '{"type":"right-triangle-squares","a":3,"b":4,"c":5}. Use this exact type for a right triangle with squares on all three sides. Supply a and b as positive NUMERIC leg lengths; optionally give c as the hypotenuse if known. The app constructs the triangle and all three squares from the legs. If the hypotenuse is an unknown in a quiz, omit c so it remains labeled ?. Never give lengths that contradict the Pythagorean theorem.',
   polygon: '{"type":"polygon","vertices":[[1,1],[5,1],[3,4]],"labels":["A (1, 1)","B (5, 1)","C (3, 4)"]}. Use this format for a triangle or polygon with given vertex coordinates. Supply 3-12 coordinate pairs in boundary order and optional one plain-text label per vertex (<=40 chars). Coordinates must be numbers; preserve their exact values and order. The app uses equal x/y scale and labels the vertices.',
   'inscribed-square': '{"type":"inscribed-square","radius":5,"center":[0,0],"shade":true}. Use this exact type when a square is inscribed inside a circle. The app draws both shapes and shades the area inside the circle but outside the square when shade is true. Set shade to true only if that region is requested, otherwise false. Give the actual radius as a NUMBER if known, otherwise omit radius; center is an optional [x,y] numeric pair. Do not replace this with a circle-only diagram.',
+  'polygon-reflection': '{"type":"polygon-reflection","polygon":[[1,1],[4,1],[3,4],[1,3]],"reflectionLine":"y=-x","labels":["A","B","C","D"]}. Use for a polygon reflected across x-axis, y-axis, y=x, or y=-x. Give original vertices in boundary order; the app calculates the reflected coordinates and draws both figures and the reflection line.',
+  'line-chart': '{"type":"line-chart","categories":["Jan","Feb","Mar"],"series":[{"label":"Revenue","values":[12,15,14]},{"label":"Expenses","values":[10,11,16]}],"yLabel":"$K","highlightCategory":"Mar"}. Provide 1-8 ordered categories, 1-4 named series and one nonnegative number per category. Use highlightCategory only if requested and verify the actual category; app connects each series in order.',
   'triangle-incircle': '{"type":"triangle-incircle","vertices":[[0,0],[6,0],[3,4]],"labels":["A","B","C"],"shade":true}. Use when a circle is inscribed in a triangle. Supply the actual three vertices in boundary order; optional labels identify them. The app computes the incenter and radius and shades inside the triangle but outside the circle if requested.',
   'cylinder-section': '{"type":"cylinder-section","radius":4,"height":10}. Use for an axial side cross-section of a cylinder with a diagonal drawn from upper left to lower right. Supply positive numeric radius and height. The width is the diameter. This is a 2D axial view, not the elliptical section of an oblique cutting plane.',
   'bar-chart': '{"type":"bar-chart","categories":["Q1","Q2"],"series":[{"label":"Product A","values":[12,15]},{"label":"Product B","values":[10,16]}],"yLabel":"Revenue ($K)"}. Supply categories in order, 1-4 named series, and one nonnegative finite value per category. The app draws grouped bars from zero. Preserve user data and units; Q1-Q4 denote quarters, not months.',
-  'coordinate-circle': '{"type":"coordinate-circle","center":[2,-3],"radius":5,"showYAxisIntersections":true}. Use for a circle with numeric center coordinates and radius on coordinate axes. Give the actual center and radius as numbers. Set showYAxisIntersections or showXAxisIntersections true only when those axis intersections are requested. The app calculates and labels the center and requested intersections, including tangency and no-intersection cases. Do not substitute a generic circle. Example values are not answers.',
+  'coordinate-circle': '{"type":"coordinate-circle","center":[2,-3],"radius":5,"showYAxisIntersections":true}. Use for a circle with numeric center coordinates and radius on coordinate axes. Give the actual center and radius as numbers. Set showYAxisIntersections, showXAxisIntersections, or "showCardinalPoints":true only when requested. The app calculates and labels the center and requested intersections, including tangency and no-intersection cases. Do not substitute a generic circle. Example values are not answers.',
   circle: '{"type":"circle","radius":5} or {"type":"circle","diameter":10} or {"type":"circle","area":"?"}. Give one known measure as a NUMBER — radius, diameter, circumference or area — and the app computes and draws the rest; further measures can be strings naming what to find. Unknowns are strings such as "?" or "r = ?". Optional radiusLabel/radius text <=24 chars.',
   rectangle: '{"type":"rectangle","width":8,"height":2} or {"type":"rectangle","width":8,"area":24}. Give known width/height/area/perimeter as NUMBERS so the figure is drawn to scale; unknowns are strings such as "w = ?". Optional widthLabel/heightLabel text <=24 chars. Squares are rectangles with equal sides.',
-  plot: '{"type":"plot","xRange":[-2,6],"curves":[{"expression":"x^2 - 3x + 1"}]}. Give xRange [min,max]. Up to 4 curves with expression and optional label. Expressions support + - * / ^, parentheses, x, pi, e, implicit multiplication, and sin cos tan asin acos atan sinh cosh tanh sqrt cbrt abs exp ln log log10 log2 floor ceil. Piecewise: use from/to and fromClosed/toClosed booleans on each piece. Set yRange only to force a window; otherwise it is fitted. Legacy points: 2-80 [x,y] pairs. For exactly two expression curves, use "showIntersections":true when asked to highlight intersections and "shadeBetween":true for the bounded region. Include intersections in xRange. To shade one curve against the x-axis use "shadeToAxis":{"curve":0,"from":1,"to":3}; for a local minimum use "extrema":[{"curve":0,"x":2,"kind":"minimum"}]. Curve indices start at 0. Optional xLabel/yLabel <=16 chars. No LaTeX or code.',
+  plot: '{"type":"plot","xRange":[-2,6],"curves":[{"expression":"x^2 - 3x + 1"}]}. Give xRange [min,max]. Up to 4 curves with expression and optional label. Expressions support + - * / ^, parentheses, x, pi, e, implicit multiplication, and sin cos tan asin acos atan sinh cosh tanh sqrt cbrt abs exp ln log log10 log2 floor ceil. Piecewise: use from/to and fromClosed/toClosed booleans on each piece. Set yRange only to force a window; otherwise it is fitted. Points: 2-80 pairs, or 1-80 when curves are present. For exactly two expression curves, use "showIntersections":true when asked to highlight intersections and "shadeBetween":true for the bounded region. Include intersections in xRange. To shade one curve against the x-axis use "shadeToAxis":{"curve":0,"from":1,"to":3}; for a local minimum use "extrema":[{"curve":0,"x":2,"kind":"minimum"}]. Curve indices start at 0. Optional xLabel/yLabel <=16 chars. No LaTeX or code.',
   flowchart: '{"type":"flowchart","nodes":[{"id":"a","label":"Is it raining?","shape":"decision"},{"id":"b","label":"Take an umbrella"},{"id":"c","label":"Go outside"}],"edges":[{"from":"a","to":"b","label":"yes"},{"from":"a","to":"c","label":"no"}]}. 1-10 nodes, unique alphanumeric ids <=16 chars, labels <=240 chars (they wrap onto two lines and shrink to fit). Use "shape":"decision" for a question with two or more labelled exits (drawn as a diamond) and omit shape or use "process" for a step. 0-16 directed edges referencing these ids, optional label <=16 chars; a decision needs outgoing edges labelled yes/no or similar. No self-edges. Optional "direction":"right" for a left-to-right flow; the default is top-to-bottom.',
 };
 
@@ -304,6 +308,36 @@ export function parseDrawing(source: string): Drawing | undefined {
         if (v.labels !== undefined && (!Array.isArray(v.labels) || v.labels.length !== vertices.length || !v.labels.every(label => text(label, 40)))) return undefined;
         break;
       }
+      case 'polygon-reflection': {
+        if (hasDangerousKey(v, [...base, 'polygon', 'reflectionLine', 'labels'])) return undefined;
+        if (!Array.isArray(v.polygon) || v.polygon.length < 3 || v.polygon.length > 12 || !v.polygon.every(pair)) return undefined;
+        const points = v.polygon as [number, number][];
+        if (points.some((p, i) => p[0] === points[(i + 1) % points.length][0] && p[1] === points[(i + 1) % points.length][1])) return undefined;
+        const area = points.reduce((sum, p, i) => sum + p[0] * points[(i + 1) % points.length][1] - points[(i + 1) % points.length][0] * p[1], 0);
+        if (Math.abs(area) < 1e-9 || typeof v.reflectionLine !== 'string') return undefined;
+        const line = v.reflectionLine.toLowerCase().replace(/\s/g, '');
+        const normalized = new Map([['y=-x', 'y=-x'], ['y=x', 'y=x'], ['x-axis', 'x-axis'], ['y-axis', 'y-axis'], ['y=0', 'x-axis'], ['x=0', 'y-axis']]).get(line);
+        if (!normalized) return undefined;
+        v.reflectionLine = normalized;
+        if (v.labels !== undefined && (!Array.isArray(v.labels) || v.labels.length !== points.length || !v.labels.every(label => text(label, 40)))) return undefined;
+        break;
+      }
+      case 'line-chart': {
+        if (hasDangerousKey(v, [...base, 'categories', 'months', 'series', 'yLabel', 'highlightCategory', 'highlightMonth'])) return undefined;
+        if (v.categories === undefined) v.categories = v.months;
+        if (v.highlightCategory === undefined) v.highlightCategory = v.highlightMonth;
+        if (!Array.isArray(v.categories) || v.categories.length < 1 || v.categories.length > 8 || !v.categories.every(label => text(label, 24))) return undefined;
+        if (!Array.isArray(v.series) || v.series.length < 1 || v.series.length > 4) return undefined;
+        for (const item of v.series) {
+          if (!record(item) || hasDangerousKey(item, ['label', 'name', 'values'])) return undefined;
+          if (item.label === undefined) item.label = item.name;
+          if (!text(item.label, 40) || !Array.isArray(item.values) || item.values.length !== v.categories.length || !item.values.every(value => number(value) && value >= 0)) return undefined;
+        }
+        if (!optionalText(v.yLabel, 40) || (v.highlightCategory !== undefined && (!text(v.highlightCategory, 24) || !v.categories.includes(v.highlightCategory)))) return undefined;
+        delete v.months; delete v.highlightMonth;
+        for (const item of v.series) if (record(item)) delete item.name;
+        break;
+      }
       case 'triangle-incircle': {
         if (hasDangerousKey(v, [...base, 'vertices', 'labels', 'shade'])) return undefined;
         if (!Array.isArray(v.vertices) || v.vertices.length !== 3 || !v.vertices.every(pair)) return undefined;
@@ -330,10 +364,11 @@ export function parseDrawing(source: string): Drawing | undefined {
         if (v.shade !== undefined && typeof v.shade !== 'boolean') return undefined;
         break;
       case 'coordinate-circle':
-        if (hasDangerousKey(v, [...base, 'center', 'radius', 'showXAxisIntersections', 'showYAxisIntersections'])) return undefined;
+        if (hasDangerousKey(v, [...base, 'center', 'radius', 'showXAxisIntersections', 'showYAxisIntersections', 'showCardinalPoints'])) return undefined;
         if (!pair(v.center) || !number(v.radius) || v.radius < 0.001) return undefined;
         if (v.showXAxisIntersections !== undefined && typeof v.showXAxisIntersections !== 'boolean') return undefined;
         if (v.showYAxisIntersections !== undefined && typeof v.showYAxisIntersections !== 'boolean') return undefined;
+        if (v.showCardinalPoints !== undefined && typeof v.showCardinalPoints !== 'boolean') return undefined;
         break;
       case 'circle':
         if (hasDangerousKey(v, [...base, 'radius', 'diameter', 'circumference', 'area', 'radiusLabel', 'center', 'showXAxisIntersections', 'showYAxisIntersections'])) return undefined;
@@ -369,7 +404,7 @@ export function parseDrawing(source: string): Drawing | undefined {
           if (!Array.isArray(v.curves) || v.curves.length < 1 || v.curves.length > 4) return undefined;
           if (!v.curves.every(parseCurve)) return undefined;
         }
-        if (v.points !== undefined && !points(v.points)) return undefined;
+        if (v.points !== undefined && (!Array.isArray(v.points) || v.points.length < (v.curves === undefined ? 2 : 1) || v.points.length > 80 || !v.points.every(pair))) return undefined;
         // Something has to be plotted. Points are checked against the ranges below, as before.
         if (v.curves === undefined && v.points === undefined) return undefined;
         /*
@@ -395,12 +430,14 @@ export function parseDrawing(source: string): Drawing | undefined {
       }
       case 'flowchart': {
         if (hasDangerousKey(v, [...base, 'direction', 'nodes', 'edges'])) return undefined;
+        if (v.direction === 'top-to-bottom') v.direction = 'down';
+        if (v.direction === 'left-to-right') v.direction = 'right';
         if (v.direction !== undefined && v.direction !== 'down' && v.direction !== 'right') return undefined;
         if (!Array.isArray(v.nodes) || !Array.isArray(v.edges) || v.nodes.length < 1 || v.nodes.length > 10 || v.edges.length > 16) return undefined;
         const ids = new Set<string>();
         for (const n of v.nodes) {
           // Common mathematical comparisons are plain text, not markup.
-          if (record(n) && typeof n.label === 'string') n.label = n.label.replace(/<=/g, '≤').replace(/>=/g, '≥').replace(/(?<=\s)<(?=\s)/g, '＜').replace(/(?<=\s)>(?=\s)/g, '＞');
+          if (record(n) && typeof n.label === 'string') n.label = n.label.replace(/<=/g, '≤').replace(/>=/g, '≥').replace(/(?<=\s)<(?=\s)/g, '＜').replace(/(?<=\s)>(?=\s)/g, '＞').replace(/>(?=\s*\d)/g, '＞').replace(/<(?=\s*\d)/g, '＜');
           if (!record(n) || hasDangerousKey(n, ['id', 'label', 'shape']) || typeof n.id !== 'string' || !/^[a-zA-Z0-9_-]{1,16}$/.test(n.id) ||
             !text(n.label, NODE_LABEL_LIMIT) || ids.has(n.id)) return undefined;
           if (n.shape !== undefined && n.shape !== 'process' && n.shape !== 'decision') return undefined;

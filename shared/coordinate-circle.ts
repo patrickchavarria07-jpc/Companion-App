@@ -4,7 +4,7 @@ export type AxisPoint = { x: number; y: number; axis: 'x' | 'y' };
 
 /** Only extract one explicit numeric center and radius, never guess ambiguous quantities. */
 export function coordinateCircleSpec(request: string): CoordinateCircleSpec | undefined {
-  if (!/\bcircle\b/i.test(request) || !/\b(?:x|y)[ -]?axis\b/i.test(request)) return undefined;
+  if (!/\bcircle\b/i.test(request) || !/\b(?:(?:x|y)[ -]?axis|cardinal)\b/i.test(request)) return undefined;
   const text = request.replace(/\\[()]/g, '');
   const numeric = '[+-]?(?:\\d+(?:\\.\\d*)?|\\.\\d+)';
   const pairs = [...text.matchAll(new RegExp(`\\(\\s*${numeric}\\s*,\\s*${numeric}\\s*\\)`, 'g'))];
