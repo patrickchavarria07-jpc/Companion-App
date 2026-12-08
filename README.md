@@ -156,6 +156,26 @@ npm run dist
 
 `build` cleans old output, type-checks, and compiles the Electron and React code. `start` builds and then runs the app. `dist` packages the app into `release/` with an NSIS installer on Windows, a DMG on macOS, or an AppImage on Linux. Build on the target OS for release packaging. Packaged builds unpack `pdfjs-dist` for the isolated utility process, disable Electron's `RunAsNode`, `NODE_OPTIONS`, and inspector fuses, and only load the app from its asar archive. Code signing and notarization are not configured yet. On Linux the widget uses X11, or XWayland on Wayland desktops, for programmatic window positioning. Always-on-top behavior can depend on the window manager.
 
+## Releasing
+
+The Windows installer is built by [`.github/workflows/release.yml`](.github/workflows/release.yml). Push a tag whose name matches the `version` in `package.json` and the release is published with the installer attached:
+
+```sh
+npm version 1.0.1        # bumps package.json + package-lock.json and creates tag v1.0.1
+git push origin main --follow-tags
+```
+
+Then download **`Agila Setup 1.0.1.exe`** from the release's **Assets** section. To build without tagging, run it by hand: **Actions → Release → Run workflow**, and take the installer from that run's artifacts.
+
+Building on your own Windows machine produces the same file:
+
+```sh
+npm ci
+npm run dist             # -> release/Agila Setup 1.0.1.exe
+```
+
+The installer is **not code-signed**, so Windows shows an "unknown publisher" / SmartScreen warning the first time it runs. Signing needs a code-signing certificate: set `WIN_CSC_LINK` to a PFX and `WIN_CSC_KEY_PASSWORD` to its password (repository secrets for CI). The `mac` and `linux` targets are configured in `package.json` but are not part of the release workflow yet.
+
 ## Troubleshooting
 
 - **"Unlock or configure your system keyring" on Linux.** Saving a key needs a Secret Service keyring, such as GNOME Keyring or KWallet. Install one and unlock it, or set the provider's `*_API_KEY` environment variable instead.

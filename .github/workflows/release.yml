@@ -1,0 +1,53 @@
+name: Release
+
+# Two ways to build the Windows installer:
+#   - push a v* tag  -> builds and attaches the installer to that GitHub release
+#   - Actions tab -> Release -> Run workflow -> downloads the installer as a build artifact
+on:
+  push:
+    tags:
+      - 'v*'
+  workflow_dispatch:
+
+permissions:
+  contents: write
+
+jobs:
+  windows:
+    name: Windows installer
+    runs-on: windows-latest
+    steps:
+      - uses: actions/checkout@v7
+
+      - uses: actions/setup-node@v7
+        with:
+          node-version-file: .nvmrc
+          cache: npm
+
+      - run: npm ci
+
+      # `dist` = build (clean, typecheck, compile) + electron-builder's NSIS installer.
+      # CI has no code-signing certificate, so the installer is unsigned and Windows shows its
+      # "unknown publisher" warning. Add WIN_CSC_LINK and WIN_CSC_KEY_PASSWORD repository secrets
+      # (a PFX and its password) to sign it.
+      - run: npm run dist
+        env:
+          CSC_IDENTITY_AUTO_DISCOVERY: 'false'
+
+      - name: Attach the installer to the release
+        if: startsWith(github.ref, 'refs/tags/')
+        uses: softprops/action-gh-release@v2
+        with:
+          files: |
+            release/*.exe
+            release/latest.yml
+          generate_release_notes: true
+
+      - name: Keep the installer as a build artifact
+        if: ${{ !startsWith(github.ref, 'refs/tags/') }}
+        uses: actions/upload-artifact@v4
+        with:
+          name: Agila Setup
+          path: |
+            release/*.exe
+            release/latest.yml
