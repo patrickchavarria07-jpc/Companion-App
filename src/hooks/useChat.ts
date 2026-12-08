@@ -13,14 +13,14 @@ type ActiveRequest = { id: string; text: string; stopped: boolean };
 export type Restore = { text: string; images?: AttachedImage[] };
 
 /** Sent in place of an empty question when a message is only images. */
-export const imageOnlyPrompt = 'Describe the attached image(s).';
+const imageOnlyPrompt = 'Describe the attached image(s).';
 
 /**
  * Builds the request payload. Images stay on the user turn they were sent with, so follow-up
  * questions can still refer to them; only the most recent ones within the per-request limits are
  * sent, and turns whose images were left out (or weren't kept after a restart) say so in text.
  */
-export function toRequest(messages: ChatMessage[]): ChatRequestMessage[] {
+function toRequest(messages: ChatMessage[]): ChatRequestMessage[] {
   const payloads = messages.map(message => message.images?.flatMap(image => (image.payload ? [image.payload] : [])));
   const included = selectRecentImages<ImagePayload>(payloads);
   return messages.map(({ role, content, images = [] }) => {

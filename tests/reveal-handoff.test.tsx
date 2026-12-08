@@ -61,7 +61,6 @@ describe('useReveal at the end of a turn', () => {
     // The turn ends: useChat clears `answer` and sets busy false in the same batch.
     await probe.render('', false);
     const atEnd = probe.last();
-    console.log('at turn end:', atEnd);
     expect(atEnd.shown).toBeGreaterThan(0);   // the reply does not vanish
     expect(atEnd.ending).toBe(true);          // and the committed copy stays hidden for now
 
@@ -75,7 +74,6 @@ describe('useReveal at the end of a turn', () => {
     await act(async () => { frames.step(400); });
     await probe.render('', false);
     const done = probe.last();
-    console.log('after catch-up:', done);
     expect(done.ending).toBe(false);
     expect(done.shown).toBe(0);               // the committed message owns the text now
     await probe.unmount();

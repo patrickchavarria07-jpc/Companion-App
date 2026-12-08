@@ -5,6 +5,8 @@ import { afterEach, describe, expect, it } from 'vitest';
 import { Markdown } from '../src/Markdown';
 import { renderedText } from '../src/plain-text';
 
+(globalThis as Record<string, unknown>).IS_REACT_ACT_ENVIRONMENT = true;
+
 let container: HTMLDivElement;
 let root: Root;
 
