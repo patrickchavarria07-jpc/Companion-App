@@ -178,9 +178,11 @@ The installer is **not code-signed**, so Windows shows an "unknown publisher" / 
 
 ### Updating an installed copy
 
-The installed app updates itself. electron-builder writes `resources/app-update.yml` from the `publish` block in `package.json` for the same release that produces `latest.yml`, and `electron-updater` reads it at startup. About ten seconds after launch the app checks the GitHub releases; if a newer one exists a banner appears with **Download**, and once it has downloaded, **Restart to install**. The tray menu also has **Check for updates**.
+The installed app updates itself. `electron/updater.ts` points `electron-updater` at this repository's GitHub releases with `autoUpdater.setFeedURL({ provider: "github", owner: "patrickchavarria07-jpc", repo: "Companion-App" })`, which serves the same `latest.yml` the release workflow uploads. Keep that `owner`/`repo` in step with the `publish` block in `package.json`.
 
-Nothing is downloaded or installed without a click, and a check failure shows a dismissible notice rather than a silent failure. Development builds never check, because there is no `app-update.yml` next to `npm run dev`. The **portable** exe has no updater — it must be replaced by hand.
+About ten seconds after launch the app checks the GitHub releases; if a newer one exists a banner appears with **Download**, and once it has downloaded, **Restart to install**. The tray menu also has **Check for updates**.
+
+Nothing is downloaded or installed without a click, and a check failure shows a dismissible notice rather than a silent failure. Development builds never check — there is no packaged feed next to `npm run dev`. The **portable** exe has no updater — it must be replaced by hand.
 
 To release an update, bump the version and push a matching tag: `npm version 1.0.1 && git push origin main --follow-tags`. Everyone running 1.0.0 sees the banner within seconds of their next launch.
 

@@ -5,16 +5,20 @@ import type { AvailableUpdate, UpdateProgress } from '../shared/protocol';
 /**
  * Auto-update, driven by electron-updater.
  *
- * The feed is not set here: it comes from `resources/app-update.yml`, which electron-builder writes
- * from the `publish` block in package.json for the same release that produces `latest.yml`. Nothing
- * is checked in development, where there is no such file next to `npm run dev`.
+ * The feed is set here rather than read from `resources/app-update.yml`: electron-builder only
+ * writes that file when it builds an installer, so a `--dir` package would leave the updater with
+ * nowhere to look. Keep `owner`/`repo` in step with the `publish` block in package.json, which is
+ * what produces the `latest.yml` the feed serves.
  */
+const feed = { provider: 'github', owner: 'patrickchavarria07-jpc', repo: 'Companion-App' } as const;
+
 let started = false;
 
 export function startUpdater(getWindow: () => BrowserWindow | null) {
   if (!app.isPackaged || started) return;
   started = true;
 
+  autoUpdater.setFeedURL(feed);
   // The reader decides when to download and when to restart, so nothing happens unannounced.
   autoUpdater.autoDownload = false;
   autoUpdater.autoInstallOnAppQuit = false;
