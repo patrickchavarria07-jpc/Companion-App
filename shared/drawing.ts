@@ -56,6 +56,9 @@ export type Drawing = Caption & (
     yRange?: [number, number];
     xLabel?: string;
     yLabel?: string;
+    /** Numerically mark intersections and shade bounded regions between two expression curves. */
+    showIntersections?: boolean;
+    shadeBetween?: boolean;
     /** Legacy point list, still accepted. */
     points?: [number, number][];
   }
@@ -77,7 +80,7 @@ const formats: Record<DiagramKind, string> = {
   'inscribed-square': '{"type":"inscribed-square","radius":5,"center":[0,0],"shade":true}. Use this exact type when a square is inscribed inside a circle. The app draws both shapes and shades the area inside the circle but outside the square when shade is true. Set shade to true only if that region is requested, otherwise false. Give the actual radius as a NUMBER if known, otherwise omit radius; center is an optional [x,y] numeric pair. Do not replace this with a circle-only diagram.',
   circle: '{"type":"circle","radius":5} or {"type":"circle","diameter":10} or {"type":"circle","area":"?"}. Give one known measure as a NUMBER — radius, diameter, circumference or area — and the app computes and draws the rest; further measures can be strings naming what to find. Unknowns are strings such as "?" or "r = ?". Optional radiusLabel/radius text <=24 chars.',
   rectangle: '{"type":"rectangle","width":8,"height":2} or {"type":"rectangle","width":8,"area":24}. Give known width/height/area/perimeter as NUMBERS so the figure is drawn to scale; unknowns are strings such as "w = ?". Optional widthLabel/heightLabel text <=24 chars. Squares are rectangles with equal sides.',
-  plot: '{"type":"plot","xRange":[-2,6],"curves":[{"expression":"x^2 - 3x + 1"}]}. "xRange":[minX,maxX] xRange is REQUIRED — it is the window to draw — when the user says "from -2 to 6", that is xRange, NOT a per-curve from/to. "expression" is evaluated by the app exactly — use + - * / ^ parentheses, the variable x, pi, e, and sin cos tan asin acos atan sinh cosh tanh sqrt cbrt abs exp ln log log10 log2 floor ceil; implicit multiplication (2x, 3sin(x)) works. Each curve may carry "label" (<=40 chars) for a legend under the axes — give one per curve when drawing several. Put several expressions in "curves" to plot them on the same axes, up to 4. Add "from"/"to" only to draw that curve over part of xRange (a piecewise function needs one curve per piece). Give "yRange":[a,b] only to force a window; otherwise the app fits the curve. Legacy "points":[[x,y],...], 2-80 samples. Optional xLabel/yLabel <=16 chars. No LaTeX, no code, no variables other than x.',
+  plot: '{"type":"plot","xRange":[-2,6],"curves":[{"expression":"x^2 - 3x + 1"}]}. Give the requested whole x-window as xRange [min,max], not per-curve from/to. Up to 4 curves; use expression and optional label (<=40 chars). Expressions support + - * / ^, parentheses, x, pi, e, implicit multiplication, and sin cos tan asin acos atan sinh cosh tanh sqrt cbrt abs exp ln log log10 log2 floor ceil. For piecewise curves use from/to on each piece. Set yRange only to force a window; otherwise it is fitted. Legacy points: 2-80 [x,y] pairs. For exactly two expression curves, use "showIntersections":true when asked to highlight intersections and "shadeBetween":true for the bounded region. The app estimates both; include their intersections in xRange. Optional xLabel/yLabel <=16 chars. No LaTeX or code.',
   flowchart: '{"type":"flowchart","nodes":[{"id":"a","label":"Is it raining?","shape":"decision"},{"id":"b","label":"Take an umbrella"}],"edges":[{"from":"a","to":"b","label":"yes"},{"from":"a","to":"c","label":"no"}]}. 1-10 nodes, unique alphanumeric ids <=16 chars, labels <=240 chars (they wrap onto two lines and shrink to fit). Use "shape":"decision" for a question with two or more labelled exits (drawn as a diamond) and omit shape or use "process" for a step. 0-16 directed edges referencing these ids, optional label <=16 chars; a decision needs outgoing edges labelled yes/no or similar. No self-edges. Optional "direction":"right" for a left-to-right flow; the default is top-to-bottom.',
 };
 
@@ -303,6 +306,8 @@ export function parseDrawing(source: string): Drawing | undefined {
         break;
       case 'plot': {
         if (hasDangerousKey(v, [...base, 'curves', 'points', 'xRange', 'yRange', 'xLabel', 'yLabel'])) return undefined;
+        if (v.showIntersections !== undefined && typeof v.showIntersections !== 'boolean') return undefined;
+        if (v.shadeBetween !== undefined && typeof v.shadeBetween !== 'boolean') return undefined;
         if (v.xRange !== undefined && !range(v.xRange)) return undefined;
         if (v.yRange !== undefined && !range(v.yRange)) return undefined;
         if (!optionalText(v.xLabel, 80) || !optionalText(v.yLabel, 80)) return undefined;

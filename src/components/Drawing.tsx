@@ -106,7 +106,8 @@ function scaleNote(diagram: Drawing): string {
     case 'polygon': return 'Vertices drawn to scale';
     case 'plot': {
       const content = (diagram.curves ?? []).some(curve => 'expression' in curve) ? 'Exact curve' : 'Sampled points';
-      return content + (plotFrame(plotWindow(diagram)).equalScale ? ' · equal axis scale' : ' · axes scaled independently');
+      return content + (plotFrame(plotWindow(diagram)).equalScale ? ' · equal axis scale' : ' · axes scaled independently')
+        + (diagram.showIntersections || diagram.shadeBetween ? ' · intersections and regions estimated numerically' : '');
     }
     case 'triangle': {
       const mesh = triangleMesh(diagram);

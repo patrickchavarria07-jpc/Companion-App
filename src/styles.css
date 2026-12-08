@@ -558,6 +558,9 @@ button.msg-image:hover { border-color: var(--accent); }
 .app-diagram .triangle-outline { stroke-width: 2.5; }
 .app-diagram .triangle-angle { stroke-width: 1.5; stroke: var(--muted); }
 .app-diagram .diagram-derived { font-size: 12px; fill: var(--muted); }
+.app-diagram .plot-region { fill: rgb(var(--accent-rgb) / 24%); stroke: none; }
+.app-diagram .plot-intersection { fill: var(--accent); stroke: var(--diagram-bg); stroke-width: 1.5; }
+.app-diagram .plot-intersection-label { font-size: 11px; fill: var(--text); }
 .app-diagram .plot-frame { stroke: var(--edge); stroke-width: 1; }
 .app-diagram .plot-axis { stroke: var(--muted); stroke-width: 1; }
 .app-diagram .plot-grid { stroke: var(--edge); stroke-width: .75; opacity: .55; }
