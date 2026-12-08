@@ -176,6 +176,44 @@ describe('provider calculator tool', () => {
     expect(request.contents.filter(content => content.role === 'model').map(content => content.parts[0].thoughtSignature)).toEqual(['first', 'second']);
   });
 
+  it('requests a final answer after three consecutive calculator rounds', async () => {
+    const call = { candidates: [{ content: { parts: [{ functionCall: { name: 'calculate', args: { expression: '2+2' } }, thoughtSignature: 'signed' }] }, finishReason: 'STOP' }], usageMetadata: { totalTokenCount: 100 } };
+    const answer = { candidates: [{ content: { parts: [{ text: 'The answer is 4.' }] }, finishReason: 'STOP' }], usageMetadata: { totalTokenCount: 120 } };
+    const fetch = vi.fn(async (_url: string, init: RequestInit) => {
+      expect(init.method).toBe('POST');
+      return streamOf([`data: ${JSON.stringify(fetch.mock.calls.length <= 3 ? call : answer)}\n\n`]);
+    });
+    vi.stubGlobal('fetch', fetch);
+    let text = '';
+    const usage = await streamReply(settings('gemini'), key, messages, {
+      signal: new AbortController().signal, onText: chunk => { text += chunk; },
+    });
+    expect(fetch).toHaveBeenCalledTimes(4);
+    expect(text).toBe('The answer is 4.');
+    expect(usage?.totalTokens).toBe(120);
+    const final = JSON.parse(String(fetch.mock.calls[3][1]!.body)) as { tools?: unknown; contents: { parts: { functionResponse?: unknown }[] }[] };
+    expect(final.tools).toBeUndefined();
+    expect(final.contents.flatMap(content => content.parts).filter(part => part.functionResponse)).toHaveLength(3);
+  });
+
+  it('reports an error instead of silently succeeding if the final request also calls a function', async () => {
+    const call = { candidates: [{ content: { parts: [{ functionCall: { name: 'calculate', args: { expression: '2+2' } }, thoughtSignature: 'signed' }] }, finishReason: 'STOP' }] };
+    const fetch = vi.fn(async () => streamOf([`data: ${JSON.stringify(call)}\n\n`]));
+    vi.stubGlobal('fetch', fetch);
+    await expect(streamReply(settings('gemini'), key, messages, {
+      signal: new AbortController().signal, onText: () => {},
+    })).rejects.toThrow('did not produce a final answer');
+    expect(fetch).toHaveBeenCalledTimes(4);
+  });
+
+  it('reports an unsupported call instead of returning an empty success', async () => {
+    const call = { candidates: [{ content: { parts: [{ functionCall: { name: 'unknown', args: {} } }] }, finishReason: 'STOP' }] };
+    vi.stubGlobal('fetch', vi.fn(async () => streamOf([`data: ${JSON.stringify(call)}\n\n`])));
+    await expect(streamReply(settings('gemini'), key, messages, {
+      signal: new AbortController().signal, onText: () => {},
+    })).rejects.toThrow('unsupported action');
+  });
+
   it('accumulates streamed OpenAI tool-call argument fragments', async () => {
     const chunk = (delta: unknown, finish: string | null = null) =>
       'data: ' + JSON.stringify({ choices: [{ delta, finish_reason: finish }] }) + '\n\n';

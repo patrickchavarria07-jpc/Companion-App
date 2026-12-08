@@ -598,15 +598,21 @@ async function runLoop(
 ): Promise<Usage | undefined> {
   let history: RequestMessage[] = messages;
   let usage: Usage | undefined;
-  for (let turn = 0; turn < 3; turn++) {
-    const result = await streamOnce(settings, key, history, options, tools);
+  const maxCalculatorRounds = 3;
+  for (let turn = 0; turn <= maxCalculatorRounds; turn++) {
+    // After the last calculation, make one final request without tool declarations so the model
+    // can use the last result to answer rather than silently ending on a function call.
+    const toolsEnabled = tools && turn < maxCalculatorRounds;
+    const result = await streamOnce(settings, key, history, options, toolsEnabled);
     usage = result.usage ?? usage;
+    if (!result.toolCalls.length) return usage;
+    if (!toolsEnabled) throw new Error('The model did not produce a final answer after several calculations. Please retry.');
     const calls = result.toolCalls.filter(call => call.name === calculatorName);
-    if (!tools || !calls.length) return usage;
+    if (!calls.length) throw new Error('The model requested an unsupported action instead of answering. Please retry.');
     // Every Gemini function call in the preserved model turn needs a corresponding response.
     history = [...history, ...toolTurn(settings.provider === 'gemini' ? result.toolCalls : calls, result.geminiParts)];
   }
-  return usage;
+  throw new Error('The model did not produce a final answer after several calculations. Please retry.');
 }
 
 export async function streamReply(

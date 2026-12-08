@@ -122,6 +122,7 @@ export function useChat(activity: Activity, settings: Settings | undefined, onTu
       if (result.trimmed) trimmedTurns += result.trimmed;
       if (result.usage) setUsage(result.usage);
       if (result.error) throw new Error(result.error);
+      if (!active.text.trim() && !active.stopped) throw new Error('The model returned no answer. Please retry.');
     } catch (err) {
       failed = true;
       setError(errorText(err));
