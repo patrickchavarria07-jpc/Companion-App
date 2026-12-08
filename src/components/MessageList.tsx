@@ -7,6 +7,19 @@ import { api } from '../api';
 import type { AttachedImage, ChatMessage } from '../types';
 import type { MotionMode, RevealSpeed } from '../../shared/protocol';
 
+/** The message tools are icons; the label lives in `aria-label`/`title` so it still reads as text. */
+function MessageIcon({ name }: { name: 'copy' | 'check' | 'retry' | 'edit' }) {
+  return (
+    <svg width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="1.7"
+      strokeLinecap="round" strokeLinejoin="round" aria-hidden="true">
+      {name === 'copy' && <><rect x="9" y="9" width="12" height="12" rx="2" /><path d="M5 15V5a2 2 0 0 1 2-2h10" /></>}
+      {name === 'check' && <path d="M4 12.5 9.5 18 20 6.5" />}
+      {name === 'retry' && <><path d="M21 12a9 9 0 1 1-2.64-6.36" /><path d="M21 3v6h-6" /></>}
+      {name === 'edit' && <><path d="M12 20h9" /><path d="M16.5 3.5a2.12 2.12 0 0 1 3 3L7 19l-4 1 1-4Z" /></>}
+    </svg>
+  );
+}
+
 /** Thumbnails of the images a user message was sent with. */
 function MessageImages({ images, onOpen }: { images: AttachedImage[]; onOpen: (image: AttachedImage) => void }) {
   return (
@@ -96,12 +109,13 @@ export function MessageList({ messages, answer, busy, turnId, revealSpeed, motio
     };
   }, []);
 
-  async function copy(id: string, content: string) {
+  async function copy(id: string, content: string, rendered = false) {
     const request = copyRequest.current;
     const copyId = ++request.id;
-    // Copy what is on screen, not the raw Markdown: the rendered reply has already had its math
-    // delimiters and emphasis consumed, so the source would paste `$…$` and `**` the reader never saw.
-    const body = document.querySelector<HTMLElement>(`[data-message-id="${id}"] .markdown`);
+    // A reply is copied as it appears, not as raw Markdown: the renderer has already consumed its
+    // math delimiters and emphasis, so the source would paste `$…$` and `**` the reader never saw.
+    // A user's own message is already plain text, so there is nothing to render.
+    const body = rendered ? document.querySelector<HTMLElement>(`[data-message-id="${id}"] .markdown`) : undefined;
     const text = (body ? renderedText(body) : '') || content;
     try {
       await api.writeClipboard(text);
@@ -149,32 +163,49 @@ export function MessageList({ messages, answer, busy, turnId, revealSpeed, motio
             <div className="message-tools">
               {message.role === 'assistant' && (
                 <>
-                  <button type="button" className="msg-action" aria-label="Copy reply" onClick={() => void copy(message.id, message.content)}>
-                    {copiedId === message.id ? 'Copied' : 'Copy'}
+                  <button
+                    type="button"
+                    className="msg-action icon"
+                    aria-label={copiedId === message.id ? 'Copied' : 'Copy reply'}
+                    title={copiedId === message.id ? 'Copied' : 'Copy reply'}
+                    onClick={() => void copy(message.id, message.content, true)}
+                  >
+                    <MessageIcon name={copiedId === message.id ? 'check' : 'copy'} />
                   </button>
                   <button
                     type="button"
-                    className="msg-action"
+                    className="msg-action icon"
                     aria-label="Regenerate reply"
                     title="Regenerate reply"
                     disabled={busy}
                     onClick={() => onRetry(message.id)}
                   >
-                    Retry
+                    <MessageIcon name="retry" />
                   </button>
                 </>
               )}
               {message.role === 'user' && editingId !== message.id && (
-                <button
-                  type="button"
-                  className="msg-action"
-                  aria-label="Edit message"
-                  title="Edit message"
-                  disabled={busy}
-                  onClick={() => startEdit(message.id, message.content)}
-                >
-                  Edit
-                </button>
+                <>
+                  <button
+                    type="button"
+                    className="msg-action icon"
+                    aria-label={copiedId === message.id ? 'Copied' : 'Copy message'}
+                    title={copiedId === message.id ? 'Copied' : 'Copy message'}
+                    onClick={() => void copy(message.id, message.content)}
+                  >
+                    <MessageIcon name={copiedId === message.id ? 'check' : 'copy'} />
+                  </button>
+                  <button
+                    type="button"
+                    className="msg-action icon"
+                    aria-label="Edit message"
+                    title="Edit message"
+                    disabled={busy}
+                    onClick={() => startEdit(message.id, message.content)}
+                  >
+                    <MessageIcon name="edit" />
+                  </button>
+                </>
               )}
               <button
                 type="button"
