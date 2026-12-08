@@ -4,6 +4,7 @@ import { isMeasurement, placeWithScale, sideText, trim, triangleMesh, unitsScale
 import { Flowchart } from './Flowchart';
 import { Plot } from './Plot';
 import { Polygon } from './Polygon';
+import { InscribedSquare } from './InscribedSquare';
 import { flowchartHeight, plotHeight } from './drawing-layout';
 import { plotFrame, plotWindow } from './plot-layout';
 
@@ -22,6 +23,7 @@ export function Drawing({ diagram }: { diagram: Drawing }) {
         <title>{description}</title>
         {diagram.type === 'triangle' && <Triangle diagram={diagram} />}
         {diagram.type === 'circle' && <Circle diagram={diagram} />}
+        {diagram.type === 'inscribed-square' && <InscribedSquare diagram={diagram} />}
         {diagram.type === 'rectangle' && <Rectangle diagram={diagram} />}
         {diagram.type === 'plot' && <Plot diagram={diagram} />}
         {diagram.type === 'polygon' && <Polygon diagram={diagram} />}
@@ -97,6 +99,7 @@ function rectangleProblem(diagram: Extract<Drawing, { type: 'rectangle' }>): str
 /** Tells the reader whether they are looking at a measured figure or a sketch. */
 function scaleNote(diagram: Drawing): string {
   switch (diagram.type) {
+    case 'inscribed-square': return 'Square inscribed in circle · proportions to scale';
     case 'polygon': return 'Vertices drawn to scale';
     case 'plot': {
       const content = (diagram.curves ?? []).some(curve => 'expression' in curve) ? 'Exact curve' : 'Sampled points';
@@ -135,6 +138,8 @@ function describe(d: Drawing): string {
         + ` Angles: A ${trim(A)}°, B ${trim(B)}°, C ${trim(C)}°.`
         + (mesh.right ? ' One angle is a right angle.' : '');
     }
+    case 'inscribed-square': return `Square inscribed in a circle${d.radius !== undefined ? ` of radius ${sideText(d.radius)}` : ''}${d.center ? ` centered at (${d.center.join(', ')})` : ''}.`
+      + (d.shade ? ' The region inside the circle and outside the square is shaded.' : '');
     case 'circle': {
       const radius = circleRadius(d);
       const notes = [

@@ -38,6 +38,11 @@ export function drawingKind(messages: Message[]): DiagramKind | undefined {
     if (textOnly.test(text)) return undefined;
     if (creativeTask.test(text) && !explicitDrawing.test(text) && !/\bflow[ -]?chart\b/i.test(text)) return undefined;
     if (wordMeaning.test(text) && !explicitDrawing.test(text)) return undefined;
+    // Match the relationship, not merely both shape names: a circle inscribed in a square is different.
+    const squareInCircle = /\bsquare\b[^.?!]{0,100}\b(?:inscribed|inside|within)\b[^.?!]{0,60}\bcircle\b/i.test(text)
+      || /\bcircle\b[^.?!]{0,80}\b(?:with|containing|contains)\b[^.?!]{0,40}\b(?:an?\s+)?inscribed\s+square\b/i.test(text)
+      || /\bcircle\b[^.?!]{0,80}\bwith\b[^.?!]{0,40}\bsquare\b[^.?!]{0,40}\binscribed\b/i.test(text);
+    if (squareInCircle) return 'inscribed-square';
     if (/\bflow[ -]?charts?\b/i.test(text)) return 'flowchart';
     if (/^(?:(?:please|can you|could you)\s+)*(?:plot|graph)\b/i.test(text) ||
       /\b(?:draw|show|make|create|explain|teach)\b[\s\S]*\b(?:graphs?|plots?)\b/i.test(text)) return 'plot';

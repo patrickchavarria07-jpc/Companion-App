@@ -1,7 +1,7 @@
 import { compileExpression } from './expression';
 
 /** Bounded declarative drawings. No model-supplied markup, code, paths, styles, or URLs. */
-export type DiagramKind = 'triangle' | 'circle' | 'rectangle' | 'polygon' | 'plot' | 'flowchart';
+export type DiagramKind = 'triangle' | 'circle' | 'inscribed-square' | 'rectangle' | 'polygon' | 'plot' | 'flowchart';
 
 /**
  * A side or other length: a real number in the diagram's own unit (the figure is then drawn to
@@ -41,6 +41,7 @@ export type Drawing = Caption & (
     c?: string;
   }
   | { type: 'polygon'; vertices: [number, number][]; labels?: string[] }
+  | { type: 'inscribed-square'; radius?: Side; center?: [number, number]; shade?: boolean }
   | { type: 'circle'; radius?: Side; diameter?: Side; circumference?: Side; area?: Side; radiusLabel?: string }
   | { type: 'rectangle'; width?: Side; height?: Side; area?: Side; perimeter?: Side; widthLabel?: string; heightLabel?: string }
   | {
@@ -71,6 +72,7 @@ export const NODE_LABEL_LIMIT = 240;
 const formats: Record<DiagramKind, string> = {
   triangle: '{"type":"triangle","sides":{"a":3,"b":4,"c":"?"},"angles":{"C":90}}. Give every side you know as a NUMBER in one consistent unit, and any side the user is asked to find as a string such as "?" — the app draws the figure to scale from the numbers. Optionally give interior angles opposite each side, in degrees as a number (e.g. 90) or a label. a is the side opposite angle A, and so on; c is the longest side in a right triangle. An angle of 90 marks the right angle itself. Optional "orientation" in degrees rotates the drawing. Labels <=16 chars.',
   polygon: '{"type":"polygon","vertices":[[1,1],[5,1],[3,4]],"labels":["A (1, 1)","B (5, 1)","C (3, 4)"]}. Use this format for a triangle or polygon with given vertex coordinates. Supply 3-12 coordinate pairs in boundary order and optional one plain-text label per vertex (<=40 chars). Coordinates must be numbers; preserve their exact values and order. The app uses equal x/y scale and labels the vertices.',
+  'inscribed-square': '{"type":"inscribed-square","radius":5,"center":[0,0],"shade":true}. Use this exact type when a square is inscribed inside a circle. The app draws both shapes and shades the area inside the circle but outside the square when shade is true. Set shade to true only if that region is requested, otherwise false. Give the actual radius as a NUMBER if known, otherwise omit radius; center is an optional [x,y] numeric pair. Do not replace this with a circle-only diagram.',
   circle: '{"type":"circle","radius":5} or {"type":"circle","diameter":10} or {"type":"circle","area":"?"}. Give one known measure as a NUMBER — radius, diameter, circumference or area — and the app computes and draws the rest; further measures can be strings naming what to find. Unknowns are strings such as "?" or "r = ?". Optional radiusLabel/radius text <=24 chars.',
   rectangle: '{"type":"rectangle","width":8,"height":2} or {"type":"rectangle","width":8,"area":24}. Give known width/height/area/perimeter as NUMBERS so the figure is drawn to scale; unknowns are strings such as "w = ?". Optional widthLabel/heightLabel text <=24 chars. Squares are rectangles with equal sides.',
   plot: '{"type":"plot","xRange":[-2,6],"curves":[{"expression":"x^2 - 3x + 1"}]}. "xRange":[minX,maxX] xRange is REQUIRED — it is the window to draw — when the user says "from -2 to 6", that is xRange, NOT a per-curve from/to. "expression" is evaluated by the app exactly — use + - * / ^ parentheses, the variable x, pi, e, and sin cos tan asin acos atan sinh cosh tanh sqrt cbrt abs exp ln log log10 log2 floor ceil; implicit multiplication (2x, 3sin(x)) works. Each curve may carry "label" (<=40 chars) for a legend under the axes — give one per curve when drawing several. Put several expressions in "curves" to plot them on the same axes, up to 4. Add "from"/"to" only to draw that curve over part of xRange (a piecewise function needs one curve per piece). Give "yRange":[a,b] only to force a window; otherwise the app fits the curve. Legacy "points":[[x,y],...], 2-80 samples. Optional xLabel/yLabel <=16 chars. No LaTeX, no code, no variables other than x.',
@@ -276,6 +278,11 @@ export function parseDrawing(source: string): Drawing | undefined {
         if (v.labels !== undefined && (!Array.isArray(v.labels) || v.labels.length !== vertices.length || !v.labels.every(label => text(label, 40)))) return undefined;
         break;
       }
+      case 'inscribed-square':
+        if (hasDangerousKey(v, [...base, 'radius', 'center', 'shade'])) return undefined;
+        if (!optionalSide(v.radius) || (v.center !== undefined && !pair(v.center))) return undefined;
+        if (v.shade !== undefined && typeof v.shade !== 'boolean') return undefined;
+        break;
       case 'circle':
         if (hasDangerousKey(v, [...base, 'radius', 'diameter', 'circumference', 'area', 'radiusLabel'])) return undefined;
         if (!optionalSide(v.radius) || !optionalSide(v.diameter) || !optionalSide(v.circumference) || !optionalSide(v.area)) return undefined;
