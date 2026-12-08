@@ -1,7 +1,7 @@
 import { compileExpression } from './expression';
 
 /** Bounded declarative drawings. No model-supplied markup, code, paths, styles, or URLs. */
-export type DiagramKind = 'triangle' | 'circle' | 'inscribed-square' | 'rectangle' | 'polygon' | 'plot' | 'flowchart';
+export type DiagramKind = 'triangle' | 'right-triangle-squares' | 'circle' | 'inscribed-square' | 'rectangle' | 'polygon' | 'plot' | 'flowchart';
 
 /**
  * A side or other length: a real number in the diagram's own unit (the figure is then drawn to
@@ -40,6 +40,7 @@ export type Drawing = Caption & (
     b?: string;
     c?: string;
   }
+  | { type: 'right-triangle-squares'; a: number; b: number; c?: number }
   | { type: 'polygon'; vertices: [number, number][]; labels?: string[] }
   | { type: 'inscribed-square'; radius?: Side; center?: [number, number]; shade?: boolean }
   | { type: 'circle'; radius?: Side; diameter?: Side; circumference?: Side; area?: Side; radiusLabel?: string }
@@ -71,6 +72,7 @@ export const NODE_LABEL_LIMIT = 240;
 
 const formats: Record<DiagramKind, string> = {
   triangle: '{"type":"triangle","sides":{"a":3,"b":4,"c":"?"},"angles":{"C":90}}. Give every side you know as a NUMBER in one consistent unit, and any side the user is asked to find as a string such as "?" — the app draws the figure to scale from the numbers. Optionally give interior angles opposite each side, in degrees as a number (e.g. 90) or a label. a is the side opposite angle A, and so on; c is the longest side in a right triangle. An angle of 90 marks the right angle itself. Optional "orientation" in degrees rotates the drawing. Labels <=16 chars.',
+  'right-triangle-squares': '{"type":"right-triangle-squares","a":3,"b":4,"c":5}. Use this exact type for a right triangle with squares on all three sides. Supply a and b as positive NUMERIC leg lengths; optionally give c as the hypotenuse if known. The app constructs the triangle and all three squares from the legs. If the hypotenuse is an unknown in a quiz, omit c so it remains labeled ?. Never give lengths that contradict the Pythagorean theorem.',
   polygon: '{"type":"polygon","vertices":[[1,1],[5,1],[3,4]],"labels":["A (1, 1)","B (5, 1)","C (3, 4)"]}. Use this format for a triangle or polygon with given vertex coordinates. Supply 3-12 coordinate pairs in boundary order and optional one plain-text label per vertex (<=40 chars). Coordinates must be numbers; preserve their exact values and order. The app uses equal x/y scale and labels the vertices.',
   'inscribed-square': '{"type":"inscribed-square","radius":5,"center":[0,0],"shade":true}. Use this exact type when a square is inscribed inside a circle. The app draws both shapes and shades the area inside the circle but outside the square when shade is true. Set shade to true only if that region is requested, otherwise false. Give the actual radius as a NUMBER if known, otherwise omit radius; center is an optional [x,y] numeric pair. Do not replace this with a circle-only diagram.',
   circle: '{"type":"circle","radius":5} or {"type":"circle","diameter":10} or {"type":"circle","area":"?"}. Give one known measure as a NUMBER — radius, diameter, circumference or area — and the app computes and draws the rest; further measures can be strings naming what to find. Unknowns are strings such as "?" or "r = ?". Optional radiusLabel/radius text <=24 chars.',
@@ -262,6 +264,12 @@ export function parseDrawing(source: string): Drawing | undefined {
         if (v.sides === undefined) {
           if (!text(v.a, 16) || !text(v.b, 16) || !text(v.c, 16)) return undefined;
         }
+        break;
+      }
+      case 'right-triangle-squares': {
+        if (hasDangerousKey(v, [...base, 'a', 'b', 'c'])) return undefined;
+        if (!measurement(v.a) || !measurement(v.b)) return undefined;
+        if (v.c !== undefined && (!measurement(v.c) || Math.abs(v.c - Math.hypot(v.a, v.b)) / Math.hypot(v.a, v.b) > 0.005)) return undefined;
         break;
       }
       case 'polygon': {

@@ -552,6 +552,7 @@ button.msg-image:hover { border-color: var(--accent); }
 .app-diagram :is(path, circle, rect, polyline, polygon) { fill: none; stroke: var(--accent); stroke-width: 2.5; stroke-linejoin: round; }
 .app-diagram text { fill: var(--text); font: 17px var(--font-ui); }
 .app-diagram .diagram-dot { fill: var(--accent); stroke: none; }
+.app-diagram .pythagorean-square { fill: rgb(var(--accent-rgb) / 12%); stroke: var(--accent); stroke-width: 1.5; }
 .app-diagram .inscribed-shade { fill: rgb(var(--accent-rgb) / 25%); fill-rule: evenodd; stroke: none; }
 .app-diagram .triangle-face { fill: rgb(var(--accent-rgb) / 8%); stroke: none; }
 .app-diagram .triangle-outline { stroke-width: 2.5; }
