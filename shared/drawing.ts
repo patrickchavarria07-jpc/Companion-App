@@ -1,7 +1,7 @@
 import { compileExpression } from './expression';
 
 /** Bounded declarative drawings. No model-supplied markup, code, paths, styles, or URLs. */
-export type DiagramKind = 'triangle' | 'right-triangle-squares' | 'circle' | 'coordinate-circle' | 'inscribed-square' | 'rectangle' | 'polygon' | 'plot' | 'flowchart';
+export type DiagramKind = 'triangle' | 'right-triangle-squares' | 'circle' | 'coordinate-circle' | 'inscribed-square' | 'rectangle' | 'polygon' | 'triangle-incircle' | 'cylinder-section' | 'bar-chart' | 'plot' | 'flowchart';
 
 /**
  * A side or other length: a real number in the diagram's own unit (the figure is then drawn to
@@ -16,7 +16,7 @@ type Caption = { caption?: string };
 /** One drawn curve. Either a sampled point list or an expression the app evaluates itself. */
 type Curve =
   | { points: [number, number][] }
-  | { expression: string; from?: number; to?: number; /** Legend text, e.g. "y = x^2 - 3x + 1". */ label?: string };
+  | { expression: string; from?: number; to?: number; fromClosed?: boolean; toClosed?: boolean; /** Legend text, e.g. "y = x^2 - 3x + 1". */ label?: string };
 
 type FlowingNode = {
   id: string;
@@ -42,6 +42,9 @@ export type Drawing = Caption & (
   }
   | { type: 'right-triangle-squares'; a: number; b: number; c?: number }
   | { type: 'polygon'; vertices: [number, number][]; labels?: string[] }
+  | { type: 'triangle-incircle'; vertices: [[number, number], [number, number], [number, number]]; labels?: string[]; shade?: boolean }
+  | { type: 'cylinder-section'; radius: number; height: number }
+  | { type: 'bar-chart'; categories: string[]; series: { label: string; values: number[] }[]; yLabel?: string }
   | { type: 'inscribed-square'; radius?: Side; center?: [number, number]; shade?: boolean }
   | { type: 'coordinate-circle'; center: [number, number]; radius: number; showXAxisIntersections?: boolean; showYAxisIntersections?: boolean }
   | { type: 'circle'; radius?: Side; diameter?: Side; circumference?: Side; area?: Side; radiusLabel?: string }
@@ -60,6 +63,8 @@ export type Drawing = Caption & (
     /** Numerically mark intersections and shade bounded regions between two expression curves. */
     showIntersections?: boolean;
     shadeBetween?: boolean;
+    shadeToAxis?: { curve: number; from: number; to: number };
+    extrema?: { curve: number; x: number; kind: 'minimum' | 'maximum' }[];
     showIntercepts?: boolean;
     asymptotes?: ({ type: 'vertical'; x: number } | { type: 'linear'; slope: number; intercept: number })[];
     holes?: { x: number; y: number }[];
@@ -82,11 +87,14 @@ const formats: Record<DiagramKind, string> = {
   'right-triangle-squares': '{"type":"right-triangle-squares","a":3,"b":4,"c":5}. Use this exact type for a right triangle with squares on all three sides. Supply a and b as positive NUMERIC leg lengths; optionally give c as the hypotenuse if known. The app constructs the triangle and all three squares from the legs. If the hypotenuse is an unknown in a quiz, omit c so it remains labeled ?. Never give lengths that contradict the Pythagorean theorem.',
   polygon: '{"type":"polygon","vertices":[[1,1],[5,1],[3,4]],"labels":["A (1, 1)","B (5, 1)","C (3, 4)"]}. Use this format for a triangle or polygon with given vertex coordinates. Supply 3-12 coordinate pairs in boundary order and optional one plain-text label per vertex (<=40 chars). Coordinates must be numbers; preserve their exact values and order. The app uses equal x/y scale and labels the vertices.',
   'inscribed-square': '{"type":"inscribed-square","radius":5,"center":[0,0],"shade":true}. Use this exact type when a square is inscribed inside a circle. The app draws both shapes and shades the area inside the circle but outside the square when shade is true. Set shade to true only if that region is requested, otherwise false. Give the actual radius as a NUMBER if known, otherwise omit radius; center is an optional [x,y] numeric pair. Do not replace this with a circle-only diagram.',
+  'triangle-incircle': '{"type":"triangle-incircle","vertices":[[0,0],[6,0],[3,4]],"labels":["A","B","C"],"shade":true}. Use when a circle is inscribed in a triangle. Supply the actual three vertices in boundary order; optional labels identify them. The app computes the incenter and radius and shades inside the triangle but outside the circle if requested.',
+  'cylinder-section': '{"type":"cylinder-section","radius":4,"height":10}. Use for an axial side cross-section of a cylinder with a diagonal drawn from upper left to lower right. Supply positive numeric radius and height. The width is the diameter. This is a 2D axial view, not the elliptical section of an oblique cutting plane.',
+  'bar-chart': '{"type":"bar-chart","categories":["Q1","Q2"],"series":[{"label":"Product A","values":[12,15]},{"label":"Product B","values":[10,16]}],"yLabel":"Revenue ($K)"}. Supply categories in order, 1-4 named series, and one nonnegative finite value per category. The app draws grouped bars from zero. Preserve user data and units; Q1-Q4 denote quarters, not months.',
   'coordinate-circle': '{"type":"coordinate-circle","center":[2,-3],"radius":5,"showYAxisIntersections":true}. Use for a circle with numeric center coordinates and radius on coordinate axes. Give the actual center and radius as numbers. Set showYAxisIntersections or showXAxisIntersections true only when those axis intersections are requested. The app calculates and labels the center and requested intersections, including tangency and no-intersection cases. Do not substitute a generic circle. Example values are not answers.',
   circle: '{"type":"circle","radius":5} or {"type":"circle","diameter":10} or {"type":"circle","area":"?"}. Give one known measure as a NUMBER — radius, diameter, circumference or area — and the app computes and draws the rest; further measures can be strings naming what to find. Unknowns are strings such as "?" or "r = ?". Optional radiusLabel/radius text <=24 chars.',
   rectangle: '{"type":"rectangle","width":8,"height":2} or {"type":"rectangle","width":8,"area":24}. Give known width/height/area/perimeter as NUMBERS so the figure is drawn to scale; unknowns are strings such as "w = ?". Optional widthLabel/heightLabel text <=24 chars. Squares are rectangles with equal sides.',
-  plot: '{"type":"plot","xRange":[-2,6],"curves":[{"expression":"x^2 - 3x + 1"}]}. Give the requested whole x-window as xRange [min,max], not per-curve from/to. Up to 4 curves; use expression and optional label (<=40 chars). Expressions support + - * / ^, parentheses, x, pi, e, implicit multiplication, and sin cos tan asin acos atan sinh cosh tanh sqrt cbrt abs exp ln log log10 log2 floor ceil. For piecewise curves use from/to on each piece. Set yRange only to force a window; otherwise it is fitted. Legacy points: 2-80 [x,y] pairs. For exactly two expression curves, use "showIntersections":true when asked to highlight intersections and "shadeBetween":true for the bounded region. The app estimates both; include their intersections in xRange. Optional xLabel/yLabel <=16 chars. No LaTeX or code.',
-  flowchart: '{"type":"flowchart","nodes":[{"id":"a","label":"Is it raining?","shape":"decision"},{"id":"b","label":"Take an umbrella"}],"edges":[{"from":"a","to":"b","label":"yes"},{"from":"a","to":"c","label":"no"}]}. 1-10 nodes, unique alphanumeric ids <=16 chars, labels <=240 chars (they wrap onto two lines and shrink to fit). Use "shape":"decision" for a question with two or more labelled exits (drawn as a diamond) and omit shape or use "process" for a step. 0-16 directed edges referencing these ids, optional label <=16 chars; a decision needs outgoing edges labelled yes/no or similar. No self-edges. Optional "direction":"right" for a left-to-right flow; the default is top-to-bottom.',
+  plot: '{"type":"plot","xRange":[-2,6],"curves":[{"expression":"x^2 - 3x + 1"}]}. Give xRange [min,max]. Up to 4 curves with expression and optional label. Expressions support + - * / ^, parentheses, x, pi, e, implicit multiplication, and sin cos tan asin acos atan sinh cosh tanh sqrt cbrt abs exp ln log log10 log2 floor ceil. Piecewise: use from/to and fromClosed/toClosed booleans on each piece. Set yRange only to force a window; otherwise it is fitted. Legacy points: 2-80 [x,y] pairs. For exactly two expression curves, use "showIntersections":true when asked to highlight intersections and "shadeBetween":true for the bounded region. Include intersections in xRange. To shade one curve against the x-axis use "shadeToAxis":{"curve":0,"from":1,"to":3}; for a local minimum use "extrema":[{"curve":0,"x":2,"kind":"minimum"}]. Curve indices start at 0. Optional xLabel/yLabel <=16 chars. No LaTeX or code.',
+  flowchart: '{"type":"flowchart","nodes":[{"id":"a","label":"Is it raining?","shape":"decision"},{"id":"b","label":"Take an umbrella"},{"id":"c","label":"Go outside"}],"edges":[{"from":"a","to":"b","label":"yes"},{"from":"a","to":"c","label":"no"}]}. 1-10 nodes, unique alphanumeric ids <=16 chars, labels <=240 chars (they wrap onto two lines and shrink to fit). Use "shape":"decision" for a question with two or more labelled exits (drawn as a diamond) and omit shape or use "process" for a step. 0-16 directed edges referencing these ids, optional label <=16 chars; a decision needs outgoing edges labelled yes/no or similar. No self-edges. Optional "direction":"right" for a left-to-right flow; the default is top-to-bottom.',
 };
 
 /** Only the selected format travels with a relevant request, never the entire catalog. */
@@ -203,11 +211,13 @@ function parseCurve(value: unknown): boolean {
    * dangerous-name blocklist applies to both curve forms, so a `points` curve cannot smuggle one in
    * either.
    */
-  const allowed = 'expression' in value ? ['expression', 'from', 'to', 'label'] : ['points'];
+  const allowed = 'expression' in value ? ['expression', 'from', 'to', 'fromClosed', 'toClosed', 'label'] : ['points'];
   if (hasDangerousKey(value, allowed)) return false;
   if ('expression' in value) {
     if (value.label !== undefined && !text(value.label, 80)) delete value.label;
     if (!text(value.expression, 200) || !compileExpression(value.expression)) return false;
+    if (value.fromClosed !== undefined && (typeof value.fromClosed !== 'boolean' || typeof value.from !== 'number')) return false;
+    if (value.toClosed !== undefined && (typeof value.toClosed !== 'boolean' || typeof value.to !== 'number')) return false;
     if (!optionalText(value.from, 24) && !number(value.from)) return false;
     return (value.from === undefined || (typeof value.from === 'number' && Number.isFinite(value.from)))
       && (value.to === undefined || (typeof value.to === 'number' && Number.isFinite(value.to)))
@@ -294,6 +304,26 @@ export function parseDrawing(source: string): Drawing | undefined {
         if (v.labels !== undefined && (!Array.isArray(v.labels) || v.labels.length !== vertices.length || !v.labels.every(label => text(label, 40)))) return undefined;
         break;
       }
+      case 'triangle-incircle': {
+        if (hasDangerousKey(v, [...base, 'vertices', 'labels', 'shade'])) return undefined;
+        if (!Array.isArray(v.vertices) || v.vertices.length !== 3 || !v.vertices.every(pair)) return undefined;
+        const [a, b, c] = v.vertices as [number, number][];
+        const cross = (b[0] - a[0]) * (c[1] - a[1]) - (b[1] - a[1]) * (c[0] - a[0]);
+        if (Math.abs(cross) < 1e-8) return undefined;
+        if (v.labels !== undefined && (!Array.isArray(v.labels) || v.labels.length !== 3 || !v.labels.every(label => text(label, 40)))) return undefined;
+        if (v.shade !== undefined && typeof v.shade !== 'boolean') return undefined;
+        break;
+      }
+      case 'cylinder-section':
+        if (hasDangerousKey(v, [...base, 'radius', 'height']) || !measurement(v.radius) || !measurement(v.height)) return undefined;
+        break;
+      case 'bar-chart':
+        if (hasDangerousKey(v, [...base, 'categories', 'series', 'yLabel'])) return undefined;
+        if (!Array.isArray(v.categories) || v.categories.length < 1 || v.categories.length > 8 || !v.categories.every(label => text(label, 24))) return undefined;
+        if (!Array.isArray(v.series) || v.series.length < 1 || v.series.length > 4 || !v.series.every(item =>
+          record(item) && !hasDangerousKey(item, ['label', 'values']) && text(item.label, 40) && Array.isArray(item.values) && item.values.length === (v.categories as unknown[]).length && item.values.every(value => number(value) && value >= 0))) return undefined;
+        if (!optionalText(v.yLabel, 40)) return undefined;
+        break;
       case 'inscribed-square':
         if (hasDangerousKey(v, [...base, 'radius', 'center', 'shade'])) return undefined;
         if (!optionalSide(v.radius) || (v.center !== undefined && !pair(v.center))) return undefined;
@@ -321,6 +351,8 @@ export function parseDrawing(source: string): Drawing | undefined {
         break;
       case 'plot': {
         if (hasDangerousKey(v, [...base, 'curves', 'points', 'xRange', 'yRange', 'xLabel', 'yLabel'])) return undefined;
+        if (v.shadeToAxis !== undefined && (!record(v.shadeToAxis) || hasDangerousKey(v.shadeToAxis, ['curve', 'from', 'to']) || !Number.isInteger(v.shadeToAxis.curve) || (v.shadeToAxis.curve as number) < 0 || (v.shadeToAxis.curve as number) > 3 || !number(v.shadeToAxis.from) || !number(v.shadeToAxis.to) || v.shadeToAxis.to <= v.shadeToAxis.from)) return undefined;
+        if (v.extrema !== undefined && (!Array.isArray(v.extrema) || v.extrema.length > 8 || !v.extrema.every(item => record(item) && !hasDangerousKey(item, ['curve', 'x', 'kind']) && Number.isInteger(item.curve) && (item.curve as number) >= 0 && (item.curve as number) <= 3 && number(item.x) && (item.kind === 'minimum' || item.kind === 'maximum')))) return undefined;
         if (v.showIntercepts !== undefined && typeof v.showIntercepts !== 'boolean') return undefined;
         if (v.asymptotes !== undefined && (!Array.isArray(v.asymptotes) || v.asymptotes.length > 8 || !v.asymptotes.every(item => {
           if (!record(item) || hasDangerousKey(item, ['type', 'x', 'slope', 'intercept'])) return false;
@@ -367,6 +399,8 @@ export function parseDrawing(source: string): Drawing | undefined {
         if (!Array.isArray(v.nodes) || !Array.isArray(v.edges) || v.nodes.length < 1 || v.nodes.length > 10 || v.edges.length > 16) return undefined;
         const ids = new Set<string>();
         for (const n of v.nodes) {
+          // Common mathematical comparisons are plain text, not markup.
+          if (record(n) && typeof n.label === 'string') n.label = n.label.replace(/<=/g, '≤').replace(/>=/g, '≥').replace(/(?<=\s)<(?=\s)/g, '＜').replace(/(?<=\s)>(?=\s)/g, '＞');
           if (!record(n) || hasDangerousKey(n, ['id', 'label', 'shape']) || typeof n.id !== 'string' || !/^[a-zA-Z0-9_-]{1,16}$/.test(n.id) ||
             !text(n.label, NODE_LABEL_LIMIT) || ids.has(n.id)) return undefined;
           if (n.shape !== undefined && n.shape !== 'process' && n.shape !== 'decision') return undefined;

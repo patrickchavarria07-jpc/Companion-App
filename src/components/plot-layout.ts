@@ -11,7 +11,7 @@ export function plotWindow(diagram: Plot) {
   const expressions = (diagram.curves ?? []).flatMap(curve => {
     if (!('expression' in curve)) return [];
     const compiled = compileExpression(curve.expression);
-    return compiled ? [compiled] : [];
+    return compiled ? [{ ...compiled, evaluate: (x: number) => x < (curve.from ?? -Infinity) || x > (curve.to ?? Infinity) ? NaN : compiled.evaluate(x) }] : [];
   });
   const samples = [
     ...(diagram.points ?? []),
