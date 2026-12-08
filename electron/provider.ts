@@ -48,7 +48,11 @@ export type ProviderSettings = Pick<Settings, 'provider' | 'model' | 'systemProm
 /** An attached image as sent to a provider (base64 JPEG). */
 export type ChatImage = { name: string; mime: string; data: string };
 /** A chat message that may carry images (only the first user turn of a request does). */
-export type RequestMessage = ChatMessage & { images?: ChatImage[] };
+export type RequestMessage = ChatMessage & {
+  images?: ChatImage[];
+  /** Provider-owned Gemini model parts, retained only for the current tool round trip. */
+  geminiParts?: Record<string, unknown>[];
+};
 export type ProviderRequest = { format: Format; url: string; headers: Record<string, string>; body: unknown };
 export type StreamOptions = {
   signal: AbortSignal;
@@ -140,14 +144,25 @@ function toolArguments(args: string): Record<string, unknown> | undefined {
 
 /** Maps the chat to Gemini `contents`, including the function call/response turns. */
 function geminiContents(messages: RequestMessage[]): unknown[] {
-  return messages.map(message => {
+  const contents: { role: string; parts: unknown[] }[] = [];
+  for (const message of messages) {
     if (message.role === 'tool') {
-      return {
-        role: 'user',
-        parts: [{ functionResponse: { name: message.name ?? '', response: { content: message.content } } }],
-      };
+      const response = { functionResponse: { name: message.name ?? '', response: { content: message.content } } };
+      // Parallel function calls are answered together in a single user turn.
+      const previous = contents[contents.length - 1];
+      if (previous?.role === 'user' && previous.parts.every(part => isRecord(part) && 'functionResponse' in part)) {
+        previous.parts.push(response);
+      } else {
+        contents.push({ role: 'user', parts: [response] });
+      }
+      continue;
     }
-    return {
+    if (message.role === 'assistant' && message.geminiParts) {
+      // Gemini thought signatures are opaque and belong to the exact model parts returned by the API.
+      contents.push({ role: 'model', parts: message.geminiParts });
+      continue;
+    }
+    contents.push({
       role: message.role === 'assistant' ? 'model' : 'user',
       parts: [
         ...(message.images ?? []).flatMap(image => [
@@ -159,8 +174,9 @@ function geminiContents(messages: RequestMessage[]): unknown[] {
           functionCall: { name: call.name, args: toolArguments(call.arguments) ?? {} },
         })),
       ],
-    };
-  });
+    });
+  }
+  return contents;
 }
 
 /** Maps the chat to OpenAI-style `messages`, including `tool_calls` and `tool` results. */
@@ -336,6 +352,9 @@ class Reply {
   /** Tool calls the model asked for, keyed so streamed argument fragments accumulate. */
   private slots = new Map<string, ToolCall>();
   private callOrder = 0;
+  /** Preserve signed model parts, in stream order, for Gemini tool continuation. */
+  readonly geminiParts: Record<string, unknown>[] = [];
+  private geminiPartCharacters = 0;
 
   /** The tool calls from this turn, in the order they arrived. */
   get toolCalls(): ToolCall[] {
@@ -373,6 +392,12 @@ class Reply {
       const blocked = packet.promptFeedback?.blockReason;
       if (blocked) throw new Error('The provider blocked this request (' + blocked + '). Try rephrasing it.');
       const candidate = packet.candidates?.[0];
+      for (const part of candidate?.content?.parts ?? []) {
+        if (!isRecord(part)) continue;
+        this.geminiPartCharacters += JSON.stringify(part).length;
+        if (this.geminiPartCharacters > this.maxCharacters * 2) throw new Error('The response exceeded the maximum size limit.');
+        this.geminiParts.push(part);
+      }
       text = candidate?.content?.parts?.filter(part => !part.thought).map(part => part.text ?? '').join('');
       reason = candidate?.finishReason;
       const meta = isRecord(packet.usageMetadata) ? packet.usageMetadata : undefined;
@@ -548,14 +573,16 @@ function isToolRejection(error: unknown): boolean {
 }
 
 /** Appends the assistant tool-call turn and one result message per call. */
-function toolTurn(calls: ToolCall[]): ChatMessage[] {
+function toolTurn(calls: ToolCall[], geminiParts?: Record<string, unknown>[]): RequestMessage[] {
   return [
-    { role: 'assistant', content: '', toolCalls: calls },
+    { role: 'assistant', content: '', toolCalls: calls, ...(geminiParts?.length ? { geminiParts } : {}) },
     ...calls.map(call => ({
       role: 'tool' as const,
       name: call.name,
       toolCallId: call.id,
-      content: runCalculator(toolExpression(call.arguments)),
+      content: call.name === calculatorName
+        ? runCalculator(toolExpression(call.arguments))
+        : JSON.stringify({ ok: false, error: 'Unknown tool.' }),
     })),
   ];
 }
@@ -576,7 +603,8 @@ async function runLoop(
     usage = result.usage ?? usage;
     const calls = result.toolCalls.filter(call => call.name === calculatorName);
     if (!tools || !calls.length) return usage;
-    history = [...history, ...toolTurn(calls)];
+    // Every Gemini function call in the preserved model turn needs a corresponding response.
+    history = [...history, ...toolTurn(settings.provider === 'gemini' ? result.toolCalls : calls, result.geminiParts)];
   }
   return usage;
 }
@@ -599,7 +627,7 @@ export async function streamReply(
 
 async function streamOnce(
   settings: ProviderSettings, key: string, messages: RequestMessage[], options: StreamOptions, tools: boolean,
-): Promise<{ usage?: Usage; toolCalls: ToolCall[] }> {
+): Promise<{ usage?: Usage; toolCalls: ToolCall[]; geminiParts?: Record<string, unknown>[] }> {
   const {
     signal, onText, idleTimeoutMs = defaultIdleTimeoutMs, maxOutputCharacters = limits.streamCharacters,
   } = options;
@@ -675,6 +703,7 @@ async function streamOnce(
     return {
       usage: Object.keys(reply.usage).length ? reply.usage : undefined,
       toolCalls: reply.toolCalls,
+      ...(request.format === 'gemini' ? { geminiParts: reply.geminiParts } : {}),
     };
   } catch (error) {
     signal.throwIfAborted();
