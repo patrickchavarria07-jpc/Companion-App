@@ -140,6 +140,7 @@ beforeEach(() => {
   clipboardImageListeners = [];
   captureImageListeners = [];
   vi.clearAllMocks();
+  vi.mocked(buddyMock.chat).mockImplementation(async () => ({ text: 'Final answer [1]', sources: [{ title: 'Source One', url: 'https://example.com/1' }] }));
   vi.mocked(buddyMock.settings).mockImplementation(async (provider?: Provider) => makeSettings(provider ?? 'gemini'));
   vi.mocked(buddyMock.loadConversation).mockImplementation(async () => null);
   vi.mocked(buddyMock.renameConversation).mockImplementation(async () => null);
@@ -197,6 +198,17 @@ function setInputValue(element: HTMLInputElement | HTMLTextAreaElement | HTMLSel
 }
 
 describe('App and SettingsView', () => {
+  it('reports an empty successful response and restores the question', async () => {
+    vi.mocked(buddyMock.chat).mockResolvedValueOnce({ text: '', usage: { totalTokens: 1382 } });
+    await renderOpenedApp();
+    const textarea = container.querySelector<HTMLTextAreaElement>('textarea')!;
+    await act(async () => { setInputValue(textarea, 'Plot the circle'); });
+    await act(async () => { container.querySelector<HTMLButtonElement>('.composer button[type="submit"]')!.click(); });
+    await flush();
+    expect(container.textContent).toContain('The model returned no answer. Please retry.');
+    expect(textarea.value).toBe('Plot the circle');
+  });
+
   it('opens and focuses the composer for a snip, then lets the user remove it', async () => {
     await act(async () => root.render(<App />));
     expect(container.querySelector('textarea')).toBeNull();
