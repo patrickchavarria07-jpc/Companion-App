@@ -1,38 +1,19 @@
 import { Fragment, useId } from 'react';
-import { autoYRange, compileExpression, sampleCurve, samplesYRange, type CurveSegment } from '../../shared/expression';
+import { compileExpression, sampleCurve, type CurveSegment } from '../../shared/expression';
 import type { Drawing } from '../../shared/drawing';
 import { fitLabel } from '../diagram-labels';
 import { ticks, trim } from '../diagram-geometry';
-import { plotBox } from './drawing-layout';
-
-/** The union of two windows, ignoring either that is missing. */
-function mergeRanges(a: [number, number] | undefined, b: [number, number] | undefined): [number, number] | undefined {
-  if (!a) return b;
-  if (!b) return a;
-  return [Math.min(a[0], b[0]), Math.max(a[1], b[1])];
-}
+import { plotFrame, plotWindow } from './plot-layout';
 
 export function Plot({ diagram }: { diagram: Extract<Drawing, { type: 'plot' }> }) {
-  const [xMin, xMax] = diagram.xRange ?? [-5, 5];
+  const { xMin, xMax, yMin, yMax } = plotWindow(diagram);
+  const plotBox = plotFrame({ xMin, xMax, yMin, yMax });
   // Curves are clipped to the frame: near an asymptote (`1/x`, `tan`) a sample can land far outside
   // the window, and an unclipped line would streak across the caption below the figure.
   const clip = `plot-clip-${useId().replace(/:/g, '')}`;
   /** One compiled evaluator per entry, aligned with `diagram.curves` (undefined for point samples). */
   const compiled = (diagram.curves ?? [])
     .map(curve => ('expression' in curve ? compileExpression(curve.expression) : undefined));
-  const expressions = compiled.filter((value): value is NonNullable<typeof value> => Boolean(value));
-  /** Every model-supplied sample, from the legacy top-level list and from `points` curves. */
-  const samples: [number, number][] = [
-    ...(diagram.points ?? []),
-    ...(diagram.curves ?? []).flatMap(curve => ('expression' in curve ? [] : curve.points)),
-  ];
-  /*
-   * The y-window has to cover the samples too. A point-only plot used to fall back to [-5, 5],
-   * which put ordinary data off the top of the frame and drew the markers outside the viewBox.
-   */
-  const [yMin, yMax] = diagram.yRange
-    ?? mergeRanges(autoYRange(expressions, xMin, xMax), samplesYRange(samples))
-    ?? [-5, 5];
   const x = (v: number) => plotBox.left + ((v - xMin) / (xMax - xMin)) * (plotBox.right - plotBox.left);
   const y = (v: number) => plotBox.bottom - ((v - yMin) / (yMax - yMin)) * (plotBox.bottom - plotBox.top);
 

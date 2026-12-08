@@ -200,3 +200,37 @@ describe('expression and parser edge cases', () => {
     expect(parseDrawing(JSON.stringify({ type: 'plot', curves: [{ points: [[0, 0], [1, 1]], color: 'red' }] }))).toBeDefined();
   });
 });
+
+describe('plot axis aspect ratios', () => {
+  it('shows a coordinate circle and its tangent without stretching the circle', () => {
+    const html = render({
+      type: 'plot', xRange: [-3, 7], yRange: [-6, 6],
+      curves: [
+        { expression: '-1+sqrt(16-(x-2)^2)', label: 'upper semicircle' },
+        { expression: '-1-sqrt(16-(x-2)^2)', label: 'lower semicircle' },
+        { expression: '3', label: 'tangent' },
+      ],
+    });
+    const frame = /<rect class="plot-frame" x="([\d.]+)" y="([\d.]+)" width="([\d.]+)" height="([\d.]+)"/.exec(html)!;
+    const [, left, top, width, height] = frame.map(Number);
+    expect(width / 10).toBeCloseTo(height / 12, 10);
+    expect(html).toContain('equal axis scale');
+    const x = (value: number) => left + (value + 3) * width / 10;
+    const y = (value: number) => top + (6 - value) * height / 12;
+    const lines = [...html.matchAll(/<polyline class="plot-line[^"]*" points="([^"]+)"/g)]
+      .map(match => match[1].split(' ').map(point => point.split(',').map(Number)));
+    expect(lines.length).toBeGreaterThanOrEqual(3);
+    // At x=2 the upper semicircle and horizontal line meet at (2,3).
+    const upper = lines[0].reduce((best, point) => Math.abs(point[0] - x(2)) < Math.abs(best[0] - x(2)) ? point : best);
+    expect(upper[0]).toBeCloseTo(x(2), 0);
+    expect(upper[1]).toBeCloseTo(y(3), 1);
+    expect(lines[2].every(point => Math.abs(point[1] - y(3)) < 1e-8)).toBe(true);
+    expect(x(6) - x(2)).toBeCloseTo(y(-1) - y(3), 10);
+  });
+
+  it('discloses independent scaling when equal units would collapse a very different range', () => {
+    const html = render({ type: 'plot', xRange: [0, 1], yRange: [0, 100], points: [[0, 0], [1, 100]] });
+    expect(html).toContain('axes scaled independently');
+    expect(html).toContain('width="400" height="242"');
+  });
+});
