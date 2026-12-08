@@ -183,7 +183,7 @@ describe('App and SettingsView', () => {
     expect(container.querySelector('.pending-images')).toBeNull();
   });
 
-  it('copies the exact reply through the native clipboard bridge and confirms success', async () => {
+  it('copies the rendered reply, not its raw Markdown, and confirms success', async () => {
     const content = '**Pythagorean theorem**\n\n$a^2 + b^2 = c^2$';
     vi.mocked(buddyMock.conversations).mockResolvedValueOnce({ conversations: [], activeId: 'copy-test' });
     vi.mocked(buddyMock.loadConversation).mockResolvedValueOnce(savedConversation('copy-test', 'Explain it', content));
@@ -193,7 +193,8 @@ describe('App and SettingsView', () => {
     const button = container.querySelector<HTMLButtonElement>('button[aria-label="Copy reply"]')!;
     expect(button).toBeTruthy();
     await act(async () => { button.click(); });
-    expect(buddyMock.writeClipboard).toHaveBeenCalledExactlyOnceWith(content);
+    // The reader never sees `$…$` or `**`, so the clipboard must not carry them either.
+    expect(buddyMock.writeClipboard).toHaveBeenCalledExactlyOnceWith('Pythagorean theorem\n\na^2 + b^2 = c^2');
     expect(button.textContent).toBe('Copied');
   });
 

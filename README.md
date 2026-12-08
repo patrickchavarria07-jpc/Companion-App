@@ -82,7 +82,7 @@ Each image is decoded in the sandboxed renderer and re-encoded as a JPEG, downsc
 
 ## Refine replies
 
-Each assistant reply has a **Retry** button to regenerate it, and each of your messages has **Edit** to change the text and re-run the conversation from that point (press `Ctrl/Cmd+Enter` to save, `Esc` to cancel). This makes it easy to iterate on a question without losing the surrounding context.
+Each assistant reply has a **Retry** button to regenerate it, and each of your messages has **Edit** to change the text and re-run the conversation from that point (press `Ctrl/Cmd+Enter` to save, `Esc` to cancel). This makes it easy to iterate on a question without losing the surrounding context. **Copy** on a reply copies the answer as it appears on screen — math included — not the raw Markdown source, so no stray `$` delimiters or `**` markers.
 
 ## Connect a provider
 
