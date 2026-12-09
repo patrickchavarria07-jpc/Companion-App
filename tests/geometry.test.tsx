@@ -43,3 +43,26 @@ describe('Cartesian geometry', () => {
     expect(drawingKind(turn('Explain vertices in text only, no diagram'))).toBeUndefined();
   });
 });
+
+describe('geometry color compatibility', () => {
+  const exactTriangle = {
+    type: 'geometry', viewport: { xMin: -1.5, xMax: 5, yMin: -1.5, yMax: 4 },
+    polygons: [{ vertices: [[0, 0], [4, 0], [0, 3]], fill: 'rgba(100, 150, 255, 0.1)' }],
+    segments: [{ from: [0, 0], to: [4, 0], label: '4', rightAngle: true }, { from: [0, 0], to: [0, 3], label: '3' }, { from: [4, 0], to: [0, 3], label: '5' }],
+    points: [{ x: 0, y: 0, label: 'A (90°)' }, { x: 4, y: 0, label: 'B (36.87°)' }, { x: 0, y: 3, label: 'C (53.13°)' }],
+    caption: 'A 3-4-5 right-angled triangle with interior angles.',
+  };
+  it('renders the reported 3-4-5 triangle including sides, angles, marker and translucent fill', () => {
+    const html = render(block(exactTriangle));
+    expect(html).not.toContain('Could not draw');
+    expect(html).toContain('fill:rgba(100, 150, 255, 0.1)');
+    expect(html).toContain('geometry-right-angle');
+    for (const text of ['>3</text>', '>4</text>', '>5</text>', 'A (90°)', 'B (36.87°)', 'C (53.13°)']) expect(html).toContain(text);
+  });
+  it.each(['rgb(1, 2, 255)', 'rgba(1,2,3,.5)', '#1234', '#11223344', 'transparent'])('accepts safe literal %s', fill => {
+    expect(parseDrawing(JSON.stringify({ ...exactTriangle, polygons: [{ ...exactTriangle.polygons[0], fill }] }))).toBeDefined();
+  });
+  it.each(['url(https://example.com/x)', 'var(--x)', 'rgba(1,2,256,0.1)', 'rgba(1,2,3,1.1)', 'rgba(1,2,3)', 'rgb(1,2,3,0.5)', 'red;stroke:url(x)'])('rejects unsafe or invalid paint %s', fill => {
+    expect(parseDrawing(JSON.stringify({ ...exactTriangle, polygons: [{ ...exactTriangle.polygons[0], fill }] }))).toBeUndefined();
+  });
+});
