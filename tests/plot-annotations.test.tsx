@@ -182,3 +182,54 @@ describe('rational plot annotations', () => {
     expect(parseDrawing(JSON.stringify(value))).toBeUndefined();
   });
 });
+
+describe('split expression branches', () => {
+  const split: Extract<Drawing, { type: 'plot' }> = {
+    type:'plot', xRange:[-4, 8], yRange:[-10, 10], curves:[
+      { expression:'1/(x-2)', label:'y = 1/(x-2)', to:2, toClosed:false },
+      { expression:'1/(x-2)', label:'y = 1/(x-2)', from:2, fromClosed:false },
+    ],
+  };
+  it('detects and draws verified asymptotes, a single legend entry and a consistent branch color', () => {
+    const prepared = prepareAsymptotePlot(split, true);
+    expect(prepared.curves).toEqual(split.curves);
+    const annotations = plotAnnotations(prepared, -4, 8, -10, 10);
+    expect(annotations.warning).toBeUndefined();
+    expect(annotations.asymptotes.some(a => a.type === 'vertical' && Math.abs(a.x - 2) < 1e-6)).toBe(true);
+    expect(annotations.asymptotes).toContainEqual({type:'linear',slope:0,intercept:0});
+    const answer = '```agila-diagram\n' + JSON.stringify(split) + '\n```';
+    const html = renderToStaticMarkup(<Markdown text={answer} asymptotesRequested drawingRequest="Graph y=1/(x-2). Show vertical and horizontal asymptotes." />);
+    expect(html).toContain('Vertical asymptote x = 2');
+    expect(html).toContain('Asymptote: y = 0');
+    expect(html).not.toContain('Annotations require one expression curve');
+    expect(html.match(/class="plot-legend"[^>]*>y = 1\/\(x-2\)/g)).toHaveLength(1);
+    expect(html.match(/class="plot-line plot-line-0"/g)!.length).toBeGreaterThanOrEqual(2);
+    expect(html).not.toContain('class="plot-line plot-line-1"');
+  });
+  it('does not infer asymptotes across restricted gaps or finite domains', () => {
+    const clipped = { ...split, curves:[{expression:'1/(x-2)',from:-4,to:1}, {expression:'1/(x-2)',from:3,to:8}] };
+    expect(prepareAsymptotePlot(clipped, true).asymptotes).toEqual([]);
+    const claimed = {...clipped, asymptotes:[{type:'vertical' as const,x:2},{type:'linear' as const,slope:0,intercept:0}]};
+    expect(plotAnnotations(claimed, -4, 8, -10, 10).asymptotes).toEqual([]);
+  });
+  it('never groups different expressions or creates unrequested horizontal asymptotes', () => {
+    const distinct = {...split, curves:[{expression:'1/(x-2)',to:2},{expression:'2/(x-2)',from:2}]};
+    expect(prepareAsymptotePlot(distinct, true)).toEqual(distinct);
+    expect(plotAnnotations(distinct, -4, 8, -10, 10).warning).toContain('one expression');
+    expect(prepareAsymptotePlot(split).asymptotes?.some(a => a.type === 'linear')).toBe(false);
+  });
+  it('retains separate domains when marking intercepts and excludes open endpoints', () => {
+    const input: Extract<Drawing, { type:'plot' }> = { type:'plot', curves:[{expression:'x',to:0,toClosed:false},{expression:'x',from:1}], showIntercepts:true };
+    expect(plotAnnotations(input, -2, 3, -2, 3).intercepts).toEqual([]);
+    expect(plotAnnotations({...input,curves:[{expression:'x',to:0,toClosed:true},{expression:'x',from:0,fromClosed:true}]}, -2, 3, -2, 3).intercepts).toHaveLength(1);
+  });
+});
+
+it('keeps intentionally distinct branch labels and does not invent an asymptote for a coincident line', () => {
+  const response: Extract<Drawing, { type:'plot' }> = {type:'plot', xRange:[-2,2], curves:[{expression:'x',label:'first',to:0},{expression:'x',label:'second',from:0}]};
+  const html = render(response);
+  expect(html).toContain('>first</text>');
+  expect(html).toContain('>second</text>');
+  const zero: Extract<Drawing, { type:'plot' }> = {type:'plot',curves:[{expression:'0'}]};
+  expect(prepareAsymptotePlot(zero, true).asymptotes).toEqual([]);
+});

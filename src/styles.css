@@ -563,7 +563,7 @@ button.msg-image:hover { border-color: var(--accent); }
 .app-diagram .triangle-outline { stroke-width: 2.5; }
 .app-diagram .triangle-angle { stroke-width: 1.5; stroke: var(--muted); }
 .app-diagram .diagram-derived { font-size: 12px; fill: var(--muted); }
-.app-diagram .plot-asymptote { stroke: var(--muted); stroke-width: 1.5; stroke-dasharray: 6 4; fill: none; }
+.app-diagram .plot-asymptote { stroke: var(--plot-2); stroke-width: 2; stroke-dasharray: 6 4; fill: none; }
 .app-diagram .plot-intercept { fill: var(--accent); stroke: var(--diagram-bg); stroke-width: 1.5; }
 .app-diagram .plot-hole { fill: var(--diagram-bg); stroke: var(--accent); stroke-width: 2; }
 .app-diagram .plot-region { fill: rgb(var(--accent-rgb) / 24%); stroke: none; }
@@ -616,3 +616,16 @@ button.msg-image:hover { border-color: var(--accent); }
 .app-diagram .flow-edge-label { font-size: 12px; paint-order: stroke; stroke: var(--diagram-bg); stroke-width: 4px; }
 .app-diagram figcaption { font-size: 12px; margin: 0 0 4px; }
 .app-diagram small { color: var(--muted); font-size: 11px; }
+
+/* Expanded figures remain app-owned themed SVGs. Large charts scroll, never shrink text. */
+.diagram-expand, .diagram-viewer-header button { border: 1px solid var(--edge); border-radius: 7px; padding: 5px 9px; color: var(--text); background: var(--surface); font: 12px var(--font-ui); cursor: pointer; }
+.diagram-expand { display: block; margin: 6px auto; }
+.diagram-expand:focus-visible, .diagram-viewer-header button:focus-visible, .diagram-viewer-scroll:focus-visible { outline: 2px solid var(--focus); outline-offset: 2px; }
+.diagram-viewer-backdrop { position: fixed; inset: 0; z-index: 1000; display: flex; align-items: center; justify-content: center; padding: 8px; background: var(--lightbox-bg); }
+.diagram-viewer { width: min(100%, 1100px); max-height: calc(100vh - 16px); display: flex; flex-direction: column; background: var(--canvas); border: 1px solid var(--edge); border-radius: 12px; color: var(--text); overflow: hidden; }
+.diagram-viewer-header { display: flex; align-items: center; justify-content: space-between; gap: 12px; padding: 10px 12px; border-bottom: 1px solid var(--edge); font: 14px var(--font-ui); }
+.diagram-viewer-scroll { overflow: auto; min-height: 0; padding: 12px; }
+.diagram-viewer .app-diagram, .diagram-viewer .triangle-diagram { width: max-content; min-width: 100%; box-sizing: border-box; margin: 0; }
+.diagram-viewer .app-diagram svg, .diagram-viewer .triangle-diagram svg { width: 800px; max-width: none; }
+.diagram-viewer .flowchart-viewport { overflow: visible; }
+.diagram-viewer .flowchart-viewport svg { width: max(800px, var(--diagram-natural-width, 800px)) !important; }

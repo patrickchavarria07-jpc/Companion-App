@@ -1,18 +1,20 @@
 import { compileExpression } from '../../shared/expression';
 import type { Drawing } from '../../shared/drawing';
 import { plotAnnotations } from './plot-annotations';
+import { expressionBranches, inBranch } from './plot-branches';
 
 type Plot = Extract<Drawing, { type: 'plot' }>;
 type Line = NonNullable<Plot['asymptotes']>[number];
 
 /** Numerically locate strong, sign-changing poles. This deliberately cannot find every asymptote. */
 function signChangingPoles(diagram: Plot): number[] {
-  const curve = diagram.curves?.[0];
-  if (!curve || !('expression' in curve)) return [];
+  const branches = expressionBranches(diagram);
+  if (!branches) return [];
+  const curve = branches[0];
   const fn = compileExpression(curve.expression);
   if (!fn) return [];
   const [min, max] = diagram.xRange ?? [-5, 5];
-  const from = Math.max(min, curve.from ?? min), to = Math.min(max, curve.to ?? max);
+  const from = min, to = max;
   if (to <= from) return [];
   const step = (to - from) / 512;
   const result: number[] = [];
@@ -34,6 +36,7 @@ function signChangingPoles(diagram: Plot): number[] {
     const pole = (left + right) / 2;
     const h = step / 16;
     const valid = [-1, 1].every(direction => {
+      if (!branches.some(branch => inBranch(branch, pole + direction * h) && inBranch(branch, pole + direction * h / 100))) return false;
       const far = f(pole + direction * h), near = f(pole + direction * h / 100);
       return Number.isFinite(far) && Number.isFinite(near) && Math.abs(near) > 100 && Math.abs(near) > 20 * Math.abs(far);
     });
@@ -43,7 +46,7 @@ function signChangingPoles(diagram: Plot): number[] {
 }
 
 /** Repair a common model output shape only when asymptotes were explicitly requested. */
-export function prepareAsymptotePlot(input: Plot): Plot {
+export function prepareAsymptotePlot(input: Plot, horizontalRequested = false): Plot {
   if (input.showIntersections || input.shadeBetween || input.points) return input;
   let diagram = input;
   const curves = input.curves ?? [];
@@ -67,11 +70,16 @@ export function prepareAsymptotePlot(input: Plot): Plot {
       }
     }
   }
-  if (diagram.curves?.length !== 1 || !('expression' in diagram.curves[0])) return diagram;
+  if (!expressionBranches(diagram)) return diagram;
   const lines = [...(diagram.asymptotes ?? [])];
   for (const x of signChangingPoles(diagram)) {
     if (lines.length >= 8) break;
     if (!lines.some(line => line.type === 'vertical' && Math.abs(line.x - x) < 1e-6 * Math.max(1, Math.abs(x)))) lines.push({ type: 'vertical', x });
+  }
+  if (horizontalRequested && lines.length < 8 && !lines.some(line => line.type === 'linear' && line.slope === 0 && line.intercept === 0)) {
+    const zero: Line = { type: 'linear', slope: 0, intercept: 0 };
+    const [min, max] = diagram.xRange ?? [-5, 5];
+    if (plotAnnotations({ ...diagram, asymptotes: [zero], showIntercepts: false, holes: [] }, min, max, -1, 1).asymptotes.length) lines.push(zero);
   }
   return { ...diagram, asymptotes: lines };
 }

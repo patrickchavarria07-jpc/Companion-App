@@ -1,3 +1,4 @@
+import type { CSSProperties } from 'react';
 import type { Drawing } from '../../shared/drawing';
 import { fitLabel } from '../diagram-labels';
 import { isMeasurement, placeWithScale, sideText, trim, triangleMesh, unitsScale } from '../diagram-geometry';
@@ -6,6 +7,7 @@ import { Plot } from './Plot';
 import { Polygon } from './Polygon';
 import { CoordinateCircle } from './CoordinateCircle';
 import { Geometry } from './Geometry';
+import { DiagramViewer } from './DiagramViewer';
 import { PolygonReflection, LineChart } from './ComparisonDiagrams';
 import { TriangleIncircle, CylinderSection, BarChart } from './ExtendedDiagrams';
 import { InscribedSquare } from './InscribedSquare';
@@ -24,9 +26,8 @@ export function Drawing({ diagram, estimatedAsymptotes = false, warning, showTri
     : diagram.type === 'rectangle' ? rectangleHeight(diagram)
     : 330;
   const description = describe(diagram);
-  return (
-    <figure className="app-diagram">
-      <div className={layout ? "flowchart-viewport" : undefined} role={layout ? "region" : undefined} aria-label={layout ? "Scrollable flowchart" : undefined} tabIndex={layout ? 0 : undefined}><svg style={layout ? { width: layout.width, maxWidth: 'none' } : undefined} viewBox={`0 0 ${layout?.width ?? 480} ${height}`} role="img" aria-label={description}>
+  const graphic = (
+      <div style={layout ? { '--diagram-natural-width': `${layout.width}px` } as CSSProperties : undefined} className={layout ? "flowchart-viewport" : undefined} role={layout ? "region" : undefined} aria-label={layout ? "Scrollable flowchart" : undefined} tabIndex={layout ? 0 : undefined}><svg style={layout ? { width: layout.width, maxWidth: 'none' } : undefined} viewBox={`0 0 ${layout?.width ?? 480} ${height}`} role="img" aria-label={description}>
         <title>{description}</title>
         {diagram.type === 'geometry' && <Geometry diagram={diagram} showTriangleAngles={showTriangleAngles} />}
         {diagram.type === 'triangle' && <Triangle diagram={diagram} />}
@@ -44,9 +45,15 @@ export function Drawing({ diagram, estimatedAsymptotes = false, warning, showTri
         {diagram.type === 'bar-chart' && <BarChart diagram={diagram} />}
         {layout && <Flowchart layout={layout} />}
       </svg></div>
+  );
+  const note = scaleNote(diagram) + (estimatedAsymptotes && diagram.type === 'plot' ? ' · detected asymptotes may be incomplete' : '');
+  return (
+    <figure className="app-diagram">
+      {graphic}
+      <DiagramViewer graphic={graphic} figureClass="app-diagram" caption={diagram.caption} note={note} warning={warning} />
       {diagram.caption && <figcaption>{diagram.caption}</figcaption>}
       {warning && <p className="circle-answer-warning" role="status">{warning}</p>}
-      <small>{scaleNote(diagram)}{estimatedAsymptotes && diagram.type === 'plot' ? ' · detected asymptotes may be incomplete' : ''}</small>
+      <small>{note}</small>
     </figure>
   );
 }
