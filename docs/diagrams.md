@@ -1,6 +1,6 @@
 # Declarative diagrams
 
-Agila renders a fenced `agila-diagram` block containing a single JSON object. The model supplies data, not SVG, HTML, scripts, CSS, paths, URLs, or executable math. The renderer uses app-owned geometry and React-escaped text. Ordinary `json` blocks do not become drawings.
+Agila renders a fenced `agila-diagram` block containing a single JSON object. The model supplies data, not SVG, HTML, scripts, CSS, paths, URLs, or executable math. The renderer uses app-owned geometry and React-escaped text. Ordinary `json` blocks remain code unless the user explicitly requested a visual (not code or JSON) and the complete block strictly validates as a supported diagram.
 
 ## Prompt size and selection
 
@@ -61,7 +61,8 @@ Required `nodes`: 1–10 objects with unique `id` (1–16 letters, digits, under
 ## Compatibility and safety
 
 - Historical `agila-triangle` blocks retain their strict parser and original right-triangle rendering, with no rewriting of saved conversations.
-- Both formats work in Markdown lists alongside equations and citations.
+- Both formats work in Markdown lists alongside equations and citations. A supported, valid diagram in a plain `json` fence can also render for an explicit visual request; ordinary code, unsupported or invalid JSON remains code.
+- If an explicit single `y = …` plot request receives only geometry points, the renderer can reconstruct a safely parsed curve from the request and check a supplied vertex numerically; it discloses the reconstruction. Ambiguous or unsupported expressions are not guessed.
 - Incomplete streamed `agila-diagram` fences show a placeholder until the closing fence arrives; completed invalid diagrams show an inline notice. Legacy `agila-triangle` fallback remains code.
 - A narrowly scoped fence recovery fixes one stray letter before a matching closing fence only after validating the entire diagram body. It never applies to ordinary code, unsupported fields, or untrusted markup.
 - A completed, structurally balanced `agila-diagram` fence that fails strict parsing may undergo bounded `jsonrepair`, then is revalidated by the same semantic and security checks. The rendered figure warns when syntax was repaired. Unterminated blocks and missing essential geometry are never filled in by defaults. This is not a provider retry and cannot guarantee the model's intended meaning.

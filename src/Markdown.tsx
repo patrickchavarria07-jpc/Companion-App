@@ -9,6 +9,7 @@ import { normalizeDiagramFences, parseTriangleDiagram, triangleLanguage } from '
 import { drawingError, drawingLanguage, parseDrawing } from '../shared/drawing';
 import { recoverDrawing } from './diagram-recovery';
 import { DiagramBoundary } from './components/DiagramBoundary';
+import { plotFromPointGeometry, requestedVisual, solvedTriangle } from './components/diagram-request-recovery';
 import { requestedCircleAxes } from '../shared/coordinate-circle';
 import { Drawing } from './components/Drawing';
 import { prepareAsymptotePlot } from './components/plot-compatibility';
@@ -40,7 +41,8 @@ function MarkdownPreContent({ children, node }: ComponentProps<'pre'> & ExtraPro
   if (isValidElement<ComponentProps<'code'>>(children) && typeof children.props.children === 'string') {
     const content = children.props.children;
     const language = children.props.className?.match(/(?:^|\s)language-(\S+)/)?.[1];
-    if (stream !== undefined && (language === triangleLanguage || (language && drawingLanguage.startsWith(language) && language.startsWith('agila')))) {
+    const genericDiagram = language === 'json' && requestedVisual(request.drawingRequest) && /^\s*\{[\s\S]*?"type"\s*:\s*"(?:geometry|triangle|rectangle|circle|coordinate-circle|polygon|plot|flowchart|polygon-reflection|line-chart|bar-chart|triangle-incircle|cylinder-section|inscribed-square|right-triangle-squares)"/i.test(content);
+    if (stream !== undefined && (language === triangleLanguage || genericDiagram || (language && drawingLanguage.startsWith(language) && language.startsWith('agila')))) {
       const start = node?.position?.start.offset;
       const end = node?.position?.end.offset;
       if (start !== undefined && end !== undefined && !stream.slice(end).trim()) {
@@ -56,16 +58,18 @@ function MarkdownPreContent({ children, node }: ComponentProps<'pre'> & ExtraPro
       const diagram = parseTriangleDiagram(content);
       if (diagram) return <TriangleDiagram diagram={diagram} />;
     }
-    if (language === drawingLanguage) {
+    if (language === drawingLanguage || genericDiagram) {
       const start = node?.position?.start.offset, end = node?.position?.end.offset;
       const block = start !== undefined && end !== undefined ? source.slice(start, end) : '';
       const opening = block.match(/^(?:`{3,}|~{3,})/)?.[0];
       const closing = block.match(/\n[ \t>]*(`{3,}|~{3,})[ \t]*$/)?.[1];
       const complete = !!opening && !!closing && closing[0] === opening[0] && closing.length >= opening.length;
-      const recovery = complete ? recoverDrawing(content) : { drawing: parseDrawing(content), notices: [] };
+      const recovery = genericDiagram ? { drawing: complete ? parseDrawing(content) : undefined, notices: [] as string[] } : complete ? recoverDrawing(content) : { drawing: parseDrawing(content), notices: [] };
       const parsed = recovery.drawing;
-      const diagram = parsed && (coordinateCircleFromRequest(parsed, request.drawingRequest) ?? parsed);
-      const recoveryWarning = recovery.notices.join(' ');
+      const convertedPlot = parsed?.type === 'geometry' ? plotFromPointGeometry(parsed, request.drawingRequest) : undefined;
+      const diagram = convertedPlot ?? (parsed && (coordinateCircleFromRequest(parsed, request.drawingRequest) ?? parsed));
+      const missingCurve = parsed?.type === 'geometry' && !convertedPlot && !parsed.polygons?.length && !parsed.segments?.length && !parsed.circles?.length && /\b(?:plot|graph)\b/i.test(request.drawingRequest) && /\by\s*=/i.test(request.drawingRequest);
+      const recoveryWarning = [...recovery.notices, convertedPlot && 'Curve reconstructed from your request; annotations checked numerically.', missingCurve && 'Only points were provided; the requested curve could not be reconstructed.'].filter(Boolean).join(' ');
       if (diagram) {
         if (diagram.type === 'coordinate-circle') {
           const axes = requestedCircleAxes(request.drawingRequest);
@@ -73,6 +77,7 @@ function MarkdownPreContent({ children, node }: ComponentProps<'pre'> & ExtraPro
           const noCardinal = /\b(?:no|without)\s+(?:(?:any|four)\s+)*cardinal\b|\b(?:do not|don't)\s+(?:show|mark|label|include)\b[^.!?;]{0,50}\bcardinal\b/i.test(request.drawingRequest);
           return <Drawing warning={recoveryWarning || undefined} diagram={{ ...diagram, showCardinalPoints: noCardinal ? false : diagram.showCardinalPoints || cardinal, showXAxisIntersections: axes.includes('x') || (!cardinal && diagram.showXAxisIntersections), showYAxisIntersections: axes.includes('y') || (!cardinal && diagram.showYAxisIntersections) }} />;
         }
+        if (diagram.type === 'triangle') return <Drawing diagram={solvedTriangle(diagram, request.drawingRequest)} warning={recoveryWarning || undefined} />;
         if (diagram.type === 'flowchart') return <Drawing diagram={diagram} warning={[recoveryWarning, flowchartConsistency(diagram, request.drawingRequest)].filter(Boolean).join(' ') || undefined} />;
         if (diagram.type === 'triangle-incircle' && /\btriangle\b/i.test(request.drawingRequest) && /\bcircle\b/i.test(request.drawingRequest) && (!/\b(?:shade|shaded|shading|shades|fill|filled|color|colour)\b/i.test(request.drawingRequest) || /\b(?:no|without)\s+(?:any\s+)?(?:shade|shading|fill)\b|\b(?:do not|don't)\s+(?:shade|fill|color|colour)\b/i.test(request.drawingRequest))) return <Drawing diagram={{ ...diagram, shade: false }} warning={recoveryWarning || undefined} />;
         if (diagram.type === 'line-chart' && !diagram.yLabel && /\$\s*\d+(?:\.\d+)?\s*k\b/i.test(request.drawingRequest)) return <Drawing diagram={{ ...diagram, yLabel: '$K' }} warning={recoveryWarning || undefined} />;
@@ -94,7 +99,7 @@ function MarkdownPreContent({ children, node }: ComponentProps<'pre'> & ExtraPro
         }
         return <Drawing diagram={request.intercepts ? { ...plot, showIntercepts: true } : plot} estimatedAsymptotes={request.asymptotes} warning={recoveryWarning || undefined} />;
       }
-      return <InvalidDiagram content={content} language={language}>{children}</InvalidDiagram>;
+      if (!genericDiagram) return <InvalidDiagram content={content} language={language!}>{children}</InvalidDiagram>;
     }
     // Markdown adds one presentation newline to code nodes. Remove only that one,
     // preserving indentation, blank lines, and other whitespace from the source.
