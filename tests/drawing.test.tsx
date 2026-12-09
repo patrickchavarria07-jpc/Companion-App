@@ -23,8 +23,8 @@ describe('general declarative drawings', () => {
     expect(html).toContain('points="106.66666666666666,265 373.33333333333337,265 240,65"');
     for (const label of diagram.labels) expect(html).toContain(label);
     expect(html).not.toContain('<pre>');
-    expect(drawingKind([turn('Draw a triangle with vertices at A(1, 1), B(5, 1), and C(3, 4). Calculate its area and label all three vertices.')])).toBe('polygon');
-    expect(withDiagramGuidance(defaultPrompt, [turn('Draw a triangle with vertices A(1,1), B(5,1), C(3,4)')])).toContain(drawingInstructions('polygon'));
+    expect(drawingKind([turn('Draw a triangle with vertices at A(1, 1), B(5, 1), and C(3, 4). Calculate its area and label all three vertices.')])).toBe('geometry');
+    expect(withDiagramGuidance(defaultPrompt, [turn('Draw a triangle with vertices A(1,1), B(5,1), C(3,4)')])).toContain(drawingInstructions('geometry'));
   });
 
   it('keeps invalid or unsafe coordinate polygons as code', () => {

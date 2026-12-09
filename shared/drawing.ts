@@ -1,7 +1,8 @@
 import { compileExpression } from './expression';
+import { geometryCoordinate, parseGeometry, type Geometry } from './geometry';
 
 /** Bounded declarative drawings. No model-supplied markup, code, paths, styles, or URLs. */
-export type DiagramKind = 'triangle' | 'right-triangle-squares' | 'circle' | 'coordinate-circle' | 'inscribed-square' | 'rectangle' | 'polygon' | 'polygon-reflection' | 'line-chart' | 'triangle-incircle' | 'cylinder-section' | 'bar-chart' | 'plot' | 'flowchart';
+export type DiagramKind = 'geometry' | 'triangle' | 'right-triangle-squares' | 'circle' | 'coordinate-circle' | 'inscribed-square' | 'rectangle' | 'polygon' | 'polygon-reflection' | 'line-chart' | 'triangle-incircle' | 'cylinder-section' | 'bar-chart' | 'plot' | 'flowchart';
 
 /**
  * A side or other length: a real number in the diagram's own unit (the figure is then drawn to
@@ -26,6 +27,7 @@ type FlowingNode = {
 };
 
 export type Drawing = Caption & (
+  | Geometry
   | {
     type: 'triangle';
     sides?: { a: Side; b: Side; c: Side };
@@ -85,6 +87,7 @@ export const drawingLimit = 12000;
 export const NODE_LABEL_LIMIT = 240;
 
 const formats: Record<DiagramKind, string> = {
+  geometry: '{"type":"geometry","viewport":{"xMin":-1,"xMax":5,"yMin":-1,"yMax":4,"showAxes":true,"showGrid":true},"polygons":[{"vertices":[[0,0],[4,0],[0,3]],"label":"Triangle"}],"segments":[{"from":[0,0],"to":[4,0],"rightAngle":true},{"from":[0,0],"to":[0,3]}],"points":[{"x":0,"y":0,"label":"A"},{"x":4,"y":0,"label":"B"},{"x":0,"y":3,"label":"C"}]}. Use for Cartesian geometry with coordinates, polygons, segments and circles. viewport is optional and auto-fitted. Supply actual coordinates and numeric radii. Optional segment dashed/rightAngle booleans; rightAngle requires a second perpendicular segment sharing an endpoint. Optional polygon fill/stroke must be literal basic colors or hex. Each list is optional, but include at least one primitive. Coordinates are data, never SVG or code.',
   triangle: '{"type":"triangle","sides":{"a":3,"b":4,"c":"?"},"angles":{"C":90}}. Give every side you know as a NUMBER in one consistent unit, and any side the user is asked to find as a string such as "?" — the app draws the figure to scale from the numbers. Optionally give interior angles opposite each side, in degrees as a number (e.g. 90) or a label. a is the side opposite angle A, and so on; c is the longest side in a right triangle. An angle of 90 marks the right angle itself. Optional "orientation" in degrees rotates the drawing. Labels <=16 chars.',
   'right-triangle-squares': '{"type":"right-triangle-squares","a":3,"b":4,"c":5}. Use this exact type for a right triangle with squares on all three sides. Supply a and b as positive NUMERIC leg lengths; optionally give c as the hypotenuse if known. The app constructs the triangle and all three squares from the legs. If the hypotenuse is an unknown in a quiz, omit c so it remains labeled ?. Never give lengths that contradict the Pythagorean theorem.',
   polygon: '{"type":"polygon","vertices":[[1,1],[5,1],[3,4]],"labels":["A (1, 1)","B (5, 1)","C (3, 4)"]}. Use this format for a triangle or polygon with given vertex coordinates. Supply 3-12 coordinate pairs in boundary order and optional one plain-text label per vertex (<=40 chars). Coordinates must be numbers; preserve their exact values and order. The app uses equal x/y scale and labels the vertices.',
@@ -267,6 +270,7 @@ export function parseDrawing(source: string): Drawing | undefined {
     if (!record(v) || (v.caption !== undefined && !text(v.caption, 600))) return undefined;
     const base = ['type', 'caption'];
     switch (v.type) {
+      case 'geometry': return parseGeometry(v).value;
       case 'triangle': {
         // Two accepted forms: the current scaled one, and the legacy label-only one.
         const scaled = ['sides', 'angles', 'right', 'orientation'];
@@ -296,8 +300,11 @@ export function parseDrawing(source: string): Drawing | undefined {
       }
       case 'polygon': {
         if (hasDangerousKey(v, [...base, 'vertices', 'labels'])) return undefined;
-        if (!Array.isArray(v.vertices) || v.vertices.length < 3 || v.vertices.length > 12 || !v.vertices.every(pair)) return undefined;
-        const vertices = v.vertices as [number, number][];
+        if (!Array.isArray(v.vertices) || v.vertices.length < 3 || v.vertices.length > 80) return undefined;
+        const normalized = v.vertices.map(geometryCoordinate);
+        if (normalized.some(point => !point)) return undefined;
+        const vertices = normalized as [number, number][];
+        v.vertices = vertices;
         if (vertices.some((point, i) => point[0] === vertices[(i + 1) % vertices.length][0] && point[1] === vertices[(i + 1) % vertices.length][1])) return undefined;
         // A zero-area polygon cannot represent a filled figure.
         const twiceArea = vertices.reduce((sum, [x, y], i) => {
@@ -458,3 +465,17 @@ export function parseDrawing(source: string): Drawing | undefined {
   }
 }
 
+
+/** Safe diagnostics for completed diagram blocks; never include model text in logs. */
+export function drawingError(source: string): string {
+  if (source.length > drawingLimit) return 'Diagram exceeds the size limit.';
+  try {
+    const value: unknown = JSON.parse(source);
+    if (!record(value)) return 'Diagram must be a JSON object.';
+    if (value.type === 'geometry') return parseGeometry(value).error ?? 'Unable to render geometry.';
+    if (typeof value.type !== 'string') return 'Diagram type is missing.';
+    return 'Unsupported diagram type or invalid fields.';
+  } catch {
+    return 'Diagram contains incomplete or invalid JSON.';
+  }
+}

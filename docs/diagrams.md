@@ -10,7 +10,7 @@ There is no drawing schema in `defaultPrompt`. Before attachments and search res
 
 ## Formats
 
-Each object may include an optional plain-text `caption` (1–160 characters). Unknown fields are ignored rather than fatal, except a blocklist of markup, code and prototype names (`svg`, `on*`, `href`, `__proto__`, …), which rejects the figure. Labels must be nonempty strings with no angle brackets or control characters. Each block is limited to 12,000 characters. Partial or invalid data remains a normal code block, including its Copy action.
+Each object may include an optional plain-text `caption` (1–160 characters). Unknown fields are ignored rather than fatal, except a blocklist of markup, code and prototype names (`svg`, `on*`, `href`, `__proto__`, …), which rejects the figure. Labels must be nonempty strings with no angle brackets or control characters. Each block is limited to 12,000 characters. Incomplete streamed diagram fences show a drawing placeholder. Completed invalid diagrams show a validation notice and expandable source with a Copy action; development builds log the validation reason.
 
 ### Triangle
 
@@ -60,6 +60,18 @@ Required `nodes`: 1–10 objects with unique `id` (1–16 letters, digits, under
 
 - Historical `agila-triangle` blocks retain their strict parser and original right-triangle rendering, with no rewriting of saved conversations.
 - Both formats work in Markdown lists alongside equations and citations.
-- Invalid or incomplete blocks stay code; once a complete valid JSON object is present it can render while the remainder of a response streams.
+- Incomplete streamed `agila-diagram` fences show a placeholder until the closing fence arrives; completed invalid diagrams show an inline notice. Legacy `agila-triangle` fallback remains code.
 - A narrowly scoped fence recovery fixes one stray letter before a matching closing fence only after validating the entire diagram body. It never applies to ordinary code, unsupported fields, or untrusted markup.
 - Copy and Markdown Export keep the original structured text; diagrams make no network requests. Output quality still depends on the selected provider/model following the format. No image-generation endpoint or new dependency is required.
+
+## Cartesian geometry
+
+`type: "geometry"` combines polygons, segments, circles and points on the same coordinate plane. Example:
+
+```agila-diagram
+{"type":"geometry","polygons":[{"vertices":[[0,0],[4,0],[0,3]],"fill":"#eeeeee"}],"segments":[{"from":[0,0],"to":[4,0],"rightAngle":true},{"from":[0,0],"to":[0,3]}],"points":[{"x":0,"y":0,"label":"A"}]}
+```
+
+Coordinates accept `[x,y]` or `{x,y}`, including numeric strings. A viewport can specify `xMin`, `xMax`, `yMin`, `yMax`, `showAxes` and `showGrid`; otherwise all primitives are fitted with 15% padding. Axes default on and grid off. The renderer preserves equal scale and positive y points up; an explicit viewport clips shapes outside it. Polygons accept 3–80 vertices, optional label, fill and stroke. Segments accept `from`, `to`, optional label, dashed and rightAngle. Circles accept center, radius, optional label and dashed; points accept x, y and label. A right-angle marker is drawn only when the marked segment has exactly one identifiable perpendicular neighboring segment or polygon side at an endpoint; otherwise a notice appears.
+
+Limits: 12 polygons, 80 segments, 20 circles and 100 points; numeric magnitudes at most 10,000. Labels are plain text up to 80 characters. Colors are basic named colors or 3/6-digit hex, plus `none` for fill; arbitrary CSS and paint servers are rejected. The renderer does not solve geometry or guarantee non-overlapping labels. Existing specialized diagrams remain supported.

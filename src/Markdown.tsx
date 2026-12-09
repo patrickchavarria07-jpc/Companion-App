@@ -1,4 +1,4 @@
-import { createContext, isValidElement, memo, useContext, useMemo, type ComponentProps } from 'react';
+import { createContext, isValidElement, memo, useContext, useEffect, useMemo, type ComponentProps } from 'react';
 import ReactMarkdown, { type Components, type ExtraProps } from 'react-markdown';
 import remarkGfm from 'remark-gfm';
 import remarkMath from 'remark-math';
@@ -6,7 +6,7 @@ import rehypeKatex from 'rehype-katex';
 import 'katex/dist/katex.min.css';
 import type { WebSource } from '../shared/protocol';
 import { normalizeDiagramFences, parseTriangleDiagram, triangleLanguage } from '../shared/diagrams';
-import { drawingLanguage, parseDrawing } from '../shared/drawing';
+import { drawingError, drawingLanguage, parseDrawing } from '../shared/drawing';
 import { requestedCircleAxes } from '../shared/coordinate-circle';
 import { Drawing } from './components/Drawing';
 import { prepareAsymptotePlot } from './components/plot-compatibility';
@@ -22,13 +22,21 @@ const isExternal = (href: unknown): href is string => typeof href === 'string' &
 const StreamSource = createContext<string | undefined>(undefined);
 const PlotRequest = createContext({ intercepts: false, asymptotes: false, drawingRequest: '' });
 
+function InvalidDiagram({ content, language, children }: { content: string; language: string; children: React.ReactNode }) {
+  const error = drawingError(content);
+  useEffect(() => {
+    if (import.meta.env.DEV) console.warn('Agila diagram validation:', error);
+  }, [error]);
+  return <div className="diagram-error" role="status"><p>Could not draw this diagram: {error}</p><details><summary>View diagram data</summary><CodeBlock text={content.replace(/\n$/, '')} language={language}>{children}</CodeBlock></details></div>;
+}
+
 function MarkdownPre({ children, node }: ComponentProps<'pre'> & ExtraProps) {
   const stream = useContext(StreamSource);
   const request = useContext(PlotRequest);
   if (isValidElement<ComponentProps<'code'>>(children) && typeof children.props.children === 'string') {
     const content = children.props.children;
     const language = children.props.className?.match(/(?:^|\s)language-(\S+)/)?.[1];
-    if (stream !== undefined && (language === triangleLanguage || language === drawingLanguage)) {
+    if (stream !== undefined && (language === triangleLanguage || (language && drawingLanguage.startsWith(language) && language.startsWith('agila')))) {
       const start = node?.position?.start.offset;
       const end = node?.position?.end.offset;
       if (start !== undefined && end !== undefined && !stream.slice(end).trim()) {
@@ -36,7 +44,7 @@ function MarkdownPre({ children, node }: ComponentProps<'pre'> & ExtraProps) {
         const opening = block.match(/^(?:`{3,}|~{3,})/)?.[0];
         const closing = block.match(/\n[ \t>]*(`{3,}|~{3,})[ \t]*$/)?.[1];
         if (!opening || !closing || closing[0] !== opening[0] || closing.length < opening.length) {
-          return <pre>{children}</pre>;
+          return language === triangleLanguage ? <pre>{children}</pre> : <div className="diagram-pending" role="status">Drawing diagram…</div>;
         }
       }
     }
@@ -70,6 +78,7 @@ function MarkdownPre({ children, node }: ComponentProps<'pre'> & ExtraProps) {
         }
         return <Drawing diagram={request.intercepts ? { ...plot, showIntercepts: true } : plot} estimatedAsymptotes={request.asymptotes} />;
       }
+      return <InvalidDiagram content={content} language={language}>{children}</InvalidDiagram>;
     }
     // Markdown adds one presentation newline to code nodes. Remove only that one,
     // preserving indentation, blank lines, and other whitespace from the source.
