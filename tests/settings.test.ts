@@ -212,6 +212,17 @@ describe('settings', () => {
     expect(settings.systemPrompt).toContain('Answer the actual question first');
   });
 
+  it('migrates the previous calculator built-in without treating it as a custom prompt', async () => {
+    const previous = defaultPrompt
+      .replace('When the calculator tool is available, use it for arithmetic, percentages, conversions, or multi-step numeric math. Request independent calculations together when possible, and do not repeat a successful calculation. If the tool is unavailable, use verified results already returned; if they are insufficient, say what could not be verified rather than guessing.', 'Always use your calculator tool for any arithmetic, percentages, conversions, or multi-step numeric math—never compute numbers in your head.')
+      .replace('Use the calculator tool when available and write the steps as ordinary prose.', 'Use the calculator tool and write the steps as ordinary prose.')
+      .replace('When available, call your calculator tool first, show the clear step-by-step breakdown', 'Call your calculator tool first, show the clear step-by-step breakdown');
+    await writeFile(file(), JSON.stringify({ provider:'gemini', profiles:{ gemini:{model:'g',systemPrompt:previous} } }));
+    const settings = await getSettings();
+    expect(settings.prompts).toEqual([]);
+    expect(settings.systemPrompt).toBe(defaultPrompt);
+  });
+
   it('turns per-provider prompts from earlier versions into saved prompts that keep replacing the built-in one', async () => {
     await writeFile(file(), JSON.stringify({
       provider: 'groq',
