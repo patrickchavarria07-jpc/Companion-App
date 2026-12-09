@@ -47,17 +47,30 @@ describe('Cartesian geometry', () => {
 describe('geometry color compatibility', () => {
   const exactTriangle = {
     type: 'geometry', viewport: { xMin: -1.5, xMax: 5, yMin: -1.5, yMax: 4 },
-    polygons: [{ vertices: [[0, 0], [4, 0], [0, 3]], fill: 'rgba(100, 150, 255, 0.1)' }],
+    polygons: [{ vertices: [[0, 0], [4, 0], [0, 3]], fill: 'rgba(100, 150, 250, 0.1)' }],
     segments: [{ from: [0, 0], to: [4, 0], label: '4', rightAngle: true }, { from: [0, 0], to: [0, 3], label: '3' }, { from: [4, 0], to: [0, 3], label: '5' }],
     points: [{ x: 0, y: 0, label: 'A (90°)' }, { x: 4, y: 0, label: 'B (36.87°)' }, { x: 0, y: 3, label: 'C (53.13°)' }],
     caption: 'A 3-4-5 right-angled triangle with interior angles.',
   };
-  it('renders the reported 3-4-5 triangle including sides, angles, marker and translucent fill', () => {
+  it('renders a 3-4-5 triangle including sides, angles, marker and translucent fill', () => {
     const html = render(block(exactTriangle));
     expect(html).not.toContain('Could not draw');
-    expect(html).toContain('fill:rgba(100, 150, 255, 0.1)');
+    expect(html).toContain('fill:rgba(100, 150, 250, 0.1)');
     expect(html).toContain('geometry-right-angle');
     for (const text of ['>3</text>', '>4</text>', '>5</text>', 'A (90°)', 'B (36.87°)', 'C (53.13°)']) expect(html).toContain(text);
+  });
+  it('renders the reported triangle with an optional blank polygon label', () => {
+    const reported = {
+      type: 'geometry',
+      viewport: { xMin: -1.5, xMax: 5.5, yMin: -1.5, yMax: 4.5, showAxes: true, showGrid: true },
+      polygons: [{ ...exactTriangle.polygons[0], label: ' ' }],
+      segments: exactTriangle.segments,
+      points: exactTriangle.points,
+    };
+    expect(parseDrawing(JSON.stringify(reported))).toMatchObject({ polygons: exactTriangle.polygons });
+    const html = renderToStaticMarkup(<Markdown text={block(reported)} drawingRequest="Plot a right-angled triangle with vertices at A(0,0), B(4,0), and C(0,3). Label the lengths of all three sides and display the interior angles." />);
+    expect(html).not.toContain('Could not draw');
+    for (const text of ['fill:rgba(100, 150, 250, 0.1)', 'geometry-right-angle', '>3</text>', '>4</text>', '>5</text>', 'A (90°)', 'B (36.87°)', 'C (53.13°)']) expect(html).toContain(text);
   });
   it.each(['rgb(1, 2, 255)', 'rgba(1,2,3,.5)', '#1234', '#11223344', 'transparent'])('accepts safe literal %s', fill => {
     expect(parseDrawing(JSON.stringify({ ...exactTriangle, polygons: [{ ...exactTriangle.polygons[0], fill }] }))).toBeDefined();
@@ -108,6 +121,10 @@ describe('multiline geometry labels', () => {
     expect(d?.type).toBe('geometry');
     if (d?.type !== 'geometry') throw new Error('geometry missing');
     expect([d.polygons?.[0].label, d.segments?.[0].label, d.circles?.[0].label, d.points?.[0].label, d.caption]).toEqual(['poly line', 'side line', 'circle line', 'point line', 'caption line']);
-    for (const bad of ['evil\u0000text', '<script>\nno</script>', '\n'.repeat(81), '\n\r']) expect(parseDrawing(JSON.stringify({type:'geometry',points:[{x:0,y:0,label:bad}]}))).toBeUndefined();
+    for (const bad of ['evil\u0000text', '<script>\nno</script>', '\n'.repeat(81), '\t', null]) expect(parseDrawing(JSON.stringify({type:'geometry',points:[{x:0,y:0,label:bad}]}))).toBeUndefined();
+  });
+  it('omits blank labels on all geometry primitives and the caption', () => {
+    const input = { type: 'geometry', polygons: [{ vertices: [[0, 0], [1, 0], [0, 1]], label: ' ' }], segments: [{ from: [0, 0], to: [1, 0], label: '' }], circles: [{ center: [0, 0], radius: 1, label: '\n\r' }], points: [{ x: 0, y: 0, label: '  ' }], caption: ' ' };
+    expect(parseDrawing(JSON.stringify(input))).toEqual({ type: 'geometry', polygons: [{ vertices: [[0, 0], [1, 0], [0, 1]] }], segments: [{ from: [0, 0], to: [1, 0] }], circles: [{ center: [0, 0], radius: 1 }], points: [{ x: 0, y: 0 }] });
   });
 });
