@@ -14,7 +14,7 @@ import { flowchartHeight, horizontalFlowchart, plotHeight } from './drawing-layo
 import { plotFrame, plotWindow } from './plot-layout';
 
 /** All geometry is computed by the app. Text is escaped by React; no model markup is used. */
-export function Drawing({ diagram, estimatedAsymptotes = false, warning }: { diagram: Drawing; estimatedAsymptotes?: boolean; warning?: string }) {
+export function Drawing({ diagram, estimatedAsymptotes = false, warning, showTriangleAngles = false }: { diagram: Drawing; estimatedAsymptotes?: boolean; warning?: string; showTriangleAngles?: boolean }) {
   const height = diagram.type === 'flowchart' ? flowchartHeight(diagram)
     : diagram.type === 'plot' ? plotHeight(diagram)
     : (diagram.type === 'bar-chart' || diagram.type === 'line-chart') ? Math.max(340, 320 + diagram.series.length * 19)
@@ -27,7 +27,7 @@ export function Drawing({ diagram, estimatedAsymptotes = false, warning }: { dia
     <figure className="app-diagram">
       <svg viewBox={`0 0 480 ${height}`} role="img" aria-label={description}>
         <title>{description}</title>
-        {diagram.type === 'geometry' && <Geometry diagram={diagram} />}
+        {diagram.type === 'geometry' && <Geometry diagram={diagram} showTriangleAngles={showTriangleAngles} />}
         {diagram.type === 'triangle' && <Triangle diagram={diagram} />}
         {diagram.type === 'right-triangle-squares' && <RightTriangleSquares diagram={diagram} />}
         {diagram.type === 'circle' && <Circle diagram={diagram} />}
