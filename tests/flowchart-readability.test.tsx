@@ -2,7 +2,7 @@ import { renderToStaticMarkup } from 'react-dom/server';
 import { describe, expect, it } from 'vitest';
 import type { Drawing } from '../shared/drawing';
 import { Markdown } from '../src/Markdown';
-import { flowchartHeight, flowLabelLines, flowNodeHeight, horizontalFlowchart } from '../src/components/drawing-layout';
+import { flowchartHeight, flowchartLayout, flowLabelLines, flowNodeHeight, horizontalFlowchart } from '../src/components/drawing-layout';
 
 type Flow = Extract<Drawing, { type: 'flowchart' }>;
 const render = (diagram: Flow) => renderToStaticMarkup(<Markdown text={'```agila-diagram\n' + JSON.stringify(diagram) + '\n```'} />);
@@ -68,4 +68,31 @@ describe('readable flowchart layout', () => {
     expect(html.match(/class="diagram-arrow"/g)).toHaveLength(12);
     expect(html).toContain('Vertical layout for readability');
   });
+});
+
+it('lays out branching, decisions and a retry cycle with bounded, non-overlapping nodes', () => {
+  const diagram: Flow = { type:'flowchart', nodes: [
+    { id:'start', label:'Start' }, { id:'check', label:'Valid?', shape:'decision' },
+    { id:'retry', label:'Retry' }, { id:'done', label:'Finish' },
+  ], edges: [
+    {from:'start',to:'check'}, {from:'check',to:'retry',label:'No'},
+    {from:'retry',to:'check',label:'Retry'}, {from:'check',to:'done',label:'Yes'},
+  ] };
+  const html = render(diagram);
+  expect(html.match(/class="diagram-arrow"/g)).toHaveLength(4);
+  expect(html).toContain('flowchart-viewport');
+  expect(html).not.toMatch(/NaN|Infinity/);
+  expect(html).toContain('>Yes</text>');
+  expect(html).toContain('>No</text>');
+  const layout = flowchartLayout(diagram);
+  for (const [i, a] of layout.nodes.entries()) {
+    expect(a.x - a.width / 2).toBeGreaterThanOrEqual(0);
+    expect(a.y - a.height / 2).toBeGreaterThanOrEqual(0);
+    expect(a.x + a.width / 2).toBeLessThanOrEqual(layout.width);
+    expect(a.y + a.height / 2).toBeLessThanOrEqual(layout.height);
+    for (const b of layout.nodes.slice(i + 1)) expect(Math.abs(a.x - b.x) >= (a.width + b.width) / 2 || Math.abs(a.y - b.y) >= (a.height + b.height) / 2).toBe(true);
+  }
+  const diamond = layout.nodes.find(node => node.node.id === 'check')!;
+  const entering = layout.edges.find(edge => edge.edge.to === 'check')!.points.at(-1)!;
+  expect(Math.abs(entering.x - diamond.x) / (diamond.width / 2) + Math.abs(entering.y - diamond.y) / (diamond.height / 2)).toBeCloseTo(1);
 });

@@ -10,12 +10,13 @@ import { PolygonReflection, LineChart } from './ComparisonDiagrams';
 import { TriangleIncircle, CylinderSection, BarChart } from './ExtendedDiagrams';
 import { InscribedSquare } from './InscribedSquare';
 import { RightTriangleSquares } from './RightTriangleSquares';
-import { flowchartHeight, horizontalFlowchart, plotHeight } from './drawing-layout';
+import { flowchartLayout, horizontalFlowchart, plotHeight } from './drawing-layout';
 import { plotFrame, plotWindow } from './plot-layout';
 
 /** All geometry is computed by the app. Text is escaped by React; no model markup is used. */
 export function Drawing({ diagram, estimatedAsymptotes = false, warning, showTriangleAngles = false }: { diagram: Drawing; estimatedAsymptotes?: boolean; warning?: string; showTriangleAngles?: boolean }) {
-  const height = diagram.type === 'flowchart' ? flowchartHeight(diagram)
+  const layout = diagram.type === 'flowchart' ? flowchartLayout(diagram) : undefined;
+  const height = layout ? layout.height
     : diagram.type === 'plot' ? plotHeight(diagram)
     : (diagram.type === 'bar-chart' || diagram.type === 'line-chart') ? Math.max(340, 320 + diagram.series.length * 19)
     : diagram.type === 'circle' ? circleHeight(diagram)
@@ -25,7 +26,7 @@ export function Drawing({ diagram, estimatedAsymptotes = false, warning, showTri
   const description = describe(diagram);
   return (
     <figure className="app-diagram">
-      <svg viewBox={`0 0 480 ${height}`} role="img" aria-label={description}>
+      <div className={layout ? "flowchart-viewport" : undefined} role={layout ? "region" : undefined} aria-label={layout ? "Scrollable flowchart" : undefined} tabIndex={layout ? 0 : undefined}><svg style={layout ? { width: layout.width, maxWidth: 'none' } : undefined} viewBox={`0 0 ${layout?.width ?? 480} ${height}`} role="img" aria-label={description}>
         <title>{description}</title>
         {diagram.type === 'geometry' && <Geometry diagram={diagram} showTriangleAngles={showTriangleAngles} />}
         {diagram.type === 'triangle' && <Triangle diagram={diagram} />}
@@ -41,8 +42,8 @@ export function Drawing({ diagram, estimatedAsymptotes = false, warning, showTri
         {diagram.type === 'triangle-incircle' && <TriangleIncircle diagram={diagram} />}
         {diagram.type === 'cylinder-section' && <CylinderSection diagram={diagram} />}
         {diagram.type === 'bar-chart' && <BarChart diagram={diagram} />}
-        {diagram.type === 'flowchart' && <Flowchart diagram={diagram} />}
-      </svg>
+        {layout && <Flowchart layout={layout} />}
+      </svg></div>
       {diagram.caption && <figcaption>{diagram.caption}</figcaption>}
       {warning && <p className="circle-answer-warning" role="status">{warning}</p>}
       <small>{scaleNote(diagram)}{estimatedAsymptotes && diagram.type === 'plot' ? ' · detected asymptotes may be incomplete' : ''}</small>

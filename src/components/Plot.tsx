@@ -3,7 +3,7 @@ import { compileExpression, plottable, sampleCurve, type CurveSegment } from '..
 import type { Drawing } from '../../shared/drawing';
 import { fitLabel } from '../diagram-labels';
 import { ticks, trim } from '../diagram-geometry';
-import { plotFrame, plotWindow } from './plot-layout';
+import { plotFrame, plotScales, plotWindow } from './plot-layout';
 import { plotRegions } from './plot-regions';
 import { plotAnnotations } from './plot-annotations';
 
@@ -19,8 +19,7 @@ export function Plot({ diagram }: { diagram: Extract<Drawing, { type: 'plot' }> 
   /** One compiled evaluator per entry, aligned with `diagram.curves` (undefined for point samples). */
   const compiled = (diagram.curves ?? [])
     .map(curve => ('expression' in curve ? compileExpression(curve.expression) : undefined));
-  const x = (v: number) => plotBox.left + ((v - xMin) / (xMax - xMin)) * (plotBox.right - plotBox.left);
-  const y = (v: number) => plotBox.bottom - ((v - yMin) / (yMax - yMin)) * (plotBox.bottom - plotBox.top);
+  const { x, y } = plotScales({ xMin, xMax, yMin, yMax }, plotBox);
 
   /** Each sampled run, tagged with the curve it belongs to so it can be drawn in that curve's colour. */
   const segments: { points: CurveSegment; curve: number }[] = [];

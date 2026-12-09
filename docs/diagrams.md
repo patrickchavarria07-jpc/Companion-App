@@ -54,7 +54,7 @@ The app draws labeled axes with round ticks and connects samples with straight l
 {"type":"flowchart","nodes":[{"id":"start","label":"Start"},{"id":"check","label":"Check results"},{"id":"end","label":"Finish"}],"edges":[{"from":"start","to":"check"},{"from":"check","to":"end","label":"Pass"},{"from":"check","to":"start","label":"Retry"}]}
 ```
 
-Required `nodes`: 1–10 objects with unique `id` (1–16 letters, digits, underscores, or hyphens) and `label` (up to 240 characters, wrapped onto two lines and shortened for display). Node array order is top-to-bottom layout order, or left-to-right with `"direction":"right"`. Required `edges`: 0–16 objects with `from` and `to` referencing existing distinct node IDs; optional `label` up to 16 characters. `shape:"decision"` draws a diamond for a question with two or more labelled exits. The app draws arrowheads locally, with side routes for backwards/nonadjacent edges. Best for small processes; complex or repeated links may overlap. There is no general graph-layout engine, model-defined positioning, or decision-node geometry.
+Required `nodes`: 1–10 objects with unique `id` (1–16 letters, digits, underscores, or hyphens) and `label` (up to 240 characters, wrapped and shortened for display). Required `edges`: 0–16 objects with `from` and `to` referencing existing distinct node IDs; optional `label` up to 16 characters. `shape:"decision"` draws a diamond. Dagre assigns node positions and edge routes from the graph; the app renders them with themed SVG and local arrowheads. A compact `direction:"right"` chart is horizontal; crowded ones fall back to vertical for readability. Wide graphs scroll horizontally rather than shrinking labels. Complex or repeated links and labels can still overlap; graph layout does not verify the logic of the model's flowchart.
 
 ## Compatibility and safety
 
@@ -62,7 +62,10 @@ Required `nodes`: 1–10 objects with unique `id` (1–16 letters, digits, under
 - Both formats work in Markdown lists alongside equations and citations.
 - Incomplete streamed `agila-diagram` fences show a placeholder until the closing fence arrives; completed invalid diagrams show an inline notice. Legacy `agila-triangle` fallback remains code.
 - A narrowly scoped fence recovery fixes one stray letter before a matching closing fence only after validating the entire diagram body. It never applies to ordinary code, unsupported fields, or untrusted markup.
-- Copy and Markdown Export keep the original structured text; diagrams make no network requests. Output quality still depends on the selected provider/model following the format. No image-generation endpoint or new dependency is required.
+- A completed, structurally balanced `agila-diagram` fence that fails strict parsing may undergo bounded `jsonrepair`, then is revalidated by the same semantic and security checks. The rendered figure warns when syntax was repaired. Unterminated blocks and missing essential geometry are never filled in by defaults. This is not a provider retry and cannot guarantee the model's intended meaning.
+- Unsupported optional geometry polygon colors are discarded rather than rendered, with a notice; URLs, paint servers and arbitrary CSS are never applied. Essential fields and dangerous keys remain subject to strict validation. Zod is used for this optional-style fallback, while existing type-specific validators remain authoritative.
+- Plot mapping uses D3 linear scales; existing sampling, discontinuity checks, axis-fit behavior, and math annotations are retained. The app-owned SVG renderers use theme variables. Error boundaries catch unexpected client-side rendering failures but cannot guarantee correctness.
+- Copy and Markdown Export keep the original structured text; diagrams make no network requests. Output quality still depends on the selected provider/model following the format. No image-generation endpoint is required.
 
 ## Cartesian geometry
 
