@@ -65,6 +65,11 @@ function MarkdownPre({ children, node }: ComponentProps<'pre'> & ExtraProps) {
         if (diagram.type === 'flowchart') return <Drawing diagram={diagram} warning={flowchartConsistency(diagram, request.drawingRequest)} />;
         if (diagram.type === 'triangle-incircle' && /\btriangle\b/i.test(request.drawingRequest) && /\bcircle\b/i.test(request.drawingRequest) && (!/\b(?:shade|shaded|shading|shades|fill|filled|color|colour)\b/i.test(request.drawingRequest) || /\b(?:no|without)\s+(?:any\s+)?(?:shade|shading|fill)\b|\b(?:do not|don't)\s+(?:shade|fill|color|colour)\b/i.test(request.drawingRequest))) return <Drawing diagram={{ ...diagram, shade: false }} />;
         if (diagram.type === 'line-chart' && !diagram.yLabel && /\$\s*\d+(?:\.\d+)?\s*k\b/i.test(request.drawingRequest)) return <Drawing diagram={{ ...diagram, yLabel: '$K' }} />;
+        if (diagram.type === 'geometry') {
+          const text = request.drawingRequest;
+          const angles = /\b(?:interior|internal)\s+angles?\b/i.test(text) && /\b(?:show|display|label|mark|draw|include)\b/i.test(text) && !/\b(?:no|without|hide)\s+(?:the\s+)?(?:interior\s+|internal\s+)?angles?\b|\b(?:do not|don't)\s+(?:show|display|label|mark|include)\b[^.!?;]{0,35}\bangles?\b/i.test(text) && !/\b(?:quiz|exercise|unknown|missing)\b/i.test(text);
+          return <Drawing diagram={diagram} showTriangleAngles={angles} />;
+        }
         if (diagram.type !== 'plot') return <Drawing diagram={diagram} />;
         let plot = request.asymptotes ? prepareAsymptotePlot(diagram) : diagram;
         // Window edges are not piecewise boundaries unless the user actually mentioned them.

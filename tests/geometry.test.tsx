@@ -66,3 +66,21 @@ describe('geometry color compatibility', () => {
     expect(parseDrawing(JSON.stringify({ ...exactTriangle, polygons: [{ ...exactTriangle.polygons[0], fill }] }))).toBeUndefined();
   });
 });
+
+describe('requested interior angles', () => {
+  const source = block({ type: 'geometry', polygons: [{ vertices: [[0, 0], [4, 0], [0, 3]] }], points: [{ x: 0, y: 0, label: 'A(0,0)' }, { x: 4, y: 0, label: 'B(4,0)' }, { x: 0, y: 3, label: 'C(0,3)' }] });
+  const draw = (drawingRequest: string, text = source) => renderToStaticMarkup(<Markdown text={text} drawingRequest={drawingRequest} />);
+  it('computes the three angles from the plotted triangle if explicitly requested', () => {
+    const html = draw('Plot a right-angled triangle and display the interior angles.');
+    for (const angle of ['90°', '36.87°', '53.13°']) expect(html).toContain(angle);
+    expect(html.match(/class="geometry-label geometry-angle"/g)).toHaveLength(3);
+  });
+  it('does not reveal angles when not requested, forbidden, or part of a quiz', () => {
+    for (const request of ['Draw a triangle', 'Draw a triangle without interior angles', 'For a quiz, display the interior angles with missing answers']) expect(draw(request)).not.toContain('geometry-angle');
+  });
+  it('does not add angles for quadrilaterals or duplicate a point angle label', () => {
+    expect(draw('Show interior angles', block({ type: 'geometry', polygons: [{ vertices: [[0,0],[1,0],[1,1],[0,1]] }] }))).not.toContain('geometry-angle');
+    const text = block({ type:'geometry', polygons:[{ vertices:[[0,0],[4,0],[0,3]] }], points:[{ x:0,y:0,label:'A (90°)' }] });
+    expect(draw('Show interior angles', text).match(/class="geometry-label geometry-angle"/g)).toHaveLength(2);
+  });
+});

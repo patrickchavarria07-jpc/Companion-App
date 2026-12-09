@@ -39,7 +39,9 @@ function angleMarker(diagram: GeometryData, segment: NonNullable<GeometryData['s
   return candidates.length === 1 ? candidates[0] : undefined;
 }
 
-export function Geometry({ diagram }: { diagram: GeometryData }) {
+// Only infer values for one explicit triangular polygon. Never infer a triangle from an
+// ambiguous collection of overlapping primitives or override a model's stated angle labels.
+export function Geometry({ diagram, showTriangleAngles = false }: { diagram: GeometryData; showTriangleAngles?: boolean }) {
   const box = bounds(diagram), width = 360, height = 220;
   const scale = Math.min(width / (box.xMax - box.xMin), height / (box.yMax - box.yMin));
   const cx = (box.xMin + box.xMax) / 2, cy = (box.yMin + box.yMax) / 2;
@@ -52,6 +54,18 @@ export function Geometry({ diagram }: { diagram: GeometryData }) {
     <text key={key} className="geometry-label" {...fitLabel(label, 16, 120)} x={Math.max(65, Math.min(415, x(p[0])))} y={Math.max(15, Math.min(300, y(p[1]) - 9))} textAnchor="middle">{label}</text>
   );
   const markers = (diagram.segments ?? []).filter(segment => segment.rightAngle).map(segment => angleMarker(diagram, segment));
+  const triangle = showTriangleAngles && diagram.polygons?.length === 1 && diagram.polygons[0].vertices.length === 3 ? diagram.polygons[0].vertices : undefined;
+  const angleLabels = triangle?.map((vertex, i) => {
+    const prev = triangle[(i + 2) % 3], next = triangle[(i + 1) % 3];
+    const a = [prev[0] - vertex[0], prev[1] - vertex[1]], b = [next[0] - vertex[0], next[1] - vertex[1]];
+    const na = Math.hypot(...a), nb = Math.hypot(...b);
+    const degrees = Math.acos(Math.max(-1, Math.min(1, (a[0] * b[0] + a[1] * b[1]) / (na * nb)))) * 180 / Math.PI;
+    const dx = a[0] / na + b[0] / nb, dy = a[1] / na + b[1] / nb, n = Math.hypot(dx, dy);
+    // Suppress duplicate annotations when the point label already carries an angle.
+    const pointLabel = diagram.points?.find(point => point.x === vertex[0] && point.y === vertex[1])?.label;
+    if (pointLabel && /(?:°|degrees?)/i.test(pointLabel)) return null;
+    return { vertex, label: `${trim(degrees, 4)}°`, dx: dx / n, dy: dy / n };
+  });
   return <>
     <defs><clipPath id={clip}><rect x={left} y={top} width={right - left} height={bottom - top} /></clipPath></defs>
     <rect className="plot-frame" x={left} y={top} width={right - left} height={bottom - top} />
@@ -74,6 +88,7 @@ export function Geometry({ diagram }: { diagram: GeometryData }) {
         return <path key={`right${i}`} className="geometry-right-angle" d={`M ${px + ux} ${py + uy} L ${px + ux + vx} ${py + uy + vy} L ${px + vx} ${py + vy}`} />;
       })}
     </g>
+    {angleLabels?.map((angle, i) => angle && visible(angle.vertex) && <text key={`angle${i}`} className="geometry-label geometry-angle" x={Math.max(65, Math.min(415, x(angle.vertex[0]) + angle.dx * 32))} y={Math.max(18, Math.min(300, y(angle.vertex[1]) - angle.dy * 32 + 4))} textAnchor="middle">{angle.label}</text>)}
     {(diagram.polygons ?? []).map((item, i) => makeLabel(item.label, item.vertices[0], `pl${i}`))}
     {(diagram.segments ?? []).map((item, i) => makeLabel(item.label, [(item.from[0] + item.to[0]) / 2, (item.from[1] + item.to[1]) / 2], `sl${i}`))}
     {(diagram.circles ?? []).map((item, i) => makeLabel(item.label, item.center, `cl${i}`))}
