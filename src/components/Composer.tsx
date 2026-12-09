@@ -1,5 +1,5 @@
 import { useRef, useState } from 'react';
-import { supportedExtensions, type Attachment, type KeySource } from '../../shared/protocol';
+import { documentSummaryPrompt, supportedExtensions, type Attachment, type KeySource } from '../../shared/protocol';
 import type { AttachedImage } from '../types';
 
 const acceptTypes = supportedExtensions.join(',');
@@ -39,7 +39,7 @@ export function Composer(props: {
   onSend: (text: string, search: boolean) => void;
   onStop: () => void;
   onAttach: (files: File[]) => void;
-  onRemoveFile: (name: string) => void;
+  onRemoveFile: (id: string) => void;
   onRemoveImage: (id: string) => void;
   onClipboard: () => void;
   onCapture: () => void;
@@ -50,7 +50,8 @@ export function Composer(props: {
     hidden, draft, onDraft, files, images, busy, sending, attaching, error, status, showJump, searchKeySource, hasMessages,
     onJump, onSend, onStop, onAttach, onRemoveFile, onRemoveImage, onClipboard, onCapture, onExport, onNewChat,
   } = props;
-  const canSend = Boolean(draft.trim()) || images.length > 0;
+  const hasAttachments = files.length > 0 || images.length > 0;
+  const canSend = Boolean(draft.trim()) || hasAttachments;
   const picker = useRef<HTMLInputElement>(null);
   const noSearchKey = searchKeySource === 'none';
   const [searchEnabled, setSearchEnabled] = useState(false);
@@ -76,17 +77,26 @@ export function Composer(props: {
       {!!files.length && (
         <div className="attachments" aria-label="Attached documents">
           {files.map(file => (
-            <div className="attachment" key={file.name}>
+            <div className="attachment" key={file.id}>
               <span
-                title={file.characters.toLocaleString() + ' characters · available for this whole session'
+                title={file.characters.toLocaleString() + ' characters · sent with your next message'
                   + (file.excerpted ? ' · relevant excerpts selected per question' : '')}
               >
                 📄 {file.name}{file.excerpted ? ' (excerpts)' : ''}
               </span>
-              <button disabled={busy} aria-label={'Remove ' + file.name} onClick={() => onRemoveFile(file.name)}>×</button>
+              <button disabled={busy} aria-label={'Remove ' + file.name} onClick={() => onRemoveFile(file.id)}>×</button>
             </div>
           ))}
         </div>
+      )}
+      {hasAttachments && (
+        <button type="button" className="secondary summarize-attachments" disabled={busy}
+          onClick={() => onSend(files.length
+            ? documentSummaryPrompt
+            : 'Describe the attached images and point out anything notable, including any text, data, or charts.', false)}
+        >
+          Summarize attachments
+        </button>
       )}
       {error && <div role="alert" className="error">{error}</div>}
       <div className="status" role="status">{status}</div>

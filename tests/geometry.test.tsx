@@ -96,6 +96,23 @@ describe('requested interior angles', () => {
     const text = block({ type:'geometry', polygons:[{ vertices:[[0,0],[4,0],[0,3]] }], points:[{ x:0,y:0,label:'A (90°)' }] });
     expect(draw('Show interior angles', text).match(/class="geometry-label geometry-angle"/g)).toHaveLength(2);
   });
+  it('corrects swapped angle labels at the plotted vertices', () => {
+    const coordinates = [[0, 0], [4, 0], [0, 3]];
+    const text = block({
+      type: 'geometry',
+      polygons: [{ vertices: coordinates }],
+      segments: [
+        { from: [0, 0], to: [4, 0], label: '4' },
+        { from: [0, 0], to: [0, 3], label: '3' },
+        { from: [4, 0], to: [0, 3], label: '5' },
+      ],
+      points: coordinates.map(([x, y], i) => ({ x, y, label: ['A (53.1°)', 'B (36.9°)', 'C (90°)'][i] })),
+    });
+    const html = draw('Plot a right-angled triangle with vertices at A(0,0), B(4,0), and C(0,3). Label the lengths of all three sides and display the interior angles.', text);
+    for (const label of ['A (90°)', 'B (36.87°)', 'C (53.13°)', '3', '4', '5']) expect(html).toContain(`>${label}</text>`);
+    for (const label of ['A (53.1°)', 'C (90°)', 'geometry-angle']) expect(html).not.toContain(label);
+    expect(html).toContain('<title>A (90°) (0, 0)</title>');
+  });
 });
 
 describe('multiline geometry labels', () => {

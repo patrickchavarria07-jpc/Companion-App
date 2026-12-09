@@ -3,6 +3,9 @@ import type { Geometry as GeometryData, GeometryPoint } from '../../shared/geome
 import { ticks, trim } from '../diagram-geometry';
 import { fitLabel } from '../diagram-labels';
 
+const samePoint = (a: GeometryPoint, b: GeometryPoint) => a[0] === b[0] && a[1] === b[1];
+const trailingAngle = /(^|[\s(=])[+-]?(?:\d+(?:\.\d+)?|\.\d+)\s*(?:°|degrees?\b)(?=\s*\)?$)/i;
+
 /** The supplied window is authoritative; otherwise fit every primitive with 15% padding. */
 function bounds(diagram: GeometryData) {
   if (diagram.viewport) return diagram.viewport;
@@ -24,23 +27,20 @@ function angleMarker(diagram: GeometryData, segment: NonNullable<GeometryData['s
   const polygonSides = (diagram.polygons ?? []).flatMap(poly => poly.vertices.map((p, i) => ({ from: p, to: poly.vertices[(i + 1) % poly.vertices.length] })));
   const others = [...(diagram.segments ?? []).filter(item => item !== segment), ...polygonSides];
   const candidates: { vertex: GeometryPoint; a: GeometryPoint; b: GeometryPoint }[] = [];
-  const same = (a: GeometryPoint, b: GeometryPoint) => a[0] === b[0] && a[1] === b[1];
   for (const [vertex, end] of [[segment.from, segment.to], [segment.to, segment.from]]) {
     const a: GeometryPoint = [end[0] - vertex[0], end[1] - vertex[1]];
     for (const other of others) {
-      const target = same(other.from, vertex) ? other.to : same(other.to, vertex) ? other.from : undefined;
+      const target = samePoint(other.from, vertex) ? other.to : samePoint(other.to, vertex) ? other.from : undefined;
       if (!target) continue;
       const b: GeometryPoint = [target[0] - vertex[0], target[1] - vertex[1]];
       const na = Math.hypot(...a), nb = Math.hypot(...b);
       if (Math.abs(a[0] * b[0] + a[1] * b[1]) > na * nb * 1e-7) continue;
-      if (!candidates.some(item => same(item.vertex, vertex) && Math.abs(item.b[0] * b[1] - item.b[1] * b[0]) < 1e-8 && item.b[0] * b[0] + item.b[1] * b[1] > 0)) candidates.push({ vertex, a, b });
+      if (!candidates.some(item => samePoint(item.vertex, vertex) && Math.abs(item.b[0] * b[1] - item.b[1] * b[0]) < 1e-8 && item.b[0] * b[0] + item.b[1] * b[1] > 0)) candidates.push({ vertex, a, b });
     }
   }
   return candidates.length === 1 ? candidates[0] : undefined;
 }
 
-// Only infer values for one explicit triangular polygon. Never infer a triangle from an
-// ambiguous collection of overlapping primitives or override a model's stated angle labels.
 export function Geometry({ diagram, showTriangleAngles = false }: { diagram: GeometryData; showTriangleAngles?: boolean }) {
   const box = bounds(diagram), width = 360, height = 220;
   const scale = Math.min(width / (box.xMax - box.xMin), height / (box.yMax - box.yMin));
@@ -54,17 +54,22 @@ export function Geometry({ diagram, showTriangleAngles = false }: { diagram: Geo
     <text key={key} className="geometry-label" {...fitLabel(label, 16, 120)} x={Math.max(65, Math.min(415, x(p[0])))} y={Math.max(15, Math.min(300, y(p[1]) - 9))} textAnchor="middle">{label}</text>
   );
   const markers = (diagram.segments ?? []).filter(segment => segment.rightAngle).map(segment => angleMarker(diagram, segment));
+  // Use the vertices of a single triangular polygon as the source of interior angles.
   const triangle = showTriangleAngles && diagram.polygons?.length === 1 && diagram.polygons[0].vertices.length === 3 ? diagram.polygons[0].vertices : undefined;
-  const angleLabels = triangle?.map((vertex, i) => {
+  const angles = triangle?.map((vertex, i) => {
     const prev = triangle[(i + 2) % 3], next = triangle[(i + 1) % 3];
     const a = [prev[0] - vertex[0], prev[1] - vertex[1]], b = [next[0] - vertex[0], next[1] - vertex[1]];
     const na = Math.hypot(...a), nb = Math.hypot(...b);
-    const degrees = Math.acos(Math.max(-1, Math.min(1, (a[0] * b[0] + a[1] * b[1]) / (na * nb)))) * 180 / Math.PI;
+    const degrees = Math.atan2(Math.abs(a[0] * b[1] - a[1] * b[0]), a[0] * b[0] + a[1] * b[1]) * 180 / Math.PI;
     const dx = a[0] / na + b[0] / nb, dy = a[1] / na + b[1] / nb, n = Math.hypot(dx, dy);
-    // Suppress duplicate annotations when the point label already carries an angle.
-    const pointLabel = diagram.points?.find(point => point.x === vertex[0] && point.y === vertex[1])?.label;
-    if (pointLabel && /(?:°|degrees?)/i.test(pointLabel)) return null;
     return { vertex, label: `${trim(degrees, 4)}°`, dx: dx / n, dy: dy / n };
+  });
+  const anglesInPointLabels = new Set<GeometryPoint>();
+  const points = (diagram.points ?? []).map(point => {
+    const angle = angles?.find(item => samePoint(item.vertex, [point.x, point.y]));
+    if (!angle || !point.label || !trailingAngle.test(point.label)) return point;
+    anglesInPointLabels.add(angle.vertex);
+    return { ...point, label: point.label.replace(trailingAngle, (_, prefix: string) => prefix + angle.label) };
   });
   return <>
     <defs><clipPath id={clip}><rect x={left} y={top} width={right - left} height={bottom - top} /></clipPath></defs>
@@ -79,7 +84,7 @@ export function Geometry({ diagram, showTriangleAngles = false }: { diagram: Geo
       {(diagram.polygons ?? []).map((item, i) => <polygon key={`poly${i}`} className="geometry-polygon" points={item.vertices.map(p => `${x(p[0])},${y(p[1])}`).join(' ')} style={{ ...(item.fill ? { fill: item.fill } : {}), ...(item.stroke ? { stroke: item.stroke } : {}) }} />)}
       {(diagram.segments ?? []).map((item, i) => <line key={`segment${i}`} className={item.dashed ? 'geometry-segment geometry-dashed' : 'geometry-segment'} x1={x(item.from[0])} y1={y(item.from[1])} x2={x(item.to[0])} y2={y(item.to[1])} />)}
       {(diagram.circles ?? []).map((item, i) => <circle key={`circle${i}`} className={item.dashed ? 'geometry-circle geometry-dashed' : 'geometry-circle'} cx={x(item.center[0])} cy={y(item.center[1])} r={item.radius * scale} />)}
-      {(diagram.points ?? []).map((item, i) => <circle key={`point${i}`} className="diagram-dot" cx={x(item.x)} cy={y(item.y)} r="3.5"><title>{item.label ? `${item.label} (${trim(item.x, 6)}, ${trim(item.y, 6)})` : `(${trim(item.x, 6)}, ${trim(item.y, 6)})`}</title></circle>)}
+      {points.map((item, i) => <circle key={`point${i}`} className="diagram-dot" cx={x(item.x)} cy={y(item.y)} r="3.5"><title>{item.label ? `${item.label} (${trim(item.x, 6)}, ${trim(item.y, 6)})` : `(${trim(item.x, 6)}, ${trim(item.y, 6)})`}</title></circle>)}
       {markers.map((marker, i) => {
         if (!marker) return null;
         const na = Math.hypot(...marker.a), nb = Math.hypot(...marker.b), side = Math.min(12, na * scale / 4, nb * scale / 4);
@@ -88,11 +93,11 @@ export function Geometry({ diagram, showTriangleAngles = false }: { diagram: Geo
         return <path key={`right${i}`} className="geometry-right-angle" d={`M ${px + ux} ${py + uy} L ${px + ux + vx} ${py + uy + vy} L ${px + vx} ${py + vy}`} />;
       })}
     </g>
-    {angleLabels?.map((angle, i) => angle && visible(angle.vertex) && <text key={`angle${i}`} className="geometry-label geometry-angle" x={Math.max(65, Math.min(415, x(angle.vertex[0]) + angle.dx * 32))} y={Math.max(18, Math.min(300, y(angle.vertex[1]) - angle.dy * 32 + 4))} textAnchor="middle">{angle.label}</text>)}
+    {angles?.map((angle, i) => !anglesInPointLabels.has(angle.vertex) && visible(angle.vertex) && <text key={`angle${i}`} className="geometry-label geometry-angle" x={Math.max(65, Math.min(415, x(angle.vertex[0]) + angle.dx * 32))} y={Math.max(18, Math.min(300, y(angle.vertex[1]) - angle.dy * 32 + 4))} textAnchor="middle">{angle.label}</text>)}
     {(diagram.polygons ?? []).map((item, i) => makeLabel(item.label, item.vertices[0], `pl${i}`))}
     {(diagram.segments ?? []).map((item, i) => makeLabel(item.label, [(item.from[0] + item.to[0]) / 2, (item.from[1] + item.to[1]) / 2], `sl${i}`))}
     {(diagram.circles ?? []).map((item, i) => makeLabel(item.label, item.center, `cl${i}`))}
-    {(diagram.points ?? []).map((item, i) => makeLabel(item.label, [item.x, item.y], `pt${i}`))}
+    {points.map((item, i) => makeLabel(item.label, [item.x, item.y], `pt${i}`))}
     {markers.some(marker => !marker) && <text className="diagram-derived" x="240" y="310" textAnchor="middle">Right-angle marker needs an unambiguous perpendicular pair.</text>}
   </>;
 }

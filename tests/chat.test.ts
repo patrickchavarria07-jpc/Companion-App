@@ -6,6 +6,33 @@ import { prepareChat, type SearchRunner } from '../electron/chat';
 const diagramInstructions = drawingInstructions('triangle');
 
 describe('prepareChat', () => {
+  it('keeps document text on its sending turn and excludes unreferenced files', async () => {
+    const first = { id: 'a', name: 'report.pdf' };
+    const second = { id: 'b', name: 'report.pdf' };
+    const prepared = await prepareChat({
+      input: [
+        { role: 'user', content: 'First summary', documents: [first] },
+        { role: 'assistant', content: 'First answer' },
+        { role: 'user', content: 'Second summary', documents: [second, { id: 'gone', name: 'expired.pdf' }] },
+      ],
+      attachments: [
+        { ...first, text: 'First body' },
+        { ...second, text: 'Second body' },
+        { id: 'other', name: 'private.pdf', text: 'Unreferenced body' },
+      ],
+      systemPrompt: defaultPrompt,
+      search: false,
+      signal: new AbortController().signal,
+    });
+
+    expect(prepared.request[0].content).toContain('First body');
+    expect(prepared.request[0].content).not.toContain('Second body');
+    expect(prepared.request[2].content).toContain('Second body');
+    expect(prepared.request[2].content).not.toContain('First body');
+    expect(prepared.request[2].content).toContain('Document text unavailable: ["expired.pdf"]');
+    expect(JSON.stringify(prepared.request)).not.toContain('Unreferenced body');
+  });
+
   it('places attachments on the first user message and numbers web search results from 1', async () => {
     const runSearch = vi.fn<SearchRunner>(async () => [
       { title: 'Paper A', url: 'https://example.com/a', excerpt: 'Finding A' },

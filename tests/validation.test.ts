@@ -145,9 +145,9 @@ describe('request helpers', () => {
 describe('AttachmentStore', () => {
   it('enforces count and character limits and flags >60k documents as excerpted', () => {
     const store = new AttachmentStore();
-    expect(store.add('a.txt', 'x'.repeat(50_000), '/docs/a.txt')).toEqual({ name: 'a.txt', characters: 50_000 });
+    expect(store.add('a.txt', 'x'.repeat(50_000), '/docs/a.txt')).toMatchObject({ name: 'a.txt', characters: 50_000 });
     expect(store.add('large.pdf', 'y'.repeat(80_000), '/docs/large.pdf'))
-      .toEqual({ name: 'large.pdf', characters: 80_000, excerpted: true });
+      .toMatchObject({ name: 'large.pdf', characters: 80_000, excerpted: true });
     expect(() => store.add('too-big.pdf', 'z'.repeat(300_001), '/docs/too-big.pdf')).toThrow('limit reached');
     store.clear();
     for (let index = 0; index < 10; index++) store.add(index + '.txt', 'z', '/docs/' + index + '.txt');
@@ -161,13 +161,31 @@ describe('AttachmentStore', () => {
     const store = new AttachmentStore();
     store.add('notes.txt', 'one', '/a/notes.txt');
     expect(() => store.add('notes.txt', 'again', '/a/notes.txt')).toThrow('already attached');
-    expect(store.add('notes.txt', 'two', '/b/notes.txt').name).toBe('notes (2).txt');
+    const second = store.add('notes.txt', 'two', '/b/notes.txt');
+    expect(second.name).toBe('notes (2).txt');
     expect(store.add('notes.txt', 'three', '/c/notes.txt').name).toBe('notes (3).txt');
-    store.remove('notes (2).txt');
+    store.remove(second.id);
     expect(store.add('notes.txt', 'four', '/d/notes.txt').name).toBe('notes (2).txt');
     expect(store.add('README', 'x', '/a/README').name).toBe('README');
     expect(store.add('README', 'y', '/b/README').name).toBe('README (2)');
     expect(store.list().map(item => item.name)).toEqual(['notes.txt', 'notes (3).txt', 'notes (2).txt', 'README', 'README (2)']);
+  });
+
+  it('releases pending capacity and retains recent sent text under its original ID', () => {
+    const store = new AttachmentStore();
+    const first = store.add('notes.txt', 'original', '/a/notes.txt');
+    store.markSent([first.id]);
+    const second = store.add('notes.txt', 'updated', '/a/notes.txt');
+    expect(second.name).toBe(first.name);
+    expect(second.id).not.toBe(first.id);
+    expect(store.list()).toContainEqual({ id: first.id, name: first.name, text: 'original' });
+
+    for (let index = 0; index < 10; index++) {
+      const next = store.add('next.txt', 'z', '/docs/next.txt');
+      store.markSent([next.id]);
+    }
+    expect(store.list().some(item => item.id === first.id)).toBe(false);
+    expect(store.list()).toContainEqual({ id: second.id, name: second.name, text: 'updated' });
   });
 });
 

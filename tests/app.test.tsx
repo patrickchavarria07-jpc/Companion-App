@@ -85,7 +85,7 @@ const buddyMock: Buddy = {
     ollamaHost: update.ollamaHost ?? '',
     customBaseUrl: update.customBaseUrl ?? '',
   })),
-  attach: vi.fn(async (file: File) => ({ name: file.name, characters: 120 })),
+  attach: vi.fn(async (file: File) => ({ id: crypto.randomUUID(), name: file.name, characters: 120 })),
   clipboardImage: vi.fn(async () => ({ ...imagePayload, width: 1280, height: 720 })),
   captureRegion: vi.fn(async () => {}),
   onCaptureImage: callback => {
@@ -597,7 +597,7 @@ describe('App and SettingsView', () => {
     expect(saved.messages.some(message => message.content === 'Follow-up question')).toBe(true);
   });
 
-  it('saves current documents ahead of restored reminders when the history limit is reached', async () => {
+  it('moves each summarized document into its own message and saves it with that turn', async () => {
     const previous = savedConversation('c1', 'Previous question', 'Previous answer', {
       attachments: Array.from({ length: 10 }, (_, index) => ({ name: `old-${index}.pdf`, characters: 900 })),
     });
@@ -605,14 +605,27 @@ describe('App and SettingsView', () => {
     vi.mocked(buddyMock.loadConversation).mockResolvedValueOnce(previous);
     await renderOpenedApp();
     await flush();
-    const drop = new Event('drop', { bubbles: true, cancelable: true });
-    const currentFile = new File(['text'], 'current.txt', { type: 'text/plain' });
-    Object.defineProperty(drop, 'dataTransfer', { value: { files: [currentFile], types: ['Files'] } });
-    await act(async () => { container.querySelector('main.panel')!.dispatchEvent(drop); });
+    const summarize = () => [...container.querySelectorAll<HTMLButtonElement>('button')]
+      .find(button => button.textContent?.trim() === 'Summarize attachments');
+    for (const name of ['first.pdf', 'second.pdf']) {
+      const drop = new Event('drop', { bubbles: true, cancelable: true });
+      const file = new File(['text'], name, { type: 'application/pdf' });
+      Object.defineProperty(drop, 'dataTransfer', { value: { files: [file], types: ['Files'] } });
+      await act(async () => { container.querySelector('main.panel')!.dispatchEvent(drop); });
+      expect(container.querySelector('footer .attachments')?.textContent).toContain(name);
+      expect(container.querySelectorAll('footer .attachment')).toHaveLength(1);
+      await act(async () => { summarize()!.click(); });
+      expect(container.querySelector('footer .attachments')).toBeNull();
+      expect(summarize()).toBeUndefined();
+    }
+    const renderedFiles = [...container.querySelectorAll('.message.user .attachment span')].map(item => item.getAttribute('title'));
+    expect(renderedFiles).toEqual(['first.pdf', 'second.pdf']);
+    expect(vi.mocked(buddyMock.chat).mock.calls.at(-1)?.[1].at(-1)?.documents?.map(file => file.name)).toEqual(['second.pdf']);
     const beforeQuit = vi.mocked(buddyMock.onBeforeQuit!).mock.calls.at(-1)![0];
     await act(async () => { await beforeQuit(); });
     const saved = vi.mocked(buddyMock.saveConversation).mock.calls.at(-1)![0];
-    expect(saved.attachments[0].name).toBe('current.txt');
+    expect(saved.attachments).toEqual(previous.attachments);
+    expect(saved.messages.flatMap(message => message.documents?.map(file => file.name) ?? [])).toEqual(renderedFiles);
   });
 
   it('saves the conversation to disk as messages and attachments change', async () => {
@@ -629,21 +642,59 @@ describe('App and SettingsView', () => {
     expect(saved.version).toBe(2);
   });
 
-  it('regenerates an assistant reply via Retry without adding a duplicate user message', async () => {
-    vi.mocked(buddyMock.chat).mockImplementation(async () => ({ text: 'Regenerated answer', sources: [] }));
+  it('returns a PDF to the composer if sending it produces no reply', async () => {
+    vi.mocked(buddyMock.chat).mockResolvedValueOnce({ text: '', error: 'Try again' });
+    await renderOpenedApp();
+    const drop = new Event('drop', { bubbles: true, cancelable: true });
+    const file = new File(['text'], 'retry.pdf', { type: 'application/pdf' });
+    Object.defineProperty(drop, 'dataTransfer', { value: { files: [file], types: ['Files'] } });
+    await act(async () => { container.querySelector('main.panel')!.dispatchEvent(drop); });
+
+    const send = () => container.querySelector<HTMLButtonElement>('button.send')!;
+    expect(send().disabled).toBe(false);
+    await act(async () => { send().click(); });
+    expect(container.querySelector('footer .attachments')?.textContent).toContain('retry.pdf');
+    expect(container.querySelector('.message.user')).toBeNull();
+    await act(async () => { send().click(); });
+    expect(container.querySelector('footer .attachments')).toBeNull();
+    expect(container.querySelector('.message.user .attachments')?.textContent).toContain('retry.pdf');
+  });
+
+  it('retries the same question and renders a regenerated geometry diagram with an omitted type', async () => {
+    const question = 'Plot a right-angled triangle with vertices A(0,0), B(4,0), and C(0,3). Label the lengths and display the interior angles.';
+    const geometry = {
+      polygons: [{ vertices: [[0, 0], [4, 0], [0, 3]] }],
+      segments: [
+        { from: [0, 0], to: [4, 0], label: '4', rightAngle: true },
+        { from: [0, 0], to: [0, 3], label: '3' },
+        { from: [0, 3], to: [4, 0], label: '5' },
+      ],
+    };
+    const diagram = (value: unknown) => '\n\n```agila-diagram\n' + JSON.stringify(value) + '\n```';
+    vi.mocked(buddyMock.chat)
+      .mockResolvedValueOnce({ text: 'Original answer' + diagram({ type: 'geometry', ...geometry }), sources: [] })
+      .mockResolvedValueOnce({ text: 'Regenerated answer' + diagram(geometry), sources: [] });
     await renderOpenedApp();
     const textarea = container.querySelector('textarea[aria-label="Your message"]') as HTMLTextAreaElement;
-    await act(async () => { setInputValue(textarea, 'First question'); });
+    await act(async () => { setInputValue(textarea, question); });
     await act(async () => { [...container.querySelectorAll('button')].find(btn => btn.textContent === 'Send')!.click(); });
     expect(container.querySelectorAll('.message').length).toBe(2);
+    expect(container.querySelector('.geometry-right-angle')).toBeTruthy();
 
     const retry = [...container.querySelectorAll<HTMLButtonElement>('button')].find(btn => btn.getAttribute('aria-label') === 'Regenerate reply')!;
     await act(async () => { retry.click(); });
 
     expect(buddyMock.chat).toHaveBeenCalledTimes(2);
-    const payload = vi.mocked(buddyMock.chat).mock.calls.at(-1)![1] as { role: string }[];
-    expect(payload.filter(m => m.role === 'user')).toHaveLength(1);
+    const [first, retried] = vi.mocked(buddyMock.chat).mock.calls;
+    expect(retried[1]).toEqual(first[1]);
+    expect(retried[1]).toEqual([expect.objectContaining({ role: 'user', content: question })]);
+    expect(container.querySelectorAll('.message')).toHaveLength(2);
     expect(container.textContent).toContain('Regenerated answer');
+    expect(container.querySelector('.diagram-error')).toBeNull();
+    expect(container.querySelector('.geometry-right-angle')).toBeTruthy();
+    for (const text of ['3', '4', '5', '90°', '36.87°', '53.13°']) {
+      expect([...container.querySelectorAll('.geometry-label')].map(label => label.textContent)).toContain(text);
+    }
   });
 
   it('edits a user message and re-runs the conversation from that point', async () => {

@@ -45,7 +45,7 @@ export default function App() {
     setConfirmQuit(false);
     if (isNew) {
       setDraft('');
-      attachments.clearImages();
+      attachments.clear();
     }
   });
   const attachments = useAttachments(activity, async () => {
@@ -133,18 +133,19 @@ export default function App() {
     api.cancel();
   }
 
-  /** Runs a chat turn and puts the question (and its images) back in the composer if it produced no reply. */
+  /** Puts the question and attachments back in the composer if the turn produced no reply. */
   async function runAndRestore(turn: Promise<Restore | undefined>) {
     const restore = await turn;
     if (!restore) return;
     setDraft(current => current || restore.text);
     if (restore.images) attachments.restoreImages(restore.images);
+    if (restore.documents) attachments.restoreFiles(restore.documents);
   }
 
-  /** Sends the composer text together with the images waiting above it. */
+  /** Sends the composer text together with its pending attachments. */
   function send(text: string, search = false) {
     if (!conversations.ready) return;
-    void runAndRestore(chat.send(text, search, attachments.images));
+    void runAndRestore(chat.send(text, search, attachments.images, attachments.files));
   }
 
   async function runExclusive(work: () => Promise<void>) {
@@ -355,17 +356,6 @@ export default function App() {
                   >{starter.label}<span aria-hidden="true">↗</span></button>
                 ))}
               </div>
-              {(attachments.files.length > 0 || attachments.images.length > 0) && (
-                <button
-                  className="secondary"
-                  disabled={busy}
-                  onClick={() => send(attachments.files.length
-                    ? 'Summarize the attached files and highlight the main findings.'
-                    : 'Describe the attached images and point out anything notable, including any text, data, or charts.')}
-                >
-                  Summarize attachments
-                </button>
-              )}
             </div>
           )}
           onRetry={id => void runAndRestore(chat.regenerate(id))}
@@ -396,7 +386,7 @@ export default function App() {
         onStop={stopActiveWork}
         onAttach={files => void attachments.attach(files)}
         onCapture={() => void api.captureRegion().catch(err => setError(errorText(err)))}
-        onRemoveFile={name => void runExclusive(() => attachments.remove(name))}
+        onRemoveFile={id => void runExclusive(() => attachments.remove(id))}
         onClipboard={() => void askClipboard()}
         onExport={() => downloadMarkdown(chat.messages, conversations.title)}
         onNewChat={() => void newChat()}

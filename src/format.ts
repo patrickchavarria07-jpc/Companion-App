@@ -18,6 +18,7 @@ export function toStored(message: ChatMessage): StoredMessage {
     ...(message.search ? { search: true } : {}),
     content: message.content,
     ...(message.sources?.length ? { sources: message.sources } : {}),
+    ...(message.documents?.length ? { documents: message.documents } : {}),
     ...(message.images?.length
       ? { images: message.images.map(({ name, width, height }) => ({ name, width, height })) }
       : {}),
@@ -29,6 +30,7 @@ function formatMarkdownExport(messages: ChatMessage[], title = appName + ' conve
   for (const message of messages) {
     lines.push(message.role === 'user' ? '## You' : '## ' + appName, '');
     message.images?.forEach(image => lines.push(`*[Image: ${image.name}]*`, ''));
+    message.documents?.forEach(file => lines.push(`*[Document: ${file.name}]*`, ''));
     lines.push(message.content);
     if (message.sources?.length) {
       lines.push('', '### Web sources');

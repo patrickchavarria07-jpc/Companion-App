@@ -27,7 +27,7 @@ const buddy: Buddy = {
     ipcRenderer.on(channel, listener);
     return () => ipcRenderer.removeListener(channel, listener);
   },
-  remove: name => ipcRenderer.invoke('buddy:remove', name),
+  remove: id => ipcRenderer.invoke('buddy:remove', id),
   chat: (id, messages, search) => ipcRenderer.invoke('buddy:chat', id, messages, search),
   cancel: () => ipcRenderer.send('buddy:cancel'),
   conversations: () => ipcRenderer.invoke('buddy:conversations'),

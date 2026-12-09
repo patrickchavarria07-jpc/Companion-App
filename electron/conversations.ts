@@ -4,8 +4,8 @@ import { createHash, randomUUID } from 'node:crypto';
 import { join } from 'node:path';
 import { isRecord, limits } from './validation';
 import {
-  conversationTitle, imageLimits, isConversationId, maxTitleLength,
-  type Conversation, type ConversationIndex, type ConversationSummary, type HistoryAttachment,
+  conversationTitle, imageLimits, isConversationId, maxDocumentNameLength, maxTitleLength,
+  type Attachment, type Conversation, type ConversationIndex, type ConversationSummary, type HistoryAttachment,
   type StoredImage, type StoredMessage, type WebSource,
 } from '../shared/protocol';
 
@@ -53,7 +53,7 @@ function cleanTitle(value: unknown): string {
 
 function parseMessage(value: unknown): StoredMessage | undefined {
   if (!isRecord(value)) return undefined;
-  const { id, role, content, sources, images, search } = value;
+  const { id, role, content, sources, images, documents, search } = value;
   if ((role !== 'user' && role !== 'assistant') || typeof content !== 'string' ||
       content.length > (role === 'assistant' ? limits.streamCharacters : maxContent)) return undefined;
   const safeId = typeof id === 'string' && id.length <= 100 ? id : randomUUID();
@@ -69,8 +69,12 @@ function parseMessage(value: unknown): StoredMessage | undefined {
     if (!safeSources.length) safeSources = undefined;
   }
   const safeImages = role === 'user' ? parseImages(images) : undefined;
+  const safeDocuments = role === 'user' && Array.isArray(documents)
+    ? documents.map(parseMessageDocument).filter((item): item is Attachment => Boolean(item)).slice(0, maxAttachments)
+    : [];
   return {
     id: safeId, role, content, ...(role === 'user' && search === true ? { search: true } : {}), ...(safeSources ? { sources: safeSources } : {}), ...(safeImages ? { images: safeImages } : {}),
+    ...(safeDocuments.length ? { documents: safeDocuments } : {}),
   };
 }
 
@@ -85,13 +89,19 @@ function parseImages(value: unknown): StoredImage[] | undefined {
   return images.length ? images : undefined;
 }
 
-function parseAttachment(value: unknown): HistoryAttachment | undefined {
+function parseAttachment(value: unknown, nameLimit = maxName): HistoryAttachment | undefined {
   if (!isRecord(value)) return undefined;
   const { name, characters, excerpted, kind } = value;
   // Images used to be listed as attachments; they now live on the message they were sent with.
-  if (kind === 'image' || typeof name !== 'string' || !name.trim() || name.length > maxName) return undefined;
+  if (kind === 'image' || typeof name !== 'string' || !name.trim() || name.length > nameLimit) return undefined;
   const chars = typeof characters === 'number' && Number.isFinite(characters) && characters >= 0 ? Math.floor(characters) : 0;
   return { name: name.trim(), characters: chars, ...(excerpted === true ? { excerpted: true } : {}) };
+}
+
+function parseMessageDocument(value: unknown): Attachment | undefined {
+  if (!isRecord(value) || !isConversationId(value.id)) return undefined;
+  const document = parseAttachment(value, maxDocumentNameLength);
+  return document && { ...document, id: value.id };
 }
 
 function parseContent(value: Record<string, unknown>) {
@@ -99,7 +109,7 @@ function parseContent(value: Record<string, unknown>) {
     ? value.messages.map(parseMessage).filter((message): message is StoredMessage => Boolean(message)).slice(-maxMessages)
     : [];
   const attachments = Array.isArray(value.attachments)
-    ? value.attachments.map(parseAttachment).filter((item): item is HistoryAttachment => Boolean(item)).slice(0, maxAttachments)
+    ? value.attachments.map(item => parseAttachment(item)).filter((item): item is HistoryAttachment => Boolean(item)).slice(0, maxAttachments)
     : [];
   return { messages, attachments };
 }

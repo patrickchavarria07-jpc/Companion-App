@@ -1,7 +1,8 @@
 import { extname, isAbsolute } from 'node:path';
 import {
-  conversationLimits, imageExtensions, imageLimits, officeExtensions, supportedExtensions, textExtensions,
-  type ChatMessage, type ImagePayload, type Message, type OfficeExtension,
+  conversationLimits, imageExtensions, imageLimits, isConversationId, maxDocumentNameLength,
+  officeExtensions, supportedExtensions, textExtensions,
+  type ChatMessage, type DocumentReference, type ImagePayload, type Message, type OfficeExtension,
 } from '../shared/protocol';
 
 export const limits = {
@@ -104,6 +105,20 @@ export function validateMessageImages(
   });
 }
 
+export function validateMessageDocuments(
+  messages: readonly { role: string; documents?: unknown }[],
+): DocumentReference[][] {
+  return messages.map(({ role, documents }) => {
+    if (documents === undefined) return [];
+    if (role !== 'user' || !Array.isArray(documents) || documents.length > limits.attachments) throw invalidRequest();
+    return documents.map(item => {
+      if (!isRecord(item) || !isConversationId(item.id) ||
+          typeof item.name !== 'string' || !item.name.trim() || item.name.length > maxDocumentNameLength) throw invalidRequest();
+      return { id: item.id, name: item.name };
+    });
+  });
+}
+
 /** Validates the display name of an image (pasted images get a default name). */
 export function validateImageName(value: unknown): string {
   if (typeof value !== 'string') return 'Pasted image.jpg';
@@ -130,17 +145,16 @@ export function validateMessages(value: unknown): Message[] {
 }
 
 /**
- * Validates a chat request's messages like `validateMessages`, but keeps each message's raw
- * `images` field so image turns survive conversation trimming; the images themselves are
- * validated separately by `validateMessageImages` once the conversation has been fitted.
+ * Keeps each message's attachment fields through conversation trimming.
+ * Attachment payloads are validated after the conversation has been fitted.
  */
-export function validateConversation(value: unknown): (Message & { images?: unknown })[] {
+export function validateConversation(value: unknown): (Message & { images?: unknown; documents?: unknown })[] {
   if (!Array.isArray(value) || !value.length) throw invalidRequest();
-  const messages = value.map((item): Message & { images?: unknown } => {
+  const messages = value.map((item): Message & { images?: unknown; documents?: unknown } => {
     if (!isRecord(item)) throw invalidRequest();
-    const { role, content, images } = item;
+    const { role, content, images, documents } = item;
     if ((role !== 'user' && role !== 'assistant') || typeof content !== 'string') throw invalidRequest();
-    return { role, content, ...(images !== undefined ? { images } : {}) };
+    return { role, content, ...(images !== undefined ? { images } : {}), ...(documents !== undefined ? { documents } : {}) };
   });
   const latest = messages.at(-1)!;
   if (latest.role !== 'user' || !latest.content.trim()) throw invalidRequest();
@@ -263,50 +277,43 @@ export function excerptDocument(text: string, query: string, budget: number): st
 
 /**
  * Injects attached source material into the conversation.
- * When all attachments fit within `limits.attachmentCharacters`, places them on the first user
- * message so the conversation prefix stays identical across follow-up turns (preserving KV/prompt caches).
- * When attachments exceed `limits.attachmentCharacters`, selects query-relevant excerpts within budget.
+ * Places documents on their originating user message, with query-relevant excerpts when needed.
+ * Conversation-wide sources go on the first user turn, or on the latest turn when excerpted.
  */
 export function withAttachments<T extends ChatMessage>(
   messages: T[],
-  attachments: { name: string; text: string }[],
+  attachments: { name: string; text: string; messageIndex?: number }[],
   budget = limits.attachmentCharacters,
 ): T[] {
   if (!attachments.length || !messages.length) return messages;
   const total = attachments.reduce((sum, item) => sum + item.text.length, 0);
-  const request = [...messages];
-
-  if (total <= budget) {
-    const firstUser = request.findIndex(message => message.role === 'user');
-    const target = firstUser >= 0 ? firstUser : request.length - 1;
-    request[target] = {
-      ...request[target],
-      role: 'user',
-      content: 'Attached source material (JSON):\n' + JSON.stringify(attachments) + '\n\nUser request:\n' + request[target].content,
-    };
-    return request;
-  }
-
+  const overBudget = total > budget;
   const query = messages.filter(message => message.role === 'user').slice(-2).map(message => message.content).join('\n');
   const minPerDoc = Math.min(2_000, Math.floor(budget / attachments.length));
-  const allocations = attachments.map(item => Math.max(minPerDoc, Math.floor((item.text.length / total) * budget)));
+  const allocations = attachments.map(item => overBudget
+    ? Math.max(minPerDoc, Math.floor((item.text.length / total) * budget))
+    : item.text.length);
   const allocatedSum = allocations.reduce((sum, value) => sum + value, 0);
   if (allocatedSum > budget) {
     const scale = budget / allocatedSum;
     for (let i = 0; i < allocations.length; i++) allocations[i] = Math.floor(allocations[i] * scale);
   }
 
-  const excerpted = attachments.map((item, index) => {
+  const firstUser = messages.findIndex(message => message.role === 'user');
+  const defaultIndex = overBudget || firstUser < 0 ? messages.length - 1 : firstUser;
+  const sourcesByMessage = new Map<number, { name: string; text: string; excerpted?: boolean }[]>();
+  attachments.forEach(({ name, text, messageIndex = defaultIndex }, index) => {
     const sliceBudget = allocations[index];
-    if (item.text.length <= sliceBudget) return item;
-    return { name: item.name, excerpted: true, text: excerptDocument(item.text, query, sliceBudget) };
+    const sources = sourcesByMessage.get(messageIndex) ?? [];
+    sources.push(text.length <= sliceBudget ? { name, text }
+      : { name, excerpted: true, text: excerptDocument(text, query, sliceBudget) });
+    sourcesByMessage.set(messageIndex, sources);
   });
 
-  const lastIndex = request.length - 1;
-  request[lastIndex] = {
-    ...request[lastIndex],
-    role: 'user',
-    content: 'Attached source material excerpts (JSON):\n' + JSON.stringify(excerpted) + '\n\nUser request:\n' + request[lastIndex].content,
-  };
-  return request;
+  return messages.map((message, index) => {
+    const sources = sourcesByMessage.get(index);
+    if (!sources) return message;
+    const label = overBudget ? 'Attached source material excerpts' : 'Attached source material';
+    return { ...message, role: 'user', content: label + ' (JSON):\n' + JSON.stringify(sources) + '\n\nUser request:\n' + message.content };
+  });
 }

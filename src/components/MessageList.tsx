@@ -157,8 +157,8 @@ export function MessageList({ messages, answer, busy, turnId, revealSpeed, motio
   function saveEdit(id: string) {
     if (busy) return;
     const next = editText.trim();
-    const hasImages = Boolean(messages.find(message => message.id === id)?.images?.length);
-    if (!next && !hasImages) return;
+    const message = messages.find(item => item.id === id);
+    if (!next && !message?.images?.length && !message?.documents?.length) return;
     cancelEdit();
     onResend(id, next);
   }
@@ -235,6 +235,15 @@ export function MessageList({ messages, answer, busy, turnId, revealSpeed, motio
             </div>
           </div>
           {!!message.images?.length && <MessageImages images={message.images} onOpen={image => setPreviewId(image.id)} />}
+          {!!message.documents?.length && (
+            <div className="attachments" aria-label="Documents sent with this message">
+              {message.documents.map(file => (
+                <div className="attachment" key={file.id}>
+                  <span title={file.name}>📄 {file.name}{file.excerpted ? ' (excerpts)' : ''}</span>
+                </div>
+              ))}
+            </div>
+          )}
           {message.id === endingId ? (
             /*
              * The committed copy of the reply being revealed: the reveal is painted here, in the
@@ -242,7 +251,7 @@ export function MessageList({ messages, answer, busy, turnId, revealSpeed, motio
              * committed copy occupying its full height and drawing the reveal underneath it put the
              * new text below a blank gap, which then jumped shut when the hand-off finished.
              */
-            <Markdown text={visibleAnswer} interceptsRequested={requestsPlotIntercepts(messages.slice(0, index).reverse().find(item => item.role === 'user')?.content ?? '')} asymptotesRequested={requestsPlotAsymptotes(messages.slice(0, index).reverse().find(item => item.role === 'user')?.content ?? '')} drawingRequest={messages.slice(0, index).reverse().find(item => item.role === 'user')?.content} />
+            <Markdown text={visibleAnswer} streaming={streaming} interceptsRequested={requestsPlotIntercepts(messages.slice(0, index).reverse().find(item => item.role === 'user')?.content ?? '')} asymptotesRequested={requestsPlotAsymptotes(messages.slice(0, index).reverse().find(item => item.role === 'user')?.content ?? '')} drawingRequest={messages.slice(0, index).reverse().find(item => item.role === 'user')?.content} />
           ) : message.role === 'user' && editingId === message.id ? (
             <div className="edit-box">
               <textarea
@@ -264,7 +273,7 @@ export function MessageList({ messages, answer, busy, turnId, revealSpeed, motio
                 <button
                   type="button"
                   className="secondary"
-                  disabled={busy || (!editText.trim() && !message.images?.length)}
+                  disabled={busy || (!editText.trim() && !message.images?.length && !message.documents?.length)}
                   onClick={() => saveEdit(message.id)}
                 >
                   Update
@@ -296,7 +305,7 @@ export function MessageList({ messages, answer, busy, turnId, revealSpeed, motio
       {visibleAnswer && !endingId && (
         <article className={'message assistant' + (streaming ? ' streaming' : '')}>
           <strong>{appName}</strong>
-          <Markdown text={visibleAnswer} streaming={streaming} interceptsRequested={requestsPlotIntercepts([...messages].reverse().find(item => item.role === 'user')?.content ?? '')} asymptotesRequested={requestsPlotAsymptotes([...messages].reverse().find(item => item.role === 'user')?.content ?? '')} drawingRequest={[...messages].reverse().find(item => item.role === 'user')?.content} />
+          <Markdown text={visibleAnswer} streaming={busy || streaming} interceptsRequested={requestsPlotIntercepts([...messages].reverse().find(item => item.role === 'user')?.content ?? '')} asymptotesRequested={requestsPlotAsymptotes([...messages].reverse().find(item => item.role === 'user')?.content ?? '')} drawingRequest={[...messages].reverse().find(item => item.role === 'user')?.content} />
         </article>
       )}
       {preview?.url && <Lightbox image={preview} onClose={() => setPreviewId(undefined)} />}

@@ -123,4 +123,46 @@ describe('the reveal hand-off only touches the reply it belongs to', () => {
     expect(list.bodies()).toEqual(['hello', longTail]);
     await list.unmount();
   });
+
+  it('shows a pending diagram during a pause in the stream and through the committed reveal', async () => {
+    const messages = [user('u', 'Plot a triangle with vertices A(0,0), B(4,0), and C(0,3).')];
+    const partial = '```agila-diagram\n{"type":"geometry","polygons":[';
+    const full = partial + '{"vertices":[[0,0],[4,0],[0,3]]}]}\n```';
+    const list = await mount(messages);
+    try {
+      await list.render({ busy: true, answer: partial });
+      await act(async () => { stepFrames(200); });
+      expect(list.node.querySelector('.diagram-pending')?.textContent).toBe('Drawing diagram…');
+      expect(list.node.querySelector('.diagram-error')).toBeNull();
+
+      await list.render({ busy: true, answer: full });
+      const committed = [...messages, reply('a', full)];
+      await list.render({ messages: committed });
+      expect(list.node.querySelector('.reveal-handoff .diagram-pending')).toBeTruthy();
+      expect(list.node.querySelector('.diagram-error')).toBeNull();
+
+      await act(async () => { stepFrames(300); });
+      expect(list.node.querySelector('[data-message-id="a"] .geometry-polygon')).toBeTruthy();
+      expect(list.node.querySelector('.diagram-pending, .diagram-error')).toBeNull();
+    } finally {
+      await list.unmount();
+    }
+  });
+
+  it('reports incomplete diagram data once the reply is finished', async () => {
+    const messages = [user('u', 'Plot a triangle.')];
+    const incomplete = '```agila-diagram\n{"type":"geometry","polygons":[';
+    const list = await mount(messages);
+    try {
+      await list.render({ busy: true, answer: incomplete });
+      await act(async () => { stepFrames(200); });
+      expect(list.node.querySelector('.diagram-pending')).toBeTruthy();
+
+      await list.render({ messages: [...messages, reply('a', incomplete)] });
+      expect(list.node.querySelector('[data-message-id="a"] .diagram-error')?.textContent).toContain('Diagram contains incomplete or invalid JSON.');
+      expect(list.node.querySelector('.diagram-pending')).toBeNull();
+    } finally {
+      await list.unmount();
+    }
+  });
 });

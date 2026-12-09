@@ -16,8 +16,7 @@ const fresh = (): Current => ({ id: crypto.randomUUID(), createdAt: Date.now(), 
 const signatureOf = (conversation: Conversation) =>
   JSON.stringify([conversation.id, conversation.title, conversation.messages, conversation.attachments]);
 
-function build(current: Current, messages: ChatMessage[], files: Attachment[], restored: HistoryAttachment[] = []): Conversation {
-  const attachedNames = new Set(files.map(file => file.name));
+function build(current: Current, messages: ChatMessage[], restored: HistoryAttachment[] = []): Conversation {
   return {
     version: 2,
     id: current.id,
@@ -25,11 +24,7 @@ function build(current: Current, messages: ChatMessage[], files: Attachment[], r
     createdAt: current.createdAt,
     savedAt: Date.now(),
     messages: messages.map(toStored),
-    attachments: [...files.map(file => ({
-      name: file.name,
-      characters: file.characters,
-      ...(file.excerpted ? { excerpted: true } : {}),
-    })), ...restored.filter(file => !attachedNames.has(file.name))],
+    attachments: restored,
   };
 }
 
@@ -41,7 +36,7 @@ function upsert(list: ConversationSummary[], summary: ConversationSummary) {
 /**
  * Saved conversations: restores the one that was open last on launch, autosaves the open one
  * (debounced, and flushed before switching or unloading), and opens, renames, or deletes others.
- * Attached documents are session-wide and stay attached when switching conversations.
+ * Older conversations can also have document reminders without a message association.
  */
 export function useConversations(options: {
   messages: ChatMessage[];
@@ -57,14 +52,12 @@ export function useConversations(options: {
   const [restored, setRestored] = useState<HistoryAttachment[]>([]);
   const [dismissedMissing, setDismissedMissing] = useState(false);
 
-  const conversation = useMemo(() => build(current, messages, files, restored), [current, messages, files, restored]);
+  const conversation = useMemo(() => build(current, messages, restored), [current, messages, restored]);
   const latest = useRef(conversation);
   const savedSignature = useRef('');
   const writes = useRef(Promise.resolve());
   const restoredRef = useRef(restored);
   restoredRef.current = restored;
-  const filesRef = useRef(files);
-  filesRef.current = files;
   const messagesRef = useRef(messages);
   messagesRef.current = messages;
   const replaceRef = useRef(replaceMessages);
@@ -131,13 +124,11 @@ export function useConversations(options: {
       const cached = imageCache.current.get(loaded.id)?.get(message.id);
       return { ...message, images: cached ?? images.map(image => ({ id: crypto.randomUUID(), ...image })) };
     });
-    const attached = new Set(filesRef.current.map(file => file.name));
-    const missing = loaded.attachments.filter(item => !attached.has(item.name));
-    latest.current = build(next, restoredMessages, filesRef.current, missing);
+    latest.current = build(next, restoredMessages, loaded.attachments);
     savedSignature.current = signatureOf(latest.current);
     setCurrent(next);
     replaceRef.current(restoredMessages);
-    setRestored(missing);
+    setRestored(loaded.attachments);
     setDismissedMissing(false);
   }, []);
 
@@ -193,7 +184,7 @@ export function useConversations(options: {
 
   function startFresh() {
     const next = fresh();
-    latest.current = build(next, [], filesRef.current);
+    latest.current = build(next, []);
     savedSignature.current = signatureOf(latest.current);
     setCurrent(next);
     replaceRef.current([]);
@@ -238,7 +229,7 @@ export function useConversations(options: {
       setList(items => items.map(item => (item.id === id ? summary : item)));
       if (id === current.id) {
         const next = { ...current, title: summary.title };
-        latest.current = build(next, messagesRef.current, filesRef.current, restoredRef.current);
+        latest.current = build(next, messagesRef.current, restoredRef.current);
         savedSignature.current = signatureOf(latest.current);
         setCurrent(next);
       }
@@ -263,6 +254,7 @@ export function useConversations(options: {
 
   // Hide re-attach reminders for documents that have since been attached again.
   const attachedNames = new Set(files.map(file => file.name));
+  messages.forEach(message => message.documents?.forEach(file => attachedNames.add(file.name)));
   const missing = restored.filter(item => !attachedNames.has(item.name));
 
   return {

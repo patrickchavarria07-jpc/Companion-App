@@ -72,6 +72,19 @@ describe('conversation store', () => {
     expect(await loadConversation(id1)).toBeNull();
   });
 
+  it('restores document metadata on the user turn that sent it', async () => {
+    const document = { id: id2, name: 'report.pdf', characters: 90_000, excerpted: true };
+    const saved = conversation(id1, {
+      attachments: [],
+      messages: [
+        { id: 'u1', role: 'user', content: '', documents: [document] },
+        { id: 'a1', role: 'assistant', content: 'Summary.' },
+      ],
+    });
+    await saveConversation(saved);
+    expect(await loadConversation(id1)).toMatchObject({ title: 'report.pdf', messages: saved.messages, attachments: [] });
+  });
+
   it('renames without reordering and falls back to the first question for a blank title', async () => {
     vi.useFakeTimers({ toFake: ['Date'] });
     vi.setSystemTime(5000);

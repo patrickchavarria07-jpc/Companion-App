@@ -106,7 +106,7 @@ const formats: Record<DiagramKind, string> = {
 
 /** Only the selected format travels with a relevant request, never the entire catalog. */
 export function drawingInstructions(kind: DiagramKind): string {
-  return `Optional app drawing capability for this request: emit a fenced ${drawingLanguage} JSON block on its own lines near the relevant explanation. ${formats[kind]} Optional caption <=160 chars. Plain text labels only (no HTML, LaTeX, SVG, URLs or scripts). Figures and graphs are drawn to scale by the app from the numbers you give, so numbers must be real measurements; write a string like "?" for a genuinely unknown length. Stay on the user's topic; never invent a reason to draw. Honor no-diagram/text-only requests. For geometry lessons include a useful diagram; for quizzes use a separate diagram per relevant question and leave unknown answers as ? unless solutions are requested. Keep prose outside the fence; close with three backticks alone.`;
+  return `When drawing, emit a fenced ${drawingLanguage} JSON object with a top-level "type" field near the relevant explanation. ${formats[kind]} Optional caption <=160 chars. Plain text labels only (no HTML, LaTeX, SVG, URLs or scripts). Figures and graphs are drawn to scale by the app from the numbers you give, so numbers must be real measurements; write a string like "?" for a genuinely unknown length. Stay on the user's topic; never invent a reason to draw. Honor no-diagram/text-only requests. For geometry lessons include a useful diagram; for quizzes use a separate diagram per relevant question and leave unknown answers as ? unless solutions are requested. Keep prose outside the fence; close with three backticks alone.`;
 }
 
 function record(value: unknown): value is Record<string, unknown> {

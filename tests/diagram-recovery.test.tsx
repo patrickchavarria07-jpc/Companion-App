@@ -29,6 +29,18 @@ describe('diagram resilience', () => {
   it('never repairs missing geometry or lets dangerous keys through', () => {
     for (const input of ['{"type":"geometry","points":[{"x":0,"y":', '{"type":"geometry","points":[{"x":0,}]}', '{"type":"geometry","points":[{"x":0,"y":1,"onload":"x",}],}']) expect(recoverDrawing(input).drawing).toBeUndefined();
   });
+  it('does not guess the type of ambiguous, unsafe or incomplete data', () => {
+    for (const input of [
+      '{"points":[[0,0],[4,0],[0,3]]}',
+      '{"type":"unknown","segments":[{"from":[0,0],"to":[4,0]}]}',
+      '{"segments":[{"from":[0,0],"to":[4,0],"onload":"x"}]}',
+      '{"segments":[{"from":[0,0],"to":[4,0]}],"href":"x"}',
+      '{"polygons":[{"vertices":[[0,0],[4,0],[0,3]]}]',
+    ]) expect(recoverDrawing(input).drawing).toBeUndefined();
+    const source = '{"segments":[{"from":[0,0],"to":[4,0]}]}';
+    expect(draw('```agila-diagram\n' + source, true)).toContain('Drawing diagram');
+    expect(draw(fence(source))).toContain('Diagram type was inferred from its geometry fields.');
+  });
 });
 
 it('retains valid polygon paint and handles unsupported fill independently of stroke', () => {

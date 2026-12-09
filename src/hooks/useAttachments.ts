@@ -15,9 +15,8 @@ const isImage = (file: File) => isImageName(file.name) || /^image\/(png|jpe?g|we
 
 /**
  * Two kinds of attachments:
- * - documents are extracted through the main process and stay available for the whole session;
- * - images are downscaled here in the sandboxed renderer and wait in the composer until the next
- *   message is sent, then move into that message (see `useChat`).
+ * Documents are extracted in the main process and images are downscaled in the renderer.
+ * Both wait in the composer until they are sent with a message.
  */
 export function useAttachments(activity: Activity, onStart: () => Promise<void> | void) {
   const [files, setFiles] = useState<Attachment[]>([]);
@@ -74,7 +73,7 @@ export function useAttachments(activity: Activity, onStart: () => Promise<void> 
           } else {
             setStatus('Extracting text from ' + file.name + '…');
             const attached = await api.attach(file);
-            if (mounted.current) setFiles(current => [...current.filter(file => file.name !== attached.name), attached]);
+            if (mounted.current) setFiles(current => [...current, attached]);
           }
         } catch (err) {
           const message = errorText(err);
@@ -123,10 +122,10 @@ export function useAttachments(activity: Activity, onStart: () => Promise<void> 
     return true;
   }
 
-  async function remove(name: string) {
+  async function remove(id: string) {
     try {
-      await api.remove(name);
-      setFiles(current => current.filter(file => file.name !== name));
+      await api.remove(id);
+      setFiles(current => current.filter(file => file.id !== id));
     } catch (err) {
       activity.setError(errorText(err));
     }
@@ -145,9 +144,14 @@ export function useAttachments(activity: Activity, onStart: () => Promise<void> 
     }
   }
 
-  /** Called when the pending images were sent: they now belong to the message, so keep their thumbnails. */
-  function clearImages() {
+  /** Moves pending attachments into the sent message. */
+  function clear() {
+    setFiles([]);
     updateImages([]);
+  }
+
+  function restoreFiles(restored: Attachment[]) {
+    setFiles(current => [...restored, ...current]);
   }
 
   /** Puts images back in the composer when the message they were sent with failed. */
@@ -169,6 +173,6 @@ export function useAttachments(activity: Activity, onStart: () => Promise<void> 
 
   return {
     files, images, attaching,
-    attach, attachScreenshot, addClipboardImage, remove, removeImage, clearImages, restoreImages, cancel,
+    attach, attachScreenshot, addClipboardImage, remove, removeImage, clear, restoreFiles, restoreImages, cancel,
   };
 }

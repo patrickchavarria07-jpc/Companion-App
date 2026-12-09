@@ -239,7 +239,7 @@ export type ChatMessage = {
   name?: string;
   toolCallId?: string;
 };
-export type Attachment = { name: string; characters: number; excerpted?: boolean };
+export type Attachment = HistoryAttachment & { id: string };
 
 /** A downscaled JPEG produced by the renderer (or from the OS clipboard) for an image in a message. */
 export type ImagePayload = { mime: 'image/jpeg'; data: Uint8Array; width: number; height: number };
@@ -267,8 +267,12 @@ export type CaptureChannels = {
 /** An image sent as part of a user message. */
 export type MessageImage = ImagePayload & { name: string };
 
-/** A chat turn sent to the main process; user turns may carry the images they were sent with. */
-export type ChatRequestMessage = Message & { images?: MessageImage[] };
+export type DocumentReference = Pick<Attachment, 'id' | 'name'>;
+export const maxDocumentNameLength = 512;
+export const documentSummaryPrompt = 'Summarize the files attached to this message and highlight the main findings.';
+
+/** A chat turn sent to the main process with its images and references to extracted documents. */
+export type ChatRequestMessage = Message & { images?: MessageImage[]; documents?: DocumentReference[] };
 
 /** What is saved on disk about an image in a message (the picture itself stays in memory only). */
 export type StoredImage = { name: string; width: number; height: number };
@@ -308,6 +312,7 @@ export type StoredMessage = {
   content: string;
   sources?: WebSource[];
   images?: StoredImage[];
+  documents?: Attachment[];
 };
 
 /** One saved conversation (`conversations/c-<id>.json` in userData). */
@@ -342,10 +347,14 @@ export const maxTitleLength = 80;
 export const isConversationId = (value: unknown): value is string =>
   typeof value === 'string' && /^[A-Za-z0-9-]{1,64}$/.test(value);
 
-/** Derives a short conversation title from its first user message (or the first image it was sent with). */
-export function conversationTitle(messages: readonly (Message & { images?: readonly { name: string }[] })[]): string {
+/** Derives a short conversation title from its first user message or attachment. */
+export function conversationTitle(messages: readonly (Message & {
+  images?: readonly { name: string }[];
+  documents?: readonly { name: string }[];
+})[]): string {
   const user = messages.find(message => message.role === 'user');
-  const first = user?.content.replace(/\s+/g, ' ').trim() || (user?.images?.length ? 'Image: ' + user.images[0].name : '');
+  const first = user?.content.replace(/\s+/g, ' ').trim()
+    || user?.documents?.[0]?.name || (user?.images?.length ? 'Image: ' + user.images[0].name : '');
   if (!first) return 'New chat';
   return first.length > 60 ? first.slice(0, 59).trimEnd() + '…' : first;
 }
@@ -389,7 +398,7 @@ export interface Buddy {
   clipboardImage(): Promise<ImagePayload | null>;
   captureRegion(): Promise<void>;
   onCaptureImage(callback: (png: Uint8Array) => void): () => void;
-  remove(name: string): Promise<void>;
+  remove(id: string): Promise<void>;
   chat(id: string, messages: ChatRequestMessage[], search?: boolean): Promise<ChatResult>;
   cancel(): void;
   /** Lists saved conversations (newest first) and which one was open last. */

@@ -494,9 +494,9 @@ handle('buddy:attach', async input => {
     if (extraction === controller) extraction = undefined;
   }
 });
-handle('buddy:remove', name => {
-  if (typeof name !== 'string') throw new Error('Invalid request.');
-  attachments.remove(name);
+handle('buddy:remove', id => {
+  if (!isRequestId(id)) throw new Error('Invalid request.');
+  attachments.remove(id);
 });
 handle('buddy:chat', async (id, input, search = false): Promise<ChatResult> => {
   if (!isRequestId(id) || typeof search !== 'boolean') throw new Error('Invalid chat request.');
@@ -507,6 +507,7 @@ handle('buddy:chat', async (id, input, search = false): Promise<ChatResult> => {
   let reply = '';
   let sources: ChatResult['sources'];
   let trimmed = 0;
+  let latestDocumentIds: string[] = [];
   try {
     const settings = await getSettings();
     const key = await getKey(settings.provider);
@@ -523,6 +524,7 @@ handle('buddy:chat', async (id, input, search = false): Promise<ChatResult> => {
     });
     sources = prepared.sources;
     trimmed = prepared.trimmed;
+    latestDocumentIds = prepared.latestDocumentIds;
     controller.signal.throwIfAborted();
     const usage = await streamReply({ ...settings, systemPrompt: prepared.systemPrompt }, key, prepared.request, {
       signal: controller.signal,
@@ -543,6 +545,7 @@ handle('buddy:chat', async (id, input, search = false): Promise<ChatResult> => {
       error: error instanceof Error ? error.message : 'Could not complete the request.',
     };
   } finally {
+    if (started === session && reply.trim() && latestDocumentIds.length) attachments.markSent(latestDocumentIds);
     if (stream === controller) stream = undefined;
   }
 });

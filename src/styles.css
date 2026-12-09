@@ -369,6 +369,7 @@ textarea { resize: vertical; }
 .attachment { display: inline-flex; align-items: center; max-width: 100%; border-radius: 6px; font-size: 11px; background: var(--chip-bg); padding: 2px 4px 2px 7px; }
 .attachment span { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 .attachment button, .reset { background: transparent; color: var(--muted); border: 0; }
+.summarize-attachments { margin-bottom: 5px; }
 .reset { margin-top: 5px; font-size: 11px; padding: 2px 0; text-decoration: underline; }
 .notice { display: flex; align-items: center; justify-content: space-between; gap: 8px; flex-wrap: wrap; padding: 7px 12px; border-bottom: 1px solid var(--edge); background: var(--positive-surface); font-size: 11px; flex: none; }
 .notice button { background: transparent; color: var(--muted); border: 0; text-decoration: underline; font-size: 11px; }

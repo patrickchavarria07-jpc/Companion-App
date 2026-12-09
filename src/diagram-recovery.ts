@@ -6,6 +6,14 @@ import { geometryColor } from '../shared/geometry';
 const optionalPaint = z.string().refine(geometryColor);
 const polygonStyles = z.object({ fill: optionalPaint.optional(), stroke: optionalPaint.refine(value => value.trim().toLowerCase() !== 'none').optional() }).passthrough();
 const record = (value: unknown): value is Record<string, unknown> => !!value && typeof value === 'object' && !Array.isArray(value);
+const geometryFields = new Set(['viewport', 'polygons', 'segments', 'circles', 'points', 'caption']);
+
+function hasGeometryFields(value: Record<string, unknown>): boolean {
+  // Points alone can also describe a sampled plot. Require a geometry-specific field.
+  return Object.keys(value).every(key => geometryFields.has(key)) && (
+    record(value.viewport) || [value.polygons, value.segments, value.circles].some(items => Array.isArray(items) && items.length > 0)
+  );
+}
 
 /** Reject truncated object/array/string structures; recovery may fix syntax, not invent contents. */
 function structurallyComplete(source: string): boolean {
@@ -27,7 +35,7 @@ function structurallyComplete(source: string): boolean {
   return !inString && stack.length === 0;
 }
 
-/** Strict parse first; repair only a completed fence, then run the same semantic/security validator. */
+/** Strict parse first. Recover only a completed fence, then validate the result as usual. */
 export function recoverDrawing(source: string): { drawing?: Drawing; notices: string[] } {
   const strict = parseDrawing(source);
   if (strict) return { drawing: strict, notices: [] };
@@ -43,6 +51,8 @@ export function recoverDrawing(source: string): { drawing?: Drawing; notices: st
     } catch { return { notices: [] }; }
   }
   if (!record(value)) return { notices: [] };
+  const inferredType = !Object.hasOwn(value, 'type') && hasGeometryFields(value);
+  if (inferredType) value.type = 'geometry';
   let ignoredStyle = false;
   if (value.type === 'geometry' && Array.isArray(value.polygons)) {
     value.polygons = value.polygons.map(polygon => {
@@ -55,5 +65,9 @@ export function recoverDrawing(source: string): { drawing?: Drawing; notices: st
   }
   const drawing = parseDrawing(JSON.stringify(value));
   if (!drawing) return { notices: [] };
-  return { drawing, notices: [repaired && 'Diagram JSON was repaired; check its details.', ignoredStyle && 'Unsupported diagram color was replaced with the theme default.'].filter((text): text is string => Boolean(text)) };
+  const notices: string[] = [];
+  if (repaired) notices.push('Diagram JSON was repaired; check its details.');
+  if (inferredType) notices.push('Diagram type was inferred from its geometry fields.');
+  if (ignoredStyle) notices.push('Unsupported diagram color was replaced with the theme default.');
+  return { drawing, notices };
 }

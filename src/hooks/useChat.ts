@@ -1,7 +1,7 @@
 import { useEffect, useRef, useState } from 'react';
 import { selectRecentImages } from '../../shared/images';
 import {
-  fitConversation, type ChatRequestMessage, type ImagePayload, type Settings, type Usage, type WebSource,
+  documentSummaryPrompt, fitConversation, type Attachment, type ChatRequestMessage, type ImagePayload, type Settings, type Usage, type WebSource,
 } from '../../shared/protocol';
 import { api, errorText, providerNames } from '../api';
 import type { AttachedImage, ChatMessage } from '../types';
@@ -10,7 +10,7 @@ import type { Activity } from './useActivity';
 type ActiveRequest = { id: string; text: string; stopped: boolean };
 
 /** What to put back in the composer when a turn produced no reply. */
-export type Restore = { text: string; images?: AttachedImage[] };
+export type Restore = { text: string; images?: AttachedImage[]; documents?: Attachment[] };
 
 /** Sent in place of an empty question when a message is only images. */
 const imageOnlyPrompt = 'Describe the attached image(s).';
@@ -23,15 +23,16 @@ const imageOnlyPrompt = 'Describe the attached image(s).';
 function toRequest(messages: ChatMessage[]): ChatRequestMessage[] {
   const payloads = messages.map(message => message.images?.flatMap(image => (image.payload ? [image.payload] : [])));
   const included = selectRecentImages<ImagePayload>(payloads);
-  return messages.map(({ role, content, images = [] }) => {
+  return messages.map(({ role, content, images = [], documents = [] }) => {
     const sent = images.filter(image => image.payload && included.has(image.payload));
     const left = images.filter(image => !sent.includes(image));
-    let text = content || (images.length ? imageOnlyPrompt : '');
+    let text = content || (documents.length ? documentSummaryPrompt : images.length ? imageOnlyPrompt : '');
     if (left.length) text += `\n\n[Image(s) not included in this request: ${left.map(image => image.name).join(', ')}]`;
     return {
       role,
       content: text,
       ...(sent.length ? { images: sent.map(image => ({ ...image.payload!, name: image.name })) } : {}),
+      ...(documents.length ? { documents: documents.map(({ id, name }) => ({ id, name })) } : {}),
     };
   });
 }
@@ -81,7 +82,7 @@ export function useChat(activity: Activity, settings: Settings | undefined, onTu
   async function runTurn(conversation: ChatMessage[], search: boolean, isNew = false): Promise<Restore | undefined> {
     const { pending, setBusy, setError } = activity;
     const last = conversation.at(-1);
-    if ((!last?.content.trim() && !last?.images?.length) || pending.current) return undefined;
+    if (!last || (!last.content.trim() && !last.images?.length && !last.documents?.length) || pending.current) return undefined;
     if (search && settings?.searchKeySource === 'none') {
       setError('Add a Tavily API key in Settings before using Web search.');
       return undefined;
@@ -135,7 +136,7 @@ export function useChat(activity: Activity, settings: Settings | undefined, onTu
         setMessages([...conversation, { id: crypto.randomUUID(), role: 'assistant', content: active.text, sources }]);
       } else if (failed || active.stopped) {
         setMessages(previous);
-        if (isNew) restore = { text: last.content, images: last.images };
+        if (isNew) restore = { text: last.content, images: last.images, documents: last.documents };
       }
       request.current = null;
       pending.current = false;
@@ -152,12 +153,13 @@ export function useChat(activity: Activity, settings: Settings | undefined, onTu
     return restore;
   }
 
-  /** Sends a new message with any images waiting in the composer. */
-  function send(text: string, search = false, images: AttachedImage[] = []) {
+  /** Sends a new message with the attachments waiting in the composer. */
+  function send(text: string, search = false, images: AttachedImage[] = [], documents: Attachment[] = []) {
     const trimmed = text.trim();
-    if ((!trimmed && !images.length) || activity.pending.current) return Promise.resolve(undefined);
+    if ((!trimmed && !images.length && !documents.length) || activity.pending.current) return Promise.resolve(undefined);
     const user: ChatMessage = {
       id: crypto.randomUUID(), role: 'user', content: trimmed, search, ...(images.length ? { images } : {}),
+      ...(documents.length ? { documents } : {}),
     };
     return runTurn([...messages, user], search, true);
   }
@@ -174,7 +176,7 @@ export function useChat(activity: Activity, settings: Settings | undefined, onTu
   function resend(id: string, text: string) {
     const next = text.trim();
     const index = messages.findIndex(message => message.id === id);
-    if (index < 0 || messages[index].role !== 'user' || (!next && !messages[index].images?.length)) {
+    if (index < 0 || messages[index].role !== 'user' || (!next && !messages[index].images?.length && !messages[index].documents?.length)) {
       return Promise.resolve(undefined);
     }
     const edited: ChatMessage = { ...messages[index], content: next };
