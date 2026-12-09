@@ -6,7 +6,7 @@ import { buildSearchQuery, searchWeb, type SearchResult } from './web-search';
 
 export type SearchRunner = (query: string, signal: AbortSignal) => Promise<SearchResult[]>;
 
-export type PreparedChat = {
+type PreparedChat = {
   request: RequestMessage[];
   systemPrompt: string;
   sources?: WebSource[];

@@ -1,7 +1,7 @@
 import { afterEach, describe, expect, it, vi } from 'vitest';
 import { calculatorName, calculatorSchema, runCalculator, toolExpression } from '../electron/calculator';
 import { buildRequest, streamReply } from '../electron/provider';
-import { calculateExpression, formatNumber } from '../shared/expression';
+import { calculateExpression, compileExpression, formatNumber } from '../shared/expression';
 import type { Message, Provider } from '../shared/protocol';
 
 const messages: Message[] = [{ role: 'user', content: 'What is 15% of 340, plus 12.5% of 880?' }];
@@ -22,6 +22,11 @@ function streamOf(chunks: string[], contentType = 'text/event-stream', status = 
 afterEach(() => { vi.unstubAllGlobals(); });
 
 describe('calculateExpression', () => {
+  it('rejects malformed decimals and accepts multiplication after a variable', () => {
+    expect(calculateExpression('1..2').ok).toBe(false);
+    expect(compileExpression('x(x+1)')?.evaluate(3)).toBe(12);
+  });
+
   it('evaluates the arithmetic a small model gets wrong', () => {
     expect(calculateExpression('0.15*340 + 0.125*880')).toEqual({ ok: true, value: 161, text: '161' });
     expect(calculateExpression('2 + 3 * 4')).toMatchObject({ ok: true, value: 14 });
@@ -54,6 +59,13 @@ describe('calculateExpression', () => {
     expect(calculateExpression('2 +').ok).toBe(false);
     // The calculator answers a question; it does not draw a curve.
     expect(calculateExpression('x'.repeat(201)).ok).toBe(false);
+  });
+
+  it('rejects adjacent numbers, undefined intermediate results, and unsafe integer arithmetic', () => {
+    for (const input of ['1 2', '(1/0)^0', '9007199254740992+1']) {
+      expect(calculateExpression(input).ok).toBe(false);
+    }
+    expect(calculateExpression('9007199254740990+1')).toMatchObject({ text: '9007199254740991' });
   });
 
   it('rejects results that are not finite numbers', () => {
@@ -89,6 +101,39 @@ describe('calculator tool', () => {
 });
 
 describe('provider calculator tool', () => {
+  it('keeps distinct Ollama calculations in a single batch', async () => {
+    const fetchMock = vi.fn<typeof fetch>()
+      .mockResolvedValueOnce(streamOf([JSON.stringify({
+        message: { tool_calls: ['2+2', '3+3'].map(expression => ({
+          function: { name: 'calculate', arguments: { expression } },
+        })) },
+        done: true,
+      }) + '\n'], 'application/x-ndjson'))
+      .mockResolvedValueOnce(streamOf(['{"message":{"content":"Done."},"done":true}\n'], 'application/x-ndjson'));
+    vi.stubGlobal('fetch', fetchMock);
+    await streamReply(settings('ollama'), '', messages, {
+      signal: new AbortController().signal, onText: () => {},
+    });
+    const continuation = JSON.parse(String(fetchMock.mock.calls[1][1]?.body));
+    expect(continuation.messages.filter((message: { role: string }) => message.role === 'tool')
+      .map((message: Message) => JSON.parse(message.content).value)).toEqual([4, 6]);
+  });
+
+  it('applies the response length limit across calculator rounds', async () => {
+    const fetchMock = vi.fn<typeof fetch>()
+      .mockResolvedValueOnce(Response.json({ choices: [{ message: {
+        content: 'a'.repeat(300),
+        tool_calls: [{ id: 'call', function: { name: 'calculate', arguments: '{"expression":"2+2"}' } }],
+      }, finish_reason: 'tool_calls' }] }))
+      .mockResolvedValueOnce(Response.json({ choices: [{ message: { content: 'b'.repeat(300) }, finish_reason: 'stop' }] }));
+    vi.stubGlobal('fetch', fetchMock);
+    const chunks: string[] = [];
+    await expect(streamReply(settings('groq'), key, messages, {
+      signal: new AbortController().signal, onText: text => chunks.push(text), maxOutputCharacters: 400,
+    })).rejects.toThrow('maximum length limit');
+    expect(chunks.join('')).toBe('a'.repeat(300) + 'b'.repeat(100));
+  });
+
   it('is omitted by default and added per provider format on request', () => {
     expect(buildRequest(settings('gemini'), key, messages).body).not.toHaveProperty('tools');
     expect(buildRequest(settings('gemini'), key, messages, process.env, true).body).toMatchObject({

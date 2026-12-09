@@ -122,7 +122,7 @@ describe('general declarative drawings', () => {
     { ...plot, xRange: [-10001, 10001] }, { ...plot, xLabel: '<b>' },
     { ...flow, nodes: [] }, { ...flow, nodes: Array(11).fill({ id: 'a', label: 'A' }) },
     { ...flow, nodes: [{ id: 'a', label: 'A' }, { id: 'a', label: 'B' }] },
-    { ...flow, edges: [{ from: 'a', to: 'missing' }] }, { ...flow, edges: [{ from: 'a', to: 'a' }] },
+    { ...flow, edges: [{ from: 'a', to: 'missing' }] }, { ...flow, edges: [{ from: 'a', to: 'b', label: 'x'.repeat(17) }] },
     { ...flow, edges: Array(17).fill({ from: 'a', to: 'b' }) },
     { ...flow, nodes: [{ id: 'x y', label: 'No' }] },
     { ...flow, edges: [{ from: 'a', to: 'b', onload: 'alert(1)' }] },

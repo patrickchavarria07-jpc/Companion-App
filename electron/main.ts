@@ -1,5 +1,5 @@
 import {
-  app, BrowserWindow, clipboard, dialog, globalShortcut, ipcMain, Menu, screen, shell, Tray,
+  app, autoUpdater as nativeUpdater, BrowserWindow, clipboard, dialog, globalShortcut, ipcMain, Menu, screen, shell, Tray,
 } from 'electron';
 import { realpath } from 'node:fs/promises';
 import { join } from 'node:path';
@@ -50,6 +50,24 @@ let tray: Tray | null = null;
 let currentTheme: Theme = 'default';
 let creating: Promise<void> | undefined;
 let quitting = false;
+let quitRequestId = 0;
+let pendingQuit: { id: number; finish: () => void; timeout: ReturnType<typeof setTimeout> } | undefined;
+
+function quitAfterFlush(finish: () => void) {
+  if (pendingQuit || quitting) return;
+  if (!window || window.isDestroyed() || window.webContents.isCrashed()) {
+    finish();
+    return;
+  }
+  const id = ++quitRequestId;
+  const timeout = setTimeout(() => {
+    if (pendingQuit?.id !== id) return;
+    pendingQuit = undefined;
+    console.warn('Agila: quit cancelled because chat saving did not finish.');
+  }, 10_000);
+  pendingQuit = { id, finish, timeout };
+  window.webContents.send('buddy:beforeQuit', id);
+}
 let expanded = false;
 let anchor = { x: 0, y: 0 };
 let stream: AbortController | undefined;
@@ -76,7 +94,8 @@ function position(open: boolean) {
 
 function anchorFromWindow() {
   if (!window || window.isDestroyed()) return;
-  anchor = anchorFromBounds(window.getBounds(), compact, expanded);
+  const bounds = window.getBounds();
+  anchor = anchorFromBounds(bounds, compact, expanded, screen.getDisplayMatching(bounds).workArea);
 }
 
 function rememberPosition() {
@@ -134,7 +153,7 @@ function updateTrayMenu() {
     },
     {
       label: 'Check for updates',
-      click: () => void checkForUpdates(),
+      click: () => void checkForUpdates().catch(() => {}),
     },
     { type: 'separator' },
     { label: 'Quit ' + appName, click: () => app.quit() },
@@ -377,7 +396,9 @@ handle('buddy:deleteConversation', id => deleteConversation(id));
 handle('buddy:setActiveConversation', id => setActiveConversation(id));
 handle('buddy:checkForUpdates', () => checkForUpdates());
 handle('buddy:downloadUpdate', () => downloadUpdate());
-handle('buddy:installUpdate', () => installUpdate());
+ipcMain.on('buddy:installUpdate', event => {
+  if (trusted(event)) quitAfterFlush(installUpdate);
+});
 handle('buddy:clipboard', () => clipboard.readText('selection') || clipboard.readText());
 handle('buddy:writeClipboard', text => {
   if (typeof text !== 'string') throw new Error('Invalid clipboard text.');
@@ -422,6 +443,13 @@ ipcMain.on('buddy:hide', event => {
   window.hide();
 });
 ipcMain.on('buddy:quit', event => { if (trusted(event)) app.quit(); });
+ipcMain.on('buddy:quitFlushed', (event, id: unknown, saved: unknown) => {
+  const request = pendingQuit;
+  if (!trusted(event) || !request || request.id !== id || typeof saved !== 'boolean') return;
+  clearTimeout(request.timeout);
+  pendingQuit = undefined;
+  if (saved) request.finish();
+});
 ipcMain.on('buddy:cancel', event => {
   if (!trusted(event)) return;
   stream?.abort();
@@ -538,7 +566,18 @@ else {
     startUpdater(() => window);
   });
   app.on('activate', () => summonWindow(true));
-  app.on('before-quit', () => { quitting = true; capture?.abort(); });
+  nativeUpdater.on('before-quit-for-update', () => { quitting = true; });
+  app.on('before-quit', event => {
+    if (!quitting) {
+      event.preventDefault();
+      quitAfterFlush(() => {
+        quitting = true;
+        app.quit();
+      });
+    } else {
+      capture?.abort();
+    }
+  });
   app.on('will-quit', () => globalShortcut.unregisterAll());
   app.on('window-all-closed', () => { if (!tray) app.quit(); });
 }

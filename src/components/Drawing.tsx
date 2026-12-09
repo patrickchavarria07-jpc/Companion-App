@@ -105,6 +105,9 @@ function rectangleProblem(diagram: Extract<Drawing, { type: 'rectangle' }>): str
     }
     return undefined;
   }
+  if (width === undefined && height === undefined && area !== undefined && perimeter !== undefined && perimeter * perimeter < 16 * area) {
+    return 'the perimeter is too short for a rectangle with this area';
+  }
   // One side plus a derived measure: convert the derived one into the missing side and compare.
   const known = width ?? height;
   const knownName = width !== undefined ? 'width' : 'height';
@@ -152,10 +155,9 @@ function scaleNote(diagram: Drawing): string {
       return stated.some(isMeasurement) ? 'Drawn to scale from the given measurements' : 'Schematic · not to scale';
     }
     case 'rectangle': {
-      const stated = [diagram.width, diagram.height, diagram.area, diagram.perimeter];
       const problem = rectangleProblem(diagram);
       if (problem) return `Check these measurements: ${problem}`;
-      return stated.some(isMeasurement) ? 'Drawn to scale from the given measurements' : 'Schematic · not to scale';
+      return rectangleSize(diagram) ? 'Drawn to scale from the given measurements' : 'Schematic · not to scale';
     }
     case 'flowchart': return diagram.direction === 'right' && !horizontalFlowchart(diagram) ? 'Vertical layout for readability' : 'Flowchart';
   }
@@ -471,9 +473,13 @@ function rectangleSize(diagram: Extract<Drawing, { type: 'rectangle' }>): { widt
     const derivedWidth = perimeter / 2 - height;
     return derivedWidth > 0 ? { width: derivedWidth, height } : undefined;
   }
-  // A square from area or perimeter alone is unambiguous.
-  if (area) return { width: Math.sqrt(area), height: Math.sqrt(area) };
-  if (perimeter) return { width: perimeter / 4, height: perimeter / 4 };
+  if (area && perimeter) {
+    const sum = perimeter / 2;
+    const discriminant = sum * sum - 4 * area;
+    if (discriminant < 0) return undefined;
+    const width = (sum + Math.sqrt(discriminant)) / 2;
+    return { width, height: area / width };
+  }
   return undefined;
 }
 

@@ -16,7 +16,8 @@ const fresh = (): Current => ({ id: crypto.randomUUID(), createdAt: Date.now(), 
 const signatureOf = (conversation: Conversation) =>
   JSON.stringify([conversation.id, conversation.title, conversation.messages, conversation.attachments]);
 
-function build(current: Current, messages: ChatMessage[], files: Attachment[]): Conversation {
+function build(current: Current, messages: ChatMessage[], files: Attachment[], restored: HistoryAttachment[] = []): Conversation {
+  const attachedNames = new Set(files.map(file => file.name));
   return {
     version: 2,
     id: current.id,
@@ -24,11 +25,11 @@ function build(current: Current, messages: ChatMessage[], files: Attachment[]): 
     createdAt: current.createdAt,
     savedAt: Date.now(),
     messages: messages.map(toStored),
-    attachments: files.map(file => ({
+    attachments: [...files.map(file => ({
       name: file.name,
       characters: file.characters,
       ...(file.excerpted ? { excerpted: true } : {}),
-    })),
+    })), ...restored.filter(file => !attachedNames.has(file.name))],
   };
 }
 
@@ -54,11 +55,14 @@ export function useConversations(options: {
   const [current, setCurrent] = useState<Current>(fresh);
   const [hydrated, setHydrated] = useState(false);
   const [restored, setRestored] = useState<HistoryAttachment[]>([]);
+  const [dismissedMissing, setDismissedMissing] = useState(false);
 
-  const conversation = useMemo(() => build(current, messages, files), [current, messages, files]);
+  const conversation = useMemo(() => build(current, messages, files, restored), [current, messages, files, restored]);
   const latest = useRef(conversation);
   const savedSignature = useRef('');
   const writes = useRef(Promise.resolve());
+  const restoredRef = useRef(restored);
+  restoredRef.current = restored;
   const filesRef = useRef(files);
   filesRef.current = files;
   const messagesRef = useRef(messages);
@@ -127,12 +131,14 @@ export function useConversations(options: {
       const cached = imageCache.current.get(loaded.id)?.get(message.id);
       return { ...message, images: cached ?? images.map(image => ({ id: crypto.randomUUID(), ...image })) };
     });
-    latest.current = build(next, restoredMessages, filesRef.current);
+    const attached = new Set(filesRef.current.map(file => file.name));
+    const missing = loaded.attachments.filter(item => !attached.has(item.name));
+    latest.current = build(next, restoredMessages, filesRef.current, missing);
     savedSignature.current = signatureOf(latest.current);
     setCurrent(next);
     replaceRef.current(restoredMessages);
-    const attached = new Set(filesRef.current.map(file => file.name));
-    setRestored(loaded.attachments.filter(item => !attached.has(item.name)));
+    setRestored(missing);
+    setDismissedMissing(false);
   }, []);
 
   // Restore the conversation that was open when the app last quit.
@@ -164,7 +170,20 @@ export function useConversations(options: {
     return () => window.clearTimeout(timer);
   }, [conversation, hydrated, onError, persist, sending]);
 
-  // Best-effort flush when the page is being torn down (e.g. before the app quits).
+  useEffect(() => api.onBeforeQuit?.(async () => {
+    try {
+      let snapshot: Conversation;
+      do {
+        snapshot = latest.current;
+        await persist(snapshot);
+      } while (snapshot !== latest.current);
+    } catch (err) {
+      onError('Could not save this chat before quitting. ' + errorText(err));
+      throw err;
+    }
+  }), [persist, onError]);
+
+  // Best-effort flush when the page reloads outside the normal quit flow.
   useEffect(() => {
     if (!hydrated) return;
     const onHide = () => void flush().catch(() => {});
@@ -179,6 +198,7 @@ export function useConversations(options: {
     setCurrent(next);
     replaceRef.current([]);
     setRestored([]);
+    setDismissedMissing(false);
   }
 
   /** Saves the open conversation and starts an empty one. */
@@ -218,7 +238,7 @@ export function useConversations(options: {
       setList(items => items.map(item => (item.id === id ? summary : item)));
       if (id === current.id) {
         const next = { ...current, title: summary.title };
-        latest.current = build(next, messagesRef.current, filesRef.current);
+        latest.current = build(next, messagesRef.current, filesRef.current, restoredRef.current);
         savedSignature.current = signatureOf(latest.current);
         setCurrent(next);
       }
@@ -250,8 +270,8 @@ export function useConversations(options: {
     list,
     currentId: current.id,
     title: conversation.title,
-    missing,
-    dismissMissing: () => setRestored([]),
+    missing: dismissedMissing ? [] : missing,
+    dismissMissing: () => setDismissedMissing(true),
     newChat, open, rename, remove,
   };
 }

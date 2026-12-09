@@ -15,6 +15,7 @@ export function toStored(message: ChatMessage): StoredMessage {
   return {
     id: message.id,
     role: message.role,
+    ...(message.search ? { search: true } : {}),
     content: message.content,
     ...(message.sources?.length ? { sources: message.sources } : {}),
     ...(message.images?.length

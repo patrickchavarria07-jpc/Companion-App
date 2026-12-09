@@ -1,4 +1,5 @@
 import { useEffect, useState } from 'react';
+import { createPortal } from 'react-dom';
 import { api } from '../api';
 import type { AvailableUpdate, UpdateProgress } from '../../shared/protocol';
 
@@ -16,7 +17,7 @@ const starting: UpdateProgress = { percent: 0, bytesPerSecond: 0, transferred: 0
  * The update banner. The main process checks for a release a few seconds after launch and pushes
  * what it finds here; the reader decides when to download and when to restart.
  */
-export function UpdateNotice() {
+export function UpdateNotice({ target }: { target?: HTMLElement | null } = {}) {
   const [phase, setPhase] = useState<Phase>({ kind: 'idle' });
 
   useEffect(() => {
@@ -29,12 +30,13 @@ export function UpdateNotice() {
     return () => { offAvailable(); offProgress(); offReady(); offError(); };
   }, []);
 
-  if (phase.kind === 'idle') return null;
+  if (target === null || phase.kind === 'idle') return null;
+  const render = (notice: React.ReactElement) => target ? createPortal(notice, target) : notice;
 
   if (phase.kind === 'error') {
-    return (
+    return render(
       <div className="notice" role="alert">
-        <span>Could not check for updates: {phase.message}</span>
+        <span>Update failed: {phase.message}</span>
         <button type="button" onClick={() => setPhase({ kind: 'idle' })}>Dismiss</button>
       </div>
     );
@@ -43,14 +45,14 @@ export function UpdateNotice() {
   const { update } = phase;
 
   if (phase.kind === 'downloading') {
-    return (
+    return render(
       <div className="notice" role="status">
         <span>Downloading Agila {update.version} — {phase.progress.percent}%</span>
       </div>
     );
   }
 
-  return (
+  return render(
     <div className="notice" role="status">
       <span>
         {phase.kind === 'ready'
@@ -63,7 +65,9 @@ export function UpdateNotice() {
             type="button"
             onClick={() => {
               setPhase({ kind: 'downloading', update, progress: starting });
-              void api.downloadUpdate();
+              void api.downloadUpdate().catch(error => {
+                setPhase({ kind: 'error', message: error instanceof Error ? error.message : String(error) });
+              });
             }}
           >
             Download

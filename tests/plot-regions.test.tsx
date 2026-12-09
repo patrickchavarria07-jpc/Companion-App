@@ -42,6 +42,11 @@ describe('plot intersections and bounded regions', () => {
     expect(html).not.toContain('<pre>');
   });
 
+  it('keeps a positive near-tangency separate from an actual intersection', () => {
+    const input = { ...plot, curves: [{ expression: 'x^2+1e-9' }, { expression: '0' }] };
+    expect(plotRegions(input, -1, 1, -1, 2).points).toEqual([]);
+  });
+
   it('finds a tangential intersection without inventing a bounded region', () => {
     const tangent: Extract<Drawing, { type: 'plot' }> = { ...plot, curves: [{ expression: '(x-1.003)^2' }, { expression: '0' }] };
     const result = plotRegions(tangent, -2, 6, -8, 32);

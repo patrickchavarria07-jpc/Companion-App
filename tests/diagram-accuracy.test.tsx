@@ -48,6 +48,33 @@ describe('graphing is computed, not sampled by the model', () => {
     expect(sampleCurve(reciprocal, -5, 5, autoYRange([reciprocal], -5, 5)!).length).toBe(2);
   });
 
+  it('keeps steep continuous lines and resolves oscillations missed by the regular grid', () => {
+    const line = sampleCurve(compileExpression('1000*x')!, -1, 1, [-1, 1]);
+    expect(line).toHaveLength(1);
+    expect(line[0].some(point => point.x === 0 && point.y === 0)).toBe(true);
+    const wave = sampleCurve(compileExpression('sin(960*pi*x)')!, 0, 1, [-1, 1]).flat();
+    expect(Math.max(...wave.map(point => point.y))).toBeGreaterThan(0.9);
+    expect(Math.min(...wave.map(point => point.y))).toBeLessThan(-0.9);
+    const [low, high] = autoYRange([compileExpression('100000000+100*x')!], 0, 1)!;
+    expect(high - low).toBeGreaterThanOrEqual(100);
+  });
+
+  it('resolves a right triangle from one side and two angles and flags conflicting input', () => {
+    const resolved = triangleMesh(asTriangle({ type: 'triangle', sides: { a: 3, b: '?', c: '?' }, angles: { A: 30, C: 90 } }))!;
+    expect(resolved.lengths.c).toBeCloseTo(6);
+    expect(resolved.angles.A).toBeCloseTo(30);
+    const conflict = triangleMesh(asTriangle({ type: 'triangle', sides: { a: 3, b: 4, c: '?' }, angles: { A: 45, C: 90 } }))!;
+    expect(conflict.conflict).toContain('angle A');
+  });
+
+  it('treats area-only rectangles as sketches and resolves area plus perimeter', () => {
+    expect(render({ type: 'rectangle', area: 24 })).toContain('Schematic');
+    const html = render({ type: 'rectangle', area: 24, perimeter: 20 });
+    const box = /<rect x="[^"]+" y="[^"]+" width="([^"]+)" height="([^"]+)"/.exec(html)!;
+    expect(Number(box[1]) / Number(box[2])).toBeCloseTo(6 / 4);
+    expect(render({ type: 'rectangle', area: 24, perimeter: 10 })).toContain('perimeter is too short');
+  });
+
   it('fits the y-range to the curve so an asymptote does not flatten it', () => {
     const tan = compileExpression('tan(x)')!;
     const [low, high] = autoYRange([tan], -10, 10)!;
@@ -132,12 +159,7 @@ describe('geometry is drawn to scale from real measurements', () => {
     expect(Number(rect[3]) / Number(rect[4])).toBeCloseTo(4, 2);
   });
 
-  it('draws a square when only the area is known', () => {
-    const html = render({ type: 'rectangle', area: 16 });
-    const rect = /<rect x="([\d.]+)" y="([\d.]+)" width="([\d.]+)" height="([\d.]+)"/.exec(html)!;
-    expect(Number(rect[3])).toBeCloseTo(Number(rect[4]), 2);
-    expect(html).toContain('Drawn to scale');
-  });
+
 
   it('derives the measures a circle question leaves out', () => {
     const html = render({ type: 'circle', radius: 5, area: '?' });

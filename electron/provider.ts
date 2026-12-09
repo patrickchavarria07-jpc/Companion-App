@@ -9,7 +9,7 @@ const endpoints = {
 };
 export const defaultOllamaUrl = 'http://127.0.0.1:11434';
 /** How long to wait for the first byte, and between later chunks, before giving up. */
-export const defaultIdleTimeoutMs = 120_000;
+const defaultIdleTimeoutMs = 120_000;
 const maxErrorBytes = 64 * 1024;
 
 /** Coerces an unknown value into a finite number, or undefined when it isn't one. */
@@ -475,8 +475,9 @@ class Reply {
         const fn = isRecord(call.function) ? call.function : undefined;
         const name = typeof fn?.name === 'string' ? fn.name : '';
         const args = fn?.arguments;
-        // Ollama delivers a call whole rather than token by token, so a repeated chunk replaces.
-        this.mergeSlot(name || 'ollama-' + this.callOrder++, typeof call.id === 'string' ? call.id : '', name,
+        // Whole calls with the same function name may have different arguments.
+        const id = typeof call.id === 'string' ? call.id : '';
+        this.mergeSlot(id ? 'ollama-id-' + id : 'ollama-' + this.callOrder++, id, name,
           args === undefined ? '' : typeof args === 'string' ? args : JSON.stringify(args), true);
       }
       return;
@@ -655,9 +656,21 @@ export async function streamReply(
   settings: ProviderSettings, key: string, messages: RequestMessage[], options: StreamOptions,
 ): Promise<Usage | undefined> {
   let emitted = false;
+  let characters = 0;
+  const maxCharacters = options.maxOutputCharacters ?? limits.streamCharacters;
   const forward: StreamOptions = {
     ...options,
-    onText: text => { emitted = true; options.onText(text); },
+    onText: text => {
+      const remaining = maxCharacters - characters;
+      if (remaining > 0 && text) {
+        emitted = true;
+        options.onText(text.slice(0, remaining));
+        characters += Math.min(text.length, remaining);
+      }
+      if (text.length > remaining) {
+        throw new Error('The reply exceeded the maximum length limit. The partial response is shown above.');
+      }
+    },
   };
   try {
     return await runLoop(settings, key, messages, forward, true);

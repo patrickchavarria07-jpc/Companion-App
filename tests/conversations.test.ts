@@ -147,6 +147,28 @@ describe('conversation store', () => {
     expect((await readdir(state.dir)).includes('history.json')).toBe(false);
   });
 
+  it('keeps legacy history when its index write fails and migrates once on retry', async () => {
+    const legacy = join(state.dir, 'history.json');
+    const blockedTemp = join(dir(), 'index.json.tmp');
+    await saveConversation(conversation(id2));
+    await writeFile(legacy, JSON.stringify({ ...conversation(id1), version: 1 }));
+    await mkdir(blockedTemp);
+    expect((await listConversations()).conversations.map(item => item.id)).toEqual([id2]);
+    expect((await loadConversation(id2))?.id).toBe(id2);
+    await expect(readFile(legacy, 'utf8')).resolves.toContain('What does the paper conclude?');
+    await rm(blockedTemp, { recursive: true });
+    const recovered = await listConversations();
+    expect(recovered.conversations).toHaveLength(2);
+    expect((await listConversations()).conversations).toEqual(recovered.conversations);
+  });
+
+  it('preserves the web-search flag on saved user turns', async () => {
+    const chat = conversation(id1);
+    chat.messages[0].search = true;
+    await saveConversation(chat);
+    expect((await loadConversation(id1))?.messages[0].search).toBe(true);
+  });
+
   it('serializes concurrent writes', async () => {
     await Promise.all([
       saveConversation(conversation(id1)),

@@ -4,7 +4,7 @@ import { nodeLines } from '../diagram-labels';
 import { curveGroups } from './plot-branches';
 
 export const plotBox = { left: 62, right: 462, top: 26, bottom: 268 };
-export const flowNode = { width: 236, height: 46, gap: 52, decisionHeight: 64 };
+export const flowNode = { width: 236, height: 46, decisionHeight: 64 };
 
 /** Includes room for axis labels and each legend entry. */
 export function plotHeight(diagram: Extract<Drawing, { type: 'plot' }>): number {

@@ -152,7 +152,7 @@ describe('AttachmentStore', () => {
     store.clear();
     for (let index = 0; index < 10; index++) store.add(index + '.txt', 'z', '/docs/' + index + '.txt');
     expect(() => store.add('extra.txt', 'z', '/docs/extra.txt')).toThrow('limit reached');
-    expect(store.size).toBe(10);
+    expect(store.list()).toHaveLength(10);
     store.clear();
     expect(store.list()).toEqual([]);
   });

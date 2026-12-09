@@ -11,8 +11,6 @@ const canonicalSource = (source: string) => {
 export class AttachmentStore {
   private readonly items = new Map<string, { text: string; source: string }>();
 
-  get size() { return this.items.size; }
-
   get characters() {
     return [...this.items.values()].reduce((total, item) => total + item.text.length, 0);
   }

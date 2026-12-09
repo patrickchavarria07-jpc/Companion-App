@@ -35,6 +35,7 @@ export default function App() {
   const [draft, setDraft] = useState('');
   const [over, setOver] = useState(false);
   const [confirmQuit, setConfirmQuit] = useState(false);
+  const [updateTarget, setUpdateTarget] = useState<HTMLDivElement | null>(null);
 
   const activity = useActivity();
   const { pending, setBusy, status, error, setError, setStatus } = activity;
@@ -237,15 +238,13 @@ export default function App() {
   };
   const dropState = over ? (busy ? ' blocked' : ' over') : '';
 
-  if (!open) return (
-    <ThemeContext.Provider value={theme}>
+  const widget = (
     <Widget
       className={'widget' + dropState}
       title={over && busy ? busyDropMessage : 'Click to open • Drag to move • Drop a PDF, image, or text file'}
       dropHandlers={dropHandlers}
       botHandlers={drag.bot}
     />
-    </ThemeContext.Provider>
   );
 
   const subtitle = chat.sending && chat.activeModel
@@ -260,7 +259,8 @@ export default function App() {
 
   return (
     <ThemeContext.Provider value={theme}>
-    <main className={'panel' + dropState} {...dropHandlers}>
+    <UpdateNotice target={updateTarget} />
+    {open ? <main className={'panel' + dropState} {...dropHandlers}>
       <Header
         subtitle={subtitle}
         view={view}
@@ -270,7 +270,7 @@ export default function App() {
         dragHandlers={drag.header}
       />
 
-      <UpdateNotice />
+      <div ref={setUpdateTarget} style={{ display: 'contents' }} />
 
       {confirmQuit && (
         <div className="confirm-bar" role="alert">
@@ -401,7 +401,7 @@ export default function App() {
         onExport={() => downloadMarkdown(chat.messages, conversations.title)}
         onNewChat={() => void newChat()}
       />
-    </main>
+    </main> : widget}
     </ThemeContext.Provider>
   );
 }

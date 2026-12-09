@@ -73,6 +73,7 @@ const buddyMock: Buddy = {
   drag: vi.fn(),
   hide: vi.fn(),
   quit: vi.fn(),
+  onBeforeQuit: vi.fn<NonNullable<Buddy['onBeforeQuit']>>(() => () => {}),
   settings: vi.fn(async (provider?: Provider) => makeSettings(provider ?? 'gemini')),
   save: vi.fn(async update => makeSettings(update.provider, {
     theme: update.theme ?? 'default',
@@ -575,6 +576,43 @@ describe('App and SettingsView', () => {
     // Opening a conversation doesn't rewrite it.
     await act(async () => { await new Promise(resolve => setTimeout(resolve, 500)); });
     expect(buddyMock.saveConversation).not.toHaveBeenCalled();
+  });
+
+  it('flushes a completed reply before the debounce when quitting and preserves document reminders', async () => {
+    const previous = savedConversation('c1', 'Previous question', 'Previous answer', {
+      attachments: [{ name: 'notes.pdf', characters: 900 }],
+    });
+    vi.mocked(buddyMock.conversations).mockResolvedValueOnce({ activeId: 'c1', conversations: [summaryOf(previous)] });
+    vi.mocked(buddyMock.loadConversation).mockResolvedValueOnce(previous);
+    await renderOpenedApp();
+    await flush();
+    const textarea = container.querySelector('textarea[aria-label="Your message"]') as HTMLTextAreaElement;
+    await act(async () => { setInputValue(textarea, 'Follow-up question'); });
+    await act(async () => { [...container.querySelectorAll('button')].find(btn => btn.textContent === 'Send')!.click(); });
+    expect(buddyMock.saveConversation).not.toHaveBeenCalled();
+    const beforeQuit = vi.mocked(buddyMock.onBeforeQuit!).mock.calls.at(-1)![0];
+    await act(async () => { await beforeQuit(); });
+    const saved = vi.mocked(buddyMock.saveConversation).mock.calls.at(-1)![0];
+    expect(saved.attachments).toEqual(previous.attachments);
+    expect(saved.messages.some(message => message.content === 'Follow-up question')).toBe(true);
+  });
+
+  it('saves current documents ahead of restored reminders when the history limit is reached', async () => {
+    const previous = savedConversation('c1', 'Previous question', 'Previous answer', {
+      attachments: Array.from({ length: 10 }, (_, index) => ({ name: `old-${index}.pdf`, characters: 900 })),
+    });
+    vi.mocked(buddyMock.conversations).mockResolvedValueOnce({ activeId: 'c1', conversations: [summaryOf(previous)] });
+    vi.mocked(buddyMock.loadConversation).mockResolvedValueOnce(previous);
+    await renderOpenedApp();
+    await flush();
+    const drop = new Event('drop', { bubbles: true, cancelable: true });
+    const currentFile = new File(['text'], 'current.txt', { type: 'text/plain' });
+    Object.defineProperty(drop, 'dataTransfer', { value: { files: [currentFile], types: ['Files'] } });
+    await act(async () => { container.querySelector('main.panel')!.dispatchEvent(drop); });
+    const beforeQuit = vi.mocked(buddyMock.onBeforeQuit!).mock.calls.at(-1)![0];
+    await act(async () => { await beforeQuit(); });
+    const saved = vi.mocked(buddyMock.saveConversation).mock.calls.at(-1)![0];
+    expect(saved.attachments[0].name).toBe('current.txt');
   });
 
   it('saves the conversation to disk as messages and attachments change', async () => {

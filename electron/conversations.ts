@@ -1,6 +1,6 @@
 import { app } from 'electron';
 import { mkdir, readdir, readFile, rename, rm, writeFile } from 'node:fs/promises';
-import { randomUUID } from 'node:crypto';
+import { createHash, randomUUID } from 'node:crypto';
 import { join } from 'node:path';
 import { isRecord, limits } from './validation';
 import {
@@ -53,7 +53,7 @@ function cleanTitle(value: unknown): string {
 
 function parseMessage(value: unknown): StoredMessage | undefined {
   if (!isRecord(value)) return undefined;
-  const { id, role, content, sources, images } = value;
+  const { id, role, content, sources, images, search } = value;
   if ((role !== 'user' && role !== 'assistant') || typeof content !== 'string' ||
       content.length > (role === 'assistant' ? limits.streamCharacters : maxContent)) return undefined;
   const safeId = typeof id === 'string' && id.length <= 100 ? id : randomUUID();
@@ -70,7 +70,7 @@ function parseMessage(value: unknown): StoredMessage | undefined {
   }
   const safeImages = role === 'user' ? parseImages(images) : undefined;
   return {
-    id: safeId, role, content, ...(safeSources ? { sources: safeSources } : {}), ...(safeImages ? { images: safeImages } : {}),
+    id: safeId, role, content, ...(role === 'user' && search === true ? { search: true } : {}), ...(safeSources ? { sources: safeSources } : {}), ...(safeImages ? { images: safeImages } : {}),
   };
 }
 
@@ -213,26 +213,38 @@ async function writeConversation(conversation: Conversation) {
 }
 
 /** Moves a conversation saved by an earlier single-conversation release into the conversation store. */
-async function migrateLegacy(index: StoredIndex): Promise<boolean> {
+async function migrateLegacy(index: StoredIndex): Promise<void> {
   const file = legacyHistoryPath();
   const raw = await readJson(file);
-  if (raw === undefined) return false;
+  if (raw === undefined) return;
   const conversation = parseLegacyHistory(raw);
   if (conversation) {
-    await writeConversation(conversation);
-    index.conversations = [summarize(conversation), ...index.conversations].sort(byRecent).slice(0, maxConversations);
-    index.activeId = conversation.id;
+    conversation.id = createHash('sha256').update(JSON.stringify(raw)).digest('hex');
+    if (!index.conversations.some(item => item.id === conversation.id)) {
+      await writeConversation(conversation);
+      index.conversations = [summarize(conversation), ...index.conversations].sort(byRecent).slice(0, maxConversations);
+      index.activeId = conversation.id;
+    } else if (!index.activeId) {
+      index.activeId = conversation.id;
+    }
+    await writeIndex(index);
   }
   await rm(file, { force: true }).catch(() => {});
-  return true;
 }
 
 async function loadIndexUnlocked(): Promise<StoredIndex> {
   const stored = parseIndex(await readJson(indexPath()));
   const index = stored ?? await rebuildIndex();
-  const migrated = await migrateLegacy(index);
-  if (!stored || migrated) await writeIndex(index).catch(() => {});
-  return index;
+  if (!stored) await writeIndex(index).catch(() => {});
+  const migrated = { ...index };
+  try {
+    await migrateLegacy(migrated);
+    return migrated;
+  } catch (error) {
+    // Keep the current index usable and leave history.json in place for the next attempt.
+    console.warn('Agila: could not migrate legacy chat history.', error);
+    return index;
+  }
 }
 
 function publicIndex(index: StoredIndex): ConversationIndex {

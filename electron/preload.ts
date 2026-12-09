@@ -6,6 +6,12 @@ const buddy: Buddy = {
   drag: phase => ipcRenderer.send('buddy:drag', phase),
   hide: () => ipcRenderer.send('buddy:hide'),
   quit: () => ipcRenderer.send('buddy:quit'),
+  onBeforeQuit: callback => subscribe<number>('buddy:beforeQuit', id => {
+    void callback().then(
+      () => ipcRenderer.send('buddy:quitFlushed', id, true),
+      () => ipcRenderer.send('buddy:quitFlushed', id, false),
+    );
+  }),
   settings: provider => ipcRenderer.invoke('buddy:settings', provider),
   save: settings => ipcRenderer.invoke('buddy:save', settings),
   attach: file => {

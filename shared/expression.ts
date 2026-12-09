@@ -67,6 +67,8 @@ function tokenize(source: string): Token[] {
     }
     const number = /^(?:\d+\.?\d*|\.\d+)(?:[eE][+-]?\d+)?/.exec(rest);
     if (number) {
+      if (tokens.at(-1)?.kind === 'number') throw new Reject('missing operator between numbers');
+      if (rest[number[0].length] === '.') throw new Reject('invalid number');
       const value = Number(number[0]);
       if (!Number.isFinite(value)) throw new Reject('number out of range');
       // `1e` is an incomplete literal, not `1 × e`. Without this the exponent is dropped and the
@@ -122,9 +124,8 @@ class Parser {
     return this.tokens[this.index];
   }
 
-  private count(): Node {
+  private count(): void {
     if (++this.nodes > nodeLimit) throw new Reject('expression too large');
-    return {} as Node;
   }
 
   private sum(depth: number): Node {
@@ -198,8 +199,7 @@ class Parser {
     if (token.kind === 'name') {
       const name = token.value;
       const next = this.peek();
-      if (next?.kind === 'operator' && next.value === '(') {
-        if (!hasFunction(name)) throw new Reject('unknown function');
+      if (next?.kind === 'operator' && next.value === '(' && hasFunction(name)) {
         this.bump();
         const argument = this.sum(depth + 1);
         const close = this.bump();
@@ -215,7 +215,12 @@ class Parser {
 }
 
 /** Builds the evaluator. Separate from parsing so the hot path is a plain closure tree. */
-function compile(node: Node): (x: number) => number {
+function compile(node: Node, validate?: (value: number) => number): (x: number) => number {
+  const evaluate = compileNode(node, validate);
+  return validate ? x => validate(evaluate(x)) : evaluate;
+}
+
+function compileNode(node: Node, validate?: (value: number) => number): (x: number) => number {
   switch (node.kind) {
     case 'number': {
       const { value } = node;
@@ -224,12 +229,12 @@ function compile(node: Node): (x: number) => number {
     case 'variable':
       return x => x;
     case 'negate': {
-      const operand = compile(node.operand);
+      const operand = compile(node.operand, validate);
       return x => -operand(x);
     }
     case 'binary': {
-      const left = compile(node.left);
-      const right = compile(node.right);
+      const left = compile(node.left, validate);
+      const right = compile(node.right, validate);
       switch (node.op) {
         case '+': return x => left(x) + right(x);
         case '-': return x => left(x) - right(x);
@@ -241,7 +246,7 @@ function compile(node: Node): (x: number) => number {
     }
     case 'call': {
       const fn = functions[node.name];
-      const argument = compile(node.argument);
+      const argument = compile(node.argument, validate);
       return x => fn(argument(x));
     }
   }
@@ -264,12 +269,14 @@ function collectVariables(node: Node): string[] {
  * Exported for tests and for the drawing parser, which must decide this before accepting a graph.
  */
 export function compileExpression(source: string): Expression | undefined {
+  return parseExpression(source);
+}
+
+function parseExpression(source: string, validate?: (value: number) => number): Expression | undefined {
   if (typeof source !== 'string' || !source.trim() || source.length > expressionLimit) return undefined;
   try {
     const node = new Parser(tokenize(source)).parse();
-    const evaluate = compile(node);
-    // Evaluate once so a catastrophically slow expression is rejected here, not during render.
-    evaluate(0);
+    const evaluate = compile(node, validate);
     return { source: source.trim(), evaluate, variables: collectVariables(node) };
   } catch {
     return undefined;
@@ -284,13 +291,7 @@ export function plottable(value: number): boolean {
 /** A segment of a curve: consecutive plottable points. Gaps become separate segments. */
 export type CurveSegment = { x: number; y: number }[];
 
-/**
- * Samples `expression` across `[from, to]` and splits it into drawable segments.
- *
- * A jump larger than half the visible height is treated as a break rather than a line, so `tan(x)`
- * and `1/x` show separate branches instead of a near-vertical stroke joining them — which is the
- * difference between an accurate graph and a plausible-looking wrong one.
- */
+/** Samples off-grid and refines bends and possible discontinuities before drawing lines. */
 export function sampleCurve(
   expression: Expression,
   from: number,
@@ -298,27 +299,77 @@ export function sampleCurve(
   yRange: [number, number],
   samples = 480,
 ): CurveSegment[] {
+  type Point = CurveSegment[number];
   const segments: CurveSegment[] = [];
   let current: CurveSegment = [];
-  const jump = Math.max(1e-9, (yRange[1] - yRange[0]) * 0.6);
-  for (let index = 0; index <= samples; index++) {
-    const x = from + ((to - from) * index) / samples;
-    const y = expression.evaluate(x);
-    if (!plottable(y)) {
-      if (current.length > 1) segments.push(current);
-      current = [];
+  const span = Math.max(Number.EPSILON, yRange[1] - yRange[0]);
+  const evaluate = (x: number): Point => ({ x, y: expression.evaluate(x) });
+  const endSegment = () => {
+    if (current.length > 1) segments.push(current);
+    current = [];
+  };
+  const add = (point: Point) => {
+    if (current.at(-1)?.x !== point.x) current.push(point);
+  };
+  const refine = (a: Point, b: Point, depth: number) => {
+    // Off-grid probes help prevent phase alignment with a periodic curve.
+    const ratio = 0.3819660112501051;
+    const probe = evaluate(a.x + (b.x - a.x) * ratio);
+    const aValid = plottable(a.y), probeValid = plottable(probe.y), bValid = plottable(b.y);
+    if (!aValid && !probeValid && !bValid) { endSegment(); return; }
+    const valid = aValid && probeValid && bValid;
+    const error = Math.abs(probe.y - (a.y + (b.y - a.y) * ratio));
+    if ((!valid || error > span / 256) && depth < 6 && probe.x > a.x && probe.x < b.x) {
+      refine(a, probe, depth + 1);
+      refine(probe, b, depth + 1);
+    } else if (!valid || (error > span * 0.04 && Math.abs(b.y - a.y) > span * 0.6)) {
+      if (aValid) add(a);
+      endSegment();
+      if (bValid) add(b);
+    } else {
+      add(a);
+      add(probe);
+      add(b);
+    }
+  };
+  let left = evaluate(from);
+  for (let index = 1; index <= samples; index++) {
+    const right = evaluate(from + (to - from) * index / samples);
+    refine(left, right, 0);
+    left = right;
+  }
+  endSegment();
+  return segments.flatMap(segment => clipCurveToYRange(segment, yRange));
+}
+
+function clipCurveToYRange(segment: CurveSegment, [low, high]: [number, number]): CurveSegment[] {
+  const visible: CurveSegment[] = [];
+  let current: CurveSegment = [];
+  const end = () => {
+    if (current.length > 1) visible.push(current);
+    current = [];
+  };
+  const add = (point: CurveSegment[number]) => {
+    if (current.at(-1)?.x !== point.x) current.push(point);
+  };
+  const inside = (y: number) => y >= low && y <= high;
+  const project = (a: CurveSegment[number], b: CurveSegment[number]) => {
+    if (inside(a.y)) return a;
+    const y = a.y < low ? low : high;
+    return { x: a.x + (b.x - a.x) * (y - a.y) / (b.y - a.y), y };
+  };
+  for (let index = 1; index < segment.length; index++) {
+    const a = segment[index - 1], b = segment[index];
+    if ((a.y < low && b.y < low) || (a.y > high && b.y > high)) {
+      end();
       continue;
     }
-    const previous = current.at(-1);
-    if (previous && Math.abs(y - previous.y) > jump) {
-      // Leave the apex of the jump on both sides, so a steep but continuous curve isn't truncated.
-      if (current.length > 1) segments.push(current);
-      current = [];
-    }
-    current.push({ x, y });
+    add(project(a, b));
+    add(project(b, a));
+    if (!inside(b.y)) end();
   }
-  if (current.length > 1) segments.push(current);
-  return segments;
+  end();
+  return visible;
 }
 
 /**
@@ -334,6 +385,10 @@ export function autoYRange(expressions: Expression[], from: number, to: number, 
     for (let index = 0; index <= 200; index++) {
       const y = expression.evaluate(from + ((to - from) * index) / 200);
       if (plottable(y)) values.push(y);
+      if (index < 200) {
+        const probe = expression.evaluate(from + (to - from) * (index + 0.3819660112501051) / 200);
+        if (plottable(probe)) values.push(probe);
+      }
     }
   }
   if (!values.length) return undefined;
@@ -369,7 +424,7 @@ export function autoYRange(expressions: Expression[], from: number, to: number, 
   if (!robust && trueHigh > high && trueHigh - high < window * 4) high = trueHigh + (trueHigh - trueLow) * 0.06;
   if (!robust && trueLow < low && low - trueLow < window * 4) low = trueLow - (trueHigh - trueLow) * 0.06;
   if (!Number.isFinite(low) || !Number.isFinite(high) || high - low < 1e-9) return undefined;
-  return [Number(low.toPrecision(6)), Number(high.toPrecision(6))];
+  return [low, high];
 }
 
 /**
@@ -395,16 +450,16 @@ export function samplesYRange(samples: [number, number][]): [number, number] | u
   low -= pad;
   high += pad;
   if (!Number.isFinite(low) || !Number.isFinite(high) || high - low < 1e-9) return undefined;
-  return [Number(low.toPrecision(6)), Number(high.toPrecision(6))];
+  return [low, high];
 }
 
 /** Renders a number without the usual floating-point noise (`0.1 + 0.2` is `0.3`, not `0.30000000000000004`). */
 export function formatNumber(value: number): string {
-  if (Number.isInteger(value) && Math.abs(value) < 1e15) return String(value);
+  if (Number.isSafeInteger(value)) return String(value);
   return String(Number(value.toPrecision(12)));
 }
 
-/** The outcome of a calculator request: an exact value, or a reason it could not be evaluated. */
+/** The numeric result of a calculator request or a reason it could not be evaluated. */
 export type Calculation =
   | { ok: true; value: number; text: string }
   | { ok: false; error: string };
@@ -415,13 +470,23 @@ export type Calculation =
  * This is the same closed grammar the plotter uses, so it is safe by construction: no `eval`, no
  * globals, no property access, and the same length/depth/node bounds. Two extra rules apply here:
  * the expression must be constant (a plot may read `x`; an answer may not), and the result must be
- * finite (`1/0` and `sqrt(-1)` are reported rather than rendered as `Infinity`/`NaN`).
+ * finite at every step, with integer values restricted to the safe integer range.
  */
 export function calculateExpression(source: string): Calculation {
-  const expression = compileExpression(source);
+  const expression = parseExpression(source, value => {
+    if (!Number.isFinite(value)) throw new Reject('An operation did not produce a finite number.');
+    if (Number.isInteger(value) && !Number.isSafeInteger(value)) {
+      throw new Reject('An integer exceeds the calculator precision limit.');
+    }
+    return value;
+  });
   if (!expression) return { ok: false, error: 'That is not a valid arithmetic expression.' };
   if (expression.variables.length) return { ok: false, error: 'The expression must be a constant: it cannot contain a variable.' };
-  const value = expression.evaluate(0);
-  if (!Number.isFinite(value)) return { ok: false, error: 'The result is not a finite number.' };
-  return { ok: true, value, text: formatNumber(value) };
+  try {
+    const value = expression.evaluate(0);
+    return { ok: true, value, text: formatNumber(value) };
+  } catch (error) {
+    if (error instanceof Reject) return { ok: false, error: error.message };
+    throw error;
+  }
 }

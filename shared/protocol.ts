@@ -300,6 +300,7 @@ export type HistoryAttachment = { name: string; characters: number; excerpted?: 
 
 /** A single message restored from a previous session. */
 export type StoredMessage = {
+  search?: boolean;
   id: string;
   role: 'assistant' | 'user';
   content: string;
@@ -367,7 +368,6 @@ export function fitConversation<T extends Message>(messages: T[]): { messages: T
     start = index;
   }
   while (start > 0 && start < messages.length - 1 && messages[start].role !== 'user') {
-    characters -= messages[start].content.length;
     start++;
   }
   return start === 0 ? { messages, trimmed: 0 } : { messages: messages.slice(start), trimmed: start };
@@ -378,6 +378,7 @@ export interface Buddy {
   drag(phase: 'start' | 'move' | 'end'): void;
   hide(): void;
   quit(): void;
+  onBeforeQuit?(callback: () => Promise<void>): () => void;
   settings(provider?: Provider): Promise<Settings>;
   save(settings: SettingsUpdate): Promise<Settings>;
   /** Attaches a document (PDF or text) by path. Images travel with messages instead. */

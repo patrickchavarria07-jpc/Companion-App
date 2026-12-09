@@ -61,9 +61,11 @@ export function computeWindowBounds(
 }
 
 /** Derives the collapsed-widget anchor from the current window bounds. */
-export function anchorFromBounds(bounds: Area, compact: Size, expanded: boolean): Point {
+export function anchorFromBounds(bounds: Area, compact: Size, expanded: boolean, workArea?: Area): Point {
+  const onLeft = workArea && Math.abs(bounds.x - workArea.x) <=
+    Math.abs(bounds.x + bounds.width - workArea.x - workArea.width);
   return expanded
-    ? { x: bounds.x + bounds.width - compact.width, y: bounds.y + bounds.height - compact.height }
+    ? { x: onLeft ? bounds.x : bounds.x + bounds.width - compact.width, y: bounds.y + bounds.height - compact.height }
     : { x: bounds.x, y: bounds.y };
 }
 

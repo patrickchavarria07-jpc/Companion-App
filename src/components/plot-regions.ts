@@ -24,9 +24,11 @@ export function plotRegions(diagram: Plot, xMin: number, xMax: number, yMin: num
   const samples = Array.from({ length: count + 1 }, (_, i) => values(start + step * i));
   const roots: number[] = [];
   let tooManyRoots = false;
-  const addRoot = (x: number) => {
+  const addRoot = (x: number, tangency = false) => {
     const v = values(x);
-    if (!v || Math.abs(v.diff) > tolerance(v.a, v.b)) return; // reject discontinuity sign changes
+    if (!v) return;
+    const allowedError = tangency ? Number.EPSILON * 8 * Math.max(1, Math.abs(v.a), Math.abs(v.b)) : tolerance(v.a, v.b);
+    if (Math.abs(v.diff) > allowedError) return;
     if (!roots.some(root => Math.abs(root - x) < step / 4)) {
       if (roots.length >= 32) tooManyRoots = true;
       else roots.push(x);
@@ -60,7 +62,7 @@ export function plotRegions(diagram: Plot, xMin: number, xMax: number, yMin: num
       if (!v1 || !v2) break;
       if (Math.abs(v1.diff) < Math.abs(v2.diff)) hi = m2; else lo = m1;
     }
-    addRoot((lo + hi) / 2);
+    addRoot((lo + hi) / 2, true);
   }
   if (tooManyRoots) return { points: [] as Point[], regions: [] as Point[][], warning: 'Too many intersections to mark safely; narrow the x-range.' };
   roots.sort((a, b) => a - b);

@@ -8,6 +8,13 @@ type Flow = Extract<Drawing, { type: 'flowchart' }>;
 const render = (diagram: Flow) => renderToStaticMarkup(<Markdown text={'```agila-diagram\n' + JSON.stringify(diagram) + '\n```'} />);
 
 describe('readable flowchart layout', () => {
+  it('renders a direct retry loop and flags a decision with a missing branch', () => {
+    const retry: Flow = { type: 'flowchart', nodes: [{ id: 'a', label: 'Retry' }], edges: [{ from: 'a', to: 'a' }] };
+    expect(render(retry)).toContain('class="diagram-arrow"');
+    const decision: Flow = { ...retry, nodes: [{ id: 'a', label: 'Try again?', shape: 'decision' }] };
+    expect(render(decision)).toContain('fewer than two outgoing branches');
+  });
+
   it('keeps a compact requested horizontal chart horizontal', () => {
     const diagram: Flow = { type: 'flowchart', direction: 'right', nodes: [{ id: 'a', label: 'Start' }, { id: 'b', label: 'Finish' }], edges: [{ from: 'a', to: 'b' }] };
     expect(horizontalFlowchart(diagram)).toBe(true);

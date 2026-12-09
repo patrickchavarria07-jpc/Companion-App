@@ -82,7 +82,7 @@ function resolveSides(
   sides: { a: Side; b: Side; c: Side } | undefined,
   angles: { A?: unknown; B?: unknown; C?: unknown } | undefined,
   right: boolean,
-): { a: number; b: number; c: number; accurate: boolean; conflict?: string } | undefined {
+): { a: number; b: number; c: number; accurate: boolean } | undefined {
   const known = {
     a: isMeasurement(sides?.a) ? sides!.a as number : undefined,
     b: isMeasurement(sides?.b) ? sides!.b as number : undefined,
@@ -91,30 +91,7 @@ function resolveSides(
   const degrees = (value: unknown) => (typeof value === 'number' && Number.isFinite(value) ? value : undefined);
 
   const { a, b, c } = known;
-  /**
-   * Three sides fix all three angles, so any stated angle has to agree with them. A model writing
-   * "a 3-4-5 right triangle with angle C = 60°" has made a mistake; drawing the 3-4-5 and printing
-   * the computed 36.9/53.1/90 while the reply says 60° is the figure quietly contradicting the text.
-   */
-  if (a && b && c) {
-    const computed = anglesFor(a, b, c);
-    for (const [name, stated] of [['A', degrees(angles?.A)], ['B', degrees(angles?.B)], ['C', degrees(angles?.C)]] as const) {
-      if (stated === undefined) continue;
-      // One degree of slack: a rounded "37°" next to a computed 36.87° is not a contradiction.
-      if (Math.abs(computed[name as 'A' | 'B' | 'C'] - stated) > 1) {
-        return {
-          a, b, c, accurate: true,
-          conflict: `angle ${name} given as ${trim(stated)}° but the sides make it ${trim(computed[name as 'A' | 'B' | 'C'], 4)}°`,
-        };
-      }
-    }
-    // `right: true` with sides that contain no right angle at all is a contradiction worth naming,
-    // rather than a request to quietly drop.
-    if (right && Math.abs(computed.A - 90) > 1e-6 && Math.abs(computed.B - 90) > 1e-6 && Math.abs(computed.C - 90) > 1e-6) {
-      return { a, b, c, accurate: true, conflict: 'a right angle was requested but these sides do not contain one' };
-    }
-    return { a, b, c, accurate: true };
-  }
+  if (a && b && c) return { a, b, c, accurate: true };
 
   // Two sides and the angle between them (the side opposite that angle is the unknown one).
   const pairs: [number | undefined, number | undefined, number | undefined, 'a' | 'b' | 'c'][] = [
@@ -129,27 +106,41 @@ function resolveSides(
     }
   }
 
-  // One side and one adjacent angle: use the sine rule when a right angle is involved.
-  if (right) {
-    // Treat the two known sides as the legs when both exist; otherwise complete a 3-4-5-free figure.
-    if (a && b) return { a, b, c: Math.hypot(a, b), accurate: true };
-    /*
-     * `c` is the hypotenuse opposite the requested right angle at C, so it has to be the longest
-     * side. A hypotenuse that is not longer than a leg is a contradiction in the input, not a
-     * triangle to paper over: the old `|| 1` fallback invented a side and still claimed the figure
-     * was measured, leaving a right-angle square on a corner that was not 90°.
-     */
-    if (a && c) {
-      if (c <= a) return undefined;
-      return { a, b: Math.sqrt(c * c - a * a), c, accurate: true };
+  const sidesByAngle = [a, b, c];
+  const givenAngles = [degrees(angles?.A), degrees(angles?.B), degrees(angles?.C)];
+  const explicitRight = givenAngles.indexOf(90);
+  const rightIndex = explicitRight >= 0 ? explicitRight : right ? 2 : -1;
+  if (rightIndex >= 0 && givenAngles[rightIndex] === undefined) givenAngles[rightIndex] = 90;
+  const knownAngleCount = givenAngles.filter(angle => angle !== undefined).length;
+  const knownSide = sidesByAngle.findIndex(side => side !== undefined);
+
+  if (knownAngleCount >= 2 && knownSide >= 0) {
+    const total = givenAngles.reduce<number>((sum, angle) => sum + (angle ?? 0), 0);
+    const resolvedAngles = givenAngles.map(angle => angle ?? 180 - total);
+    if (resolvedAngles.some(angle => angle <= 0 || angle >= 180)) return undefined;
+    const scale = sidesByAngle[knownSide]! / Math.sin(resolvedAngles[knownSide] * DEG);
+    const [a, b, c] = resolvedAngles.map((angle, index) => sidesByAngle[index] ?? scale * Math.sin(angle * DEG));
+    return { a, b, c, accurate: true };
+  }
+
+  if (rightIndex >= 0) {
+    const [left, right] = [0, 1, 2].filter(index => index !== rightIndex);
+    const hypotenuse = sidesByAngle[rightIndex];
+    const leg = sidesByAngle[left] ?? sidesByAngle[right];
+    const twoLegs = sidesByAngle[left] !== undefined && sidesByAngle[right] !== undefined;
+    if (hypotenuse && leg) {
+      if (hypotenuse <= leg) return undefined;
+      const missing = sidesByAngle[left] === undefined ? left : right;
+      sidesByAngle[missing] = Math.sqrt((hypotenuse - leg) * (hypotenuse + leg));
+    } else if (twoLegs) {
+      sidesByAngle[rightIndex] = Math.hypot(sidesByAngle[left]!, sidesByAngle[right]!);
+    } else {
+      const sketchLeg = leg ?? (hypotenuse ? hypotenuse / Math.SQRT2 : 4);
+      sidesByAngle[left] = sidesByAngle[right] = sketchLeg;
+      sidesByAngle[rightIndex] = hypotenuse ?? sketchLeg * Math.SQRT2;
     }
-    if (b && c) {
-      if (c <= b) return undefined;
-      return { a: Math.sqrt(c * c - b * b), b, c, accurate: true };
-    }
-    if (a) return { a, b: a, c: a * Math.SQRT2, accurate: true };
-    if (b) return { a: b, b, c: b * Math.SQRT2, accurate: true };
-    if (c) return { a: c / Math.SQRT2, b: c / Math.SQRT2, c, accurate: true };
+    const [a, b, c] = sidesByAngle as [number, number, number];
+    return { a, b, c, accurate: twoLegs || Boolean(hypotenuse && leg) };
   }
 
   // Not enough to be exact: draw a proportional sketch and say so. A legacy, label-only figure lands
@@ -158,12 +149,6 @@ function resolveSides(
   if (a && c) return { a, b: c * 0.8, c, accurate: false };
   if (b && c) return { a: b * 0.8, b, c, accurate: false };
   if (a) return { a, b: a, c: a, accurate: false };
-  /*
-   * A right angle was asked for but no side is a measurement (the legacy label-only form). Honour
-   * the request with a right-triangle sketch: putting the square on the 60° corner of the default
-   * equilateral sketch claimed a right angle the picture did not have.
-   */
-  if (right) return { a: 4, b: 4, c: 4 * Math.SQRT2, accurate: false };
   return { a: 4, b: 4, c: 4, accurate: false };
 }
 
@@ -183,6 +168,14 @@ export function triangleMesh(drawing: Extract<Drawing, { type: 'triangle' }>): M
   if (a + b <= c || a + c <= b || b + c <= a) return undefined;
 
   const angles = anglesFor(a, b, c);
+  const disagreeingAngle = (['A', 'B', 'C'] as const).find(name => {
+    const stated = drawing.angles?.[name];
+    return typeof stated === 'number' && Math.abs(angles[name] - stated) > 1;
+  });
+  const conflict = accurate && disagreeingAngle
+    ? `angle ${disagreeingAngle} given as ${drawing.angles?.[disagreeingAngle]}? but the sides make it ${trim(angles[disagreeingAngle], 4)}?`
+    : requestedRight && !Object.values(angles).some(angle => Math.abs(angle - 90) < 1e-6)
+      ? 'a right angle was requested but these sides do not contain one' : undefined;
   /**
    * Where the right angle actually is, from the resolved sides. A requested `right: true` (or
    * `angles.C === 90`) is a claim about the input, not licence to put a square on a corner that is
@@ -220,7 +213,7 @@ export function triangleMesh(drawing: Extract<Drawing, { type: 'triangle' }>): M
   return {
     vertices: { A: points[0], B: points[1], C: points[2] },
     lengths: { a, b, c },
-    ...(resolved.conflict ? { conflict: resolved.conflict } : {}),
+    ...(conflict ? { conflict } : {}),
     labels: {
       a: sideText(drawing.sides?.a ?? drawing.a),
       b: sideText(drawing.sides?.b ?? drawing.b),

@@ -67,7 +67,7 @@ export type RevealStatus = {
   streaming: boolean;
 };
 
-export function useSmoothTextStatus(
+function useSmoothTextStatus(
   target: string,
   streaming: boolean,
   speed: RevealSpeed = defaultRevealSpeed,

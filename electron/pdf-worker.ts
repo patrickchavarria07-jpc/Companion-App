@@ -4,7 +4,7 @@
 import { dirname } from 'node:path';
 import { pdfText } from './pdf';
 
-export type PdfWorkerRequest = { bytes: Uint8Array };
+type PdfWorkerRequest = { bytes: Uint8Array };
 export type PdfWorkerResponse = { ok: true; text: string } | { ok: false; message: string };
 
 const assetsDir = dirname(require.resolve('pdfjs-dist/package.json'));

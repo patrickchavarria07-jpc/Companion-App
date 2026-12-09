@@ -49,7 +49,7 @@ export function startUpdater(getWindow: () => BrowserWindow | null) {
   });
 
   // Wait a few seconds so the panel is mounted before the first check's events arrive.
-  setTimeout(() => { void autoUpdater.checkForUpdates(); }, 10_000);
+  setTimeout(() => { void checkForUpdates().catch(() => {}); }, 10_000);
 }
 
 /**

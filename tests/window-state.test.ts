@@ -32,6 +32,12 @@ describe('clampToArea and window bounds', () => {
       .toEqual({ x: 50, y: 60 });
   });
 
+  it('keeps the collapsed widget on the left after dragging the panel there', () => {
+    const bounds = { x: area.x, y: 100, ...panel };
+    const anchor = anchorFromBounds(bounds, size, true, area);
+    expect(computeWindowBounds(anchor, size, panel, false, area).x).toBe(area.x);
+  });
+
   it('docks to a side only when released near that edge', () => {
     // Flush against either edge snaps exactly to it.
     expect(dockToEdgeSide({ x: 0, y: 300 }, size, area).x).toBe(0);
