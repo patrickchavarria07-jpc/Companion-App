@@ -267,10 +267,11 @@ export function parseDrawing(source: string): Drawing | undefined {
   if (source.length > drawingLimit) return undefined;
   try {
     const v: unknown = JSON.parse(source);
-    if (!record(v) || (v.caption !== undefined && !text(v.caption, 600))) return undefined;
+    if (!record(v)) return undefined;
+    if (v.type === 'geometry') return parseGeometry(v).value;
+    if (v.caption !== undefined && !text(v.caption, 600)) return undefined;
     const base = ['type', 'caption'];
     switch (v.type) {
-      case 'geometry': return parseGeometry(v).value;
       case 'triangle': {
         // Two accepted forms: the current scaled one, and the legacy label-only one.
         const scaled = ['sides', 'angles', 'right', 'orientation'];
