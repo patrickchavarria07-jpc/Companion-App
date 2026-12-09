@@ -1,7 +1,7 @@
 import { extname, isAbsolute } from 'node:path';
 import {
-  conversationLimits, imageExtensions, imageLimits, supportedExtensions, textExtensions,
-  type ChatMessage, type ImagePayload, type Message,
+  conversationLimits, imageExtensions, imageLimits, officeExtensions, supportedExtensions, textExtensions,
+  type ChatMessage, type ImagePayload, type Message, type OfficeExtension,
 } from '../shared/protocol';
 
 export const limits = {
@@ -32,7 +32,7 @@ export const limits = {
 const supportedSet = new Set<string>(supportedExtensions);
 const textSet = new Set<string>(textExtensions);
 const imageSet = new Set<string>(imageExtensions);
-const unsupportedFile = () => new Error('Drop a PDF, image (.png, .jpg, .webp), or supported text file (.txt, .md, .csv, .json, .bib, .tex).');
+const unsupportedFile = () => new Error('Drop a PDF, Office file (.docx, .xlsx, .pptx), image, or supported text file.');
 
 const invalidRequest = () => new Error('Invalid chat request. Start a new chat and try again.');
 
@@ -46,6 +46,11 @@ export function isSupportedExtension(filePath: string): boolean {
 
 export function isTextExtension(filePath: string): boolean {
   return textSet.has(extname(filePath).toLowerCase());
+}
+
+export function officeExtension(filePath: string): OfficeExtension | undefined {
+  const extension = extname(filePath).toLowerCase();
+  return officeExtensions.find(candidate => candidate === extension);
 }
 
 export function isImageExtension(filePath: string): boolean {
@@ -149,7 +154,7 @@ export function isRequestId(value: unknown): value is string {
 /** Validates a file path received from the renderer before the main process opens it. */
 export function validateAttachmentPath(value: unknown): string {
   if (typeof value !== 'string' || !value || value.length > 4096 || value.includes('\0') || !isAbsolute(value)) {
-    throw new Error('Choose a PDF, image, or text file saved on this computer.');
+    throw new Error('Choose a PDF, Office file, image, or text file saved on this computer.');
   }
   if (!isSupportedExtension(value)) throw unsupportedFile();
   return value;

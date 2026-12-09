@@ -16,19 +16,21 @@ class MockUtilityProcess extends EventEmitter {
   }
 }
 
-const state = vi.hoisted(() => ({ current: null as MockUtilityProcess | null }));
+const state = vi.hoisted(() => ({ current: null as MockUtilityProcess | null, modulePath: '' }));
 
 vi.mock('electron', () => ({
   utilityProcess: {
-    fork: () => {
+    fork: (modulePath: string) => {
       const child = new MockUtilityProcess();
       state.current = child;
+      state.modulePath = modulePath;
       return child;
     },
   },
 }));
 
 const { readPdfInUtilityProcess } = await import('../electron/pdf-process');
+const { readOfficeInUtilityProcess } = await import('../electron/document-process');
 
 beforeEach(() => { state.current = null; });
 
@@ -60,4 +62,16 @@ describe('readPdfInUtilityProcess', () => {
     await expect(promise).rejects.toThrow('took too long');
     expect(child.killed).toBe(true);
   });
+});
+
+it('dispatches Office bytes and the extension to the Office utility process', async () => {
+  const bytes = new Uint8Array([1, 2, 3]);
+  const promise = readOfficeInUtilityProcess(bytes, '.xlsx');
+  const child = state.current!;
+  child.spawn();
+  expect(state.modulePath).toMatch(/office-worker\.js$/);
+  expect(child.posted).toEqual([{ bytes, extension: '.xlsx' }]);
+  child.emit('message', { ok: true, text: 'Sheet: Results\nA1: Total' });
+  await expect(promise).resolves.toBe('Sheet: Results\nA1: Total');
+  expect(child.killed).toBe(true);
 });

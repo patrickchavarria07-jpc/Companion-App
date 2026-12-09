@@ -8,6 +8,7 @@ import { setTimeout as delay } from 'node:timers/promises';
 import { AttachmentStore } from './attachments';
 import { captureDisplay } from './capture';
 import { prepareChat } from './chat';
+import { readOfficeInUtilityProcess } from './document-process';
 import { extract } from './documents';
 import type { Theme } from '../shared/themes';
 import { themeIcon } from './theme-icon';
@@ -478,7 +479,10 @@ handle('buddy:attach', async input => {
     const resolved = await realpath(path).catch(() => path);
     const { name, text } = await extract(
       path,
-      bytes => readPdfInUtilityProcess(bytes, controller.signal),
+      {
+        pdf: bytes => readPdfInUtilityProcess(bytes, controller.signal),
+        office: (bytes, extension) => readOfficeInUtilityProcess(bytes, extension, controller.signal),
+      },
       controller.signal,
     );
     if (started !== session) throw new Error('The window reloaded. Attach the file again.');

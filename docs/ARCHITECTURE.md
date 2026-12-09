@@ -25,8 +25,10 @@ Agila (Always-on Guide, Insight & Logical Assistant, formerly Research Buddy) is
 | `electron/chat.ts` | Prepares validated chat requests: sliding-window conversation trimming, document injection, contextual web search queries, and 1-indexed web citations. |
 | `electron/attachments.ts` | In-memory attachment store for document text: canonical path deduplication, unique names, count and character limits. |
 | `src/image.ts`, `shared/images.ts` | Message images: the sandboxed renderer decodes dropped/pasted images (`createImageBitmap` + canvas) and re-encodes a downscaled JPEG (`fitJpeg`, ≤ 2048 px / 3 MB), shown via `blob:` thumbnails. `selectRecentImages` picks the newest images that fit the per-request limits (10 images / 12 MB). OS clipboard screenshots are downscaled in main with `nativeImage`. |
-| `electron/documents.ts` | Reads plain-text research files (`.txt`, `.md`, `.csv`, `.json`, `.bib`, `.tex`, etc. as UTF-8/UTF-16) and hands PDF bytes to a `PdfReader`. |
-| `electron/pdf-process.ts`, `pdf-worker.ts`, `pdf.ts` | Parse PDFs with `pdf.js` (including packed CMaps and span-gap reconstruction) in a short-lived utility process killed on completion, abort, or 60 s timeout. |
+| `electron/documents.ts` | Reads plain-text research files as UTF-8/UTF-16 and dispatches PDF and Office attachments to their readers. |
+| `electron/document-process.ts` | Runs PDF and Office readers in short-lived utility processes killed on completion, abort, or a 60 s timeout. |
+| `electron/pdf-process.ts`, `pdf-worker.ts`, `pdf.ts` | Parse PDFs with `pdf.js`, packed CMaps, and span-gap reconstruction. |
+| `electron/office-worker.ts`, `office.ts` | Extract readable Word, Excel, and PowerPoint content from bounded Office XML parts. Package relationships resolve to entries in the attached file. |
 | `electron/provider.ts`, `stream.ts` | Build provider requests (including any OpenAI-compatible base URL via `customEndpoint`), stream bounded SSE/NDJSON replies, unwrap array/object errors, map status codes, and enforce idle timeouts. |
 | `electron/web-search.ts` | Queries Tavily with bounded excerpts, contextualizing short follow-ups and condensing >400-char prompts. |
 | `electron/settings.ts` | Serialized atomic reads/writes of `settings.json` in userData, encrypting provider and Tavily API keys with `safeStorage` and surfacing recovery notices when corrupt files are reset. Saved system prompts (`SavedPrompt`, global across providers, ≤ 20) are validated here. `composeSystemPrompt` (shared) builds the effective prompt: the built-in `defaultPrompt` followed by the active prompt's text, or that text alone when `replace` is set. Legacy per-provider `systemPrompt` values are migrated once to `replace` prompts. |
@@ -57,7 +59,7 @@ Handlers accept calls only from the relevant window's main frame and treat every
 | `buddy:captureImage` | main → renderer | PNG crop bytes for the composer to encode and attach |
 | `buddy:remove` | invoke | attachment name |
 | `buddy:chat` | invoke | `id, Message[], search?` → `ChatResult` (`{ text, error?, sources?, trimmed?, usage? }`) when the reply ends |
-| `buddy:cancel` | send | aborts the active reply stream or in-flight PDF extraction |
+| `buddy:cancel` | send | aborts the active reply stream or in-flight document extraction |
 | `buddy:conversations` | invoke | — → `ConversationIndex` (summaries newest first, plus the `activeId` open last) |
 | `buddy:loadConversation` | invoke | `id` → `Conversation \| null`, and marks it as open |
 | `buddy:saveConversation` | invoke | `Conversation` → `ConversationSummary \| null`; stamps `savedAt` and marks it as open; a conversation without messages is deleted instead |
@@ -84,7 +86,7 @@ Handlers accept calls only from the relevant window's main frame and treat every
 - The renderer is sandboxed, context-isolated, and has no Node access. It can't navigate, open windows, or request permissions. The CSP allows only the app's own scripts.
 - Links in replies (including inline `[1]` web citations) open in the system browser, and only for `http`, `https`, and `mailto` URLs (`isExternalUrl`). Raw HTML in replies is shown as text, and images are shown as links.
 - Untrusted images are decoded only in sandboxed renderers. Eagle Eye validates the crop bounds and PNG header in main before delivering the bytes to the composer. Chat requests accept size-limited JPEGs, and re-encoding strips EXIF metadata before anything reaches a provider. The CSP allows `img-src 'self' blob:` for local thumbnails and the frozen screen frame. Saved conversations store image names and sizes, never pixels.
-- Untrusted PDFs are parsed outside the main process (`pdfjs-dist` unpacked from ASAR for isolated `utilityProcess` execution). Extracted document text is labelled as source material in the message it is attached to; Web search results separately receive explicit untrusted-source and citation guidance at request time.
+- PDF and Office parsing run outside the main process (`pdfjs-dist` is unpacked from ASAR for utility process execution). Extracted document text is labelled as source material in the message it is attached to. Web search results receive explicit untrusted-source and citation guidance at request time.
 - When the window reloads or the renderer crashes, attachments are cleared and active streams/extractions are aborted. That way the main process never holds documents the UI no longer shows.
 - Provider and Tavily API keys saved in Settings are stored encrypted with `safeStorage`. Packaged builds disable Electron's `RunAsNode`, `NODE_OPTIONS`, and inspector fuses.
 

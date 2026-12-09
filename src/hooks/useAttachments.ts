@@ -15,7 +15,7 @@ const isImage = (file: File) => isImageName(file.name) || /^image\/(png|jpe?g|we
 
 /**
  * Two kinds of attachments:
- * - documents (PDF/text) are extracted in the main process and stay available for the whole session;
+ * - documents are extracted through the main process and stay available for the whole session;
  * - images are downscaled here in the sandboxed renderer and wait in the composer until the next
  *   message is sent, then move into that message (see `useChat`).
  */

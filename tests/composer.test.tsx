@@ -43,7 +43,10 @@ describe('unified composer', () => {
     await render();
     const form = container.querySelector('form')!;
     expect(form.contains(input())).toBe(true);
-    expect(form.querySelector('button[aria-label="Attach PDF, image, or text file"]')).toBeTruthy();
+    expect(form.querySelector('button[aria-label="Attach PDF, Office file, image, or text file"]')).toBeTruthy();
+    expect(form.querySelector('input[type="file"]')?.getAttribute('accept')?.split(',')).toEqual(
+      expect.arrayContaining(['.docx', '.xlsx', '.pptx']),
+    );
     const clipboard = form.querySelector<HTMLButtonElement>('button[aria-label="Ask about copied text or screenshot"]')!;
     await act(async () => clipboard.click());
     expect(props.onClipboard).toHaveBeenCalledOnce();

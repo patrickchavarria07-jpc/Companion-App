@@ -241,7 +241,7 @@ export default function App() {
   const widget = (
     <Widget
       className={'widget' + dropState}
-      title={over && busy ? busyDropMessage : 'Click to open • Drag to move • Drop a PDF, image, or text file'}
+      title={over && busy ? busyDropMessage : 'Click to open • Drag to move • Drop a PDF, Office file, image, or text file'}
       dropHandlers={dropHandlers}
       botHandlers={drag.bot}
     />

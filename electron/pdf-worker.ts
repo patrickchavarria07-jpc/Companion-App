@@ -2,15 +2,15 @@
 // Parsing untrusted PDFs here keeps pdf.js out of the privileged main process
 // and keeps the main process responsive while large files are read.
 import { dirname } from 'node:path';
+import type { DocumentWorkerResponse } from './document-process';
 import { pdfText } from './pdf';
 
 type PdfWorkerRequest = { bytes: Uint8Array };
-export type PdfWorkerResponse = { ok: true; text: string } | { ok: false; message: string };
 
 const assetsDir = dirname(require.resolve('pdfjs-dist/package.json'));
 
 process.parentPort.once('message', async ({ data }: { data: PdfWorkerRequest }) => {
-  let response: PdfWorkerResponse;
+  let response: DocumentWorkerResponse;
   const electronVersion = Object.getOwnPropertyDescriptor(process.versions, 'electron');
   try {
     // PDF.js treats non-browser Electron processes as web environments.

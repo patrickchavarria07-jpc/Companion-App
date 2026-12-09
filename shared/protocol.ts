@@ -100,7 +100,9 @@ export const textExtensions = [
 ] as const;
 /** Images are decoded and re-encoded as JPEG in the sandboxed renderer, then sent to vision-capable models. */
 export const imageExtensions = ['.png', '.jpg', '.jpeg', '.webp', '.gif', '.bmp'] as const;
-export const supportedExtensions = ['.pdf', ...textExtensions, ...imageExtensions] as const;
+export const officeExtensions = ['.docx', '.xlsx', '.pptx'] as const;
+export type OfficeExtension = (typeof officeExtensions)[number];
+export const supportedExtensions = ['.pdf', ...officeExtensions, ...textExtensions, ...imageExtensions] as const;
 
 export const imageLimits = {
   /** Longest side, in pixels, after downscaling. */
@@ -381,7 +383,7 @@ export interface Buddy {
   onBeforeQuit?(callback: () => Promise<void>): () => void;
   settings(provider?: Provider): Promise<Settings>;
   save(settings: SettingsUpdate): Promise<Settings>;
-  /** Attaches a document (PDF or text) by path. Images travel with messages instead. */
+  /** Attaches a PDF, Office document, or text file by path. Images travel with messages instead. */
   attach(file: File): Promise<Attachment>;
   /** Returns the image currently on the OS clipboard (e.g. a screenshot) as a downscaled JPEG, or null. */
   clipboardImage(): Promise<ImagePayload | null>;

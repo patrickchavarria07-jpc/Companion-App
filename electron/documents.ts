@@ -1,19 +1,23 @@
 import { open } from 'node:fs/promises';
 import { basename } from 'node:path';
-import { isImageExtension, isSupportedExtension, isTextExtension, limits } from './validation';
+import type { OfficeExtension } from '../shared/protocol';
+import { isImageExtension, isSupportedExtension, isTextExtension, limits, officeExtension } from './validation';
 
-/** Extracts text from PDF bytes. In the app this runs in an isolated utility process. */
-export type PdfReader = (bytes: Uint8Array) => Promise<string>;
+/** In the app these readers run in separate utility processes. */
+interface DocumentReaders {
+  pdf(bytes: Uint8Array): Promise<string>;
+  office(bytes: Uint8Array, extension: OfficeExtension): Promise<string>;
+}
 
 export async function extract(
   filePath: string,
-  readPdf: PdfReader,
+  readers: DocumentReaders,
   signal?: AbortSignal,
 ): Promise<{ name: string; text: string }> {
   signal?.throwIfAborted();
   const name = basename(filePath);
   if (!isSupportedExtension(name) || isImageExtension(name)) {
-    throw new Error('Drop a PDF or supported text file (.txt, .md, .csv, .json, .bib, .tex).');
+    throw new Error('Drop a PDF, Office file (.docx, .xlsx, .pptx), or supported text file.');
   }
   const file = await open(filePath, 'r').catch(() => { throw new Error('Could not open that file.'); });
   let bytes: Uint8Array;
@@ -33,9 +37,13 @@ export async function extract(
     await file.close();
   }
   signal?.throwIfAborted();
-  const text = (isTextExtension(name) ? decode(bytes) : await readPdf(bytes)).trim();
+  const office = officeExtension(name);
+  const plainText = isTextExtension(name);
+  const text = (office ? await readers.office(bytes, office) : plainText ? decode(bytes) : await readers.pdf(bytes)).trim();
   signal?.throwIfAborted();
-  if (!text) throw new Error('No readable text found. Scanned PDFs need OCR before upload.');
+  if (!text) {
+    throw new Error(office || plainText ? 'No readable text found.' : 'No readable text found. Scanned PDFs need OCR before upload.');
+  }
   if (text.length > limits.documentCharacters) {
     throw new Error('This document exceeds 300,000 characters. Try a shorter excerpt.');
   }

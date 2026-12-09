@@ -129,7 +129,7 @@ export function Composer(props: {
           <div className="composer-tools">
             <button
               type="button" className="icon" disabled={busy}
-              title="Attach a PDF, image, or text file" aria-label="Attach PDF, image, or text file"
+              title="Attach a PDF, Office file, image, or text file" aria-label="Attach PDF, Office file, image, or text file"
               onClick={() => picker.current?.click()}
             ><ToolIcon name="attach" /></button>
             <button
