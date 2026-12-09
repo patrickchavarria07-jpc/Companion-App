@@ -84,3 +84,30 @@ describe('requested interior angles', () => {
     expect(draw('Show interior angles', text).match(/class="geometry-label geometry-angle"/g)).toHaveLength(2);
   });
 });
+
+describe('multiline geometry labels', () => {
+  const reported = {
+    type: 'geometry',
+    polygons: [{ vertices: [[0, 0], [4, 0], [0, 3]], fill: '#e6f2ff', stroke: '#0066cc' }],
+    segments: [{ from: [0, 0], to: [4, 0], rightAngle: true, label: '4' }, { from: [4, 0], to: [0, 3], label: '5' }, { from: [0, 3], to: [0, 0], label: '3' }],
+    points: [{ x: 0, y: 0, label: 'A (0,0)\n90°' }, { x: 4, y: 0, label: 'B (4,0)\n36.87°' }, { x: 0, y: 3, label: 'C (0,3)\n53.13°' }],
+  };
+  it('renders the exact reported triangle and preserves its point and angle labels', () => {
+    const data = parseDrawing(JSON.stringify(reported));
+    expect(data?.type).toBe('geometry');
+    if (data?.type !== 'geometry') throw new Error('geometry missing');
+    expect(data.points?.map(p => p.label)).toEqual(['A (0,0) 90°', 'B (4,0) 36.87°', 'C (0,3) 53.13°']);
+    const html = renderToStaticMarkup(<Markdown text={block(reported)} drawingRequest="Plot a right-angled triangle and display the interior angles." />);
+    expect(html).not.toContain('Could not draw');
+    for (const text of ['A (0,0) 90°', 'B (4,0) 36.87°', 'C (0,3) 53.13°', '>3</text>', '>4</text>', '>5</text>', 'geometry-right-angle']) expect(html).toContain(text);
+    expect(html).not.toContain('geometry-angle');
+  });
+  it('normalizes CRLF across geometry labels, and continues rejecting unsafe text', () => {
+    const input = { type:'geometry', polygons:[{vertices:[[0,0],[1,0],[0,1]],label:'poly\r\nline'}], segments:[{from:[0,0],to:[1,0],label:'side\nline'}], circles:[{center:[0,0],radius:1,label:'circle\nline'}], points:[{x:0,y:0,label:'point\nline'}],caption:'caption\nline' };
+    const d = parseDrawing(JSON.stringify(input));
+    expect(d?.type).toBe('geometry');
+    if (d?.type !== 'geometry') throw new Error('geometry missing');
+    expect([d.polygons?.[0].label, d.segments?.[0].label, d.circles?.[0].label, d.points?.[0].label, d.caption]).toEqual(['poly line', 'side line', 'circle line', 'point line', 'caption line']);
+    for (const bad of ['evil\u0000text', '<script>\nno</script>', '\n'.repeat(81), '\n\r']) expect(parseDrawing(JSON.stringify({type:'geometry',points:[{x:0,y:0,label:bad}]}))).toBeUndefined();
+  });
+});

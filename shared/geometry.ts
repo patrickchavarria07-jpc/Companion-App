@@ -28,7 +28,13 @@ export const geometryCoordinate = (value: unknown): GeometryPoint | undefined =>
   const x = scalar(a), y = scalar(b);
   return x === undefined || y === undefined ? undefined : [x, y];
 };
-const label = (value: unknown, max = 80) => typeof value === 'string' && value.trim().length > 0 && value.length <= max && !/[<>]/.test(value) && !Array.from(value).some(char => char.charCodeAt(0) < 32 || char.charCodeAt(0) === 127);
+// Line breaks are common in generated labels. Flatten them before validation and
+// rendering; do not admit other controls, markup, or oversized input.
+const label = (value: unknown, max = 80): string | undefined => {
+  if (typeof value !== 'string' || value.length > max) return undefined;
+  const text = value.replace(/\r\n|\r|\n/g, ' ');
+  return text.trim() && !/[<>]/.test(text) && !Array.from(text).some(char => char.charCodeAt(0) < 32 || char.charCodeAt(0) === 127) ? text.trim() : undefined;
+};
 // Accept literal colors only, never SVG paint servers, CSS variables or arbitrary CSS.
 const color = (value: unknown): boolean => {
   if (typeof value !== 'string' || value.length > 80) return false;
@@ -45,7 +51,7 @@ export function parseGeometry(value: unknown): Result {
   const out: Geometry = { type: 'geometry' };
   if (value.caption !== undefined) {
     if (!label(value.caption, 160)) return { error: 'Geometry caption must be plain text.' };
-    out.caption = value.caption as string;
+    out.caption = label(value.caption, 160);
   }
   if (value.viewport !== undefined) {
     if (!object(value.viewport) || !safeKeys(value.viewport)) return { error: 'Viewport must be a safe object.' };
@@ -66,7 +72,7 @@ export function parseGeometry(value: unknown): Result {
       const area = coords.reduce((sum, v, i) => sum + v[0] * coords[(i + 1) % coords.length][1] - coords[(i + 1) % coords.length][0] * v[1], 0);
       if (Math.abs(area) < 1e-9) return { error: 'A polygon must have nonzero area.' };
       if ((p.label !== undefined && !label(p.label)) || (p.fill !== undefined && !color(p.fill)) || (p.stroke !== undefined && (!color(p.stroke) || typeof p.stroke === 'string' && p.stroke.trim().toLowerCase() === 'none'))) return { error: 'Polygon label or color is invalid.' };
-      out.polygons.push({ vertices: coords, ...(p.label !== undefined ? { label: p.label as string } : {}), ...(p.fill !== undefined ? { fill: p.fill as string } : {}), ...(p.stroke !== undefined ? { stroke: p.stroke as string } : {}) });
+      out.polygons.push({ vertices: coords, ...(p.label !== undefined ? { label: label(p.label)! } : {}), ...(p.fill !== undefined ? { fill: p.fill as string } : {}), ...(p.stroke !== undefined ? { stroke: p.stroke as string } : {}) });
     }
   }
   if (value.segments !== undefined) {
@@ -77,7 +83,7 @@ export function parseGeometry(value: unknown): Result {
       const from = geometryCoordinate(s.from), to = geometryCoordinate(s.to);
       if (!from || !to || !different(from, to)) return { error: 'Each segment needs two distinct finite endpoints.' };
       if ((s.label !== undefined && !label(s.label)) || (s.dashed !== undefined && typeof s.dashed !== 'boolean') || (s.rightAngle !== undefined && typeof s.rightAngle !== 'boolean')) return { error: 'Segment label and options are invalid.' };
-      out.segments.push({ from, to, ...(s.label !== undefined ? { label: s.label as string } : {}), ...(s.dashed !== undefined ? { dashed: s.dashed as boolean } : {}), ...(s.rightAngle !== undefined ? { rightAngle: s.rightAngle as boolean } : {}) });
+      out.segments.push({ from, to, ...(s.label !== undefined ? { label: label(s.label)! } : {}), ...(s.dashed !== undefined ? { dashed: s.dashed as boolean } : {}), ...(s.rightAngle !== undefined ? { rightAngle: s.rightAngle as boolean } : {}) });
     }
   }
   if (value.circles !== undefined) {
@@ -88,7 +94,7 @@ export function parseGeometry(value: unknown): Result {
       const center = geometryCoordinate(c.center), radius = scalar(c.radius);
       if (!center || radius === undefined || radius < 0.001) return { error: 'Circle needs a finite center and positive radius.' };
       if ((c.label !== undefined && !label(c.label)) || (c.dashed !== undefined && typeof c.dashed !== 'boolean')) return { error: 'Circle label or options are invalid.' };
-      out.circles.push({ center, radius, ...(c.label !== undefined ? { label: c.label as string } : {}), ...(c.dashed !== undefined ? { dashed: c.dashed as boolean } : {}) });
+      out.circles.push({ center, radius, ...(c.label !== undefined ? { label: label(c.label)! } : {}), ...(c.dashed !== undefined ? { dashed: c.dashed as boolean } : {}) });
     }
   }
   if (value.points !== undefined) {
@@ -97,7 +103,7 @@ export function parseGeometry(value: unknown): Result {
     for (const p of value.points) {
       const coords = geometryCoordinate(p);
       if (!coords || (object(p) && p.label !== undefined && !label(p.label))) return { error: 'Point needs finite coordinates and an optional plain-text label.' };
-      out.points.push({ x: coords[0], y: coords[1], ...(object(p) && p.label !== undefined ? { label: p.label as string } : {}) });
+      out.points.push({ x: coords[0], y: coords[1], ...(object(p) && p.label !== undefined ? { label: label(p.label)! } : {}) });
     }
   }
   if (!(out.polygons?.length || out.segments?.length || out.circles?.length || out.points?.length)) return { error: 'Geometry needs at least one drawable primitive.' };
