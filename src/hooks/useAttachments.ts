@@ -68,6 +68,7 @@ export function useAttachments(activity: Activity, onStart: () => Promise<void> 
             const payload = source === 'capture' ? await encodeImage(file, 'capture') : await encodeImage(file);
             if (cancelled.current) break;
             const image = toAttachedImage(file.name, payload);
+            if (source === 'capture') image.source = source;
             addedImages = true;
             updateImages([...imagesRef.current, image]);
           } else {
@@ -131,10 +132,10 @@ export function useAttachments(activity: Activity, onStart: () => Promise<void> 
     }
   }
 
-  function removeImage(id: string) {
+  /** Takes a pending image out of the composer so it can move into a message. */
+  function detachImage(id: string) {
     const image = imagesRef.current.find(item => item.id === id);
     if (!image) return;
-    releaseImage(image);
     const remaining = imagesRef.current.filter(item => item.id !== id);
     updateImages(remaining);
     // This status describes pending images, not the last attachment action.
@@ -142,6 +143,12 @@ export function useAttachments(activity: Activity, onStart: () => Promise<void> 
     if (!remaining.length && (activity.status === imageReadyStatus || activity.status === screenshotReadyStatus)) {
       activity.setStatus('');
     }
+    return image;
+  }
+
+  function removeImage(id: string) {
+    const image = detachImage(id);
+    if (image) releaseImage(image);
   }
 
   /** Moves pending attachments into the sent message. */
@@ -173,6 +180,6 @@ export function useAttachments(activity: Activity, onStart: () => Promise<void> 
 
   return {
     files, images, attaching,
-    attach, attachScreenshot, addClipboardImage, remove, removeImage, clear, restoreFiles, restoreImages, cancel,
+    attach, attachScreenshot, addClipboardImage, remove, removeImage, detachImage, clear, restoreFiles, restoreImages, cancel,
   };
 }

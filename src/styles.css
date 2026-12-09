@@ -424,6 +424,9 @@ textarea { resize: vertical; }
 .chat-confirm span { flex: 1; min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 .chat-confirm .reset { margin-top: 0; }
 .pending-images { display: flex; gap: 6px; flex-wrap: wrap; margin-bottom: 6px; max-height: 136px; overflow: auto; }
+.capture-preview { display: flex; align-items: center; gap: 8px; max-width: 100%; }
+.capture-actions { display: flex; flex-wrap: wrap; gap: 4px; }
+.capture-actions button { min-height: 28px; padding: 3px 7px; }
 .pending-image {
   position: relative; display: grid; place-items: center; width: 64px; height: 64px; flex: none;
   border: 1px solid var(--edge); border-radius: 9px; background: var(--input); overflow: hidden;

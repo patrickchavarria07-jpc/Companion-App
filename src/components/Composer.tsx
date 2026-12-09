@@ -1,8 +1,13 @@
 import { useRef, useState } from 'react';
 import { documentSummaryPrompt, supportedExtensions, type Attachment, type KeySource } from '../../shared/protocol';
-import type { AttachedImage } from '../types';
+import type { AttachedImage, CaptureAction } from '../types';
 
 const acceptTypes = supportedExtensions.join(',');
+const captureActions = [
+  { id: 'explain', label: 'Explain', title: 'Explain what is shown in this screenshot' },
+  { id: 'copy', label: 'Copy text', title: 'Read this screenshot and copy the text' },
+  { id: 'translate', label: 'Translate', title: 'Translate the text in this screenshot into English' },
+] satisfies { id: CaptureAction; label: string; title: string }[];
 
 function ToolIcon({ name }: { name: 'attach' | 'clipboard' | 'capture' | 'search' | 'send' }) {
   return (
@@ -29,6 +34,7 @@ export function Composer(props: {
   images: AttachedImage[];
   busy: boolean;
   sending: boolean;
+  copyingCapture: boolean;
   attaching: boolean;
   error: string;
   status: string;
@@ -43,12 +49,13 @@ export function Composer(props: {
   onRemoveImage: (id: string) => void;
   onClipboard: () => void;
   onCapture: () => void;
+  onCaptureAction: (action: CaptureAction, image: AttachedImage) => void;
   onExport: () => void;
   onNewChat: () => void;
 }) {
   const {
-    hidden, draft, onDraft, files, images, busy, sending, attaching, error, status, showJump, searchKeySource, hasMessages,
-    onJump, onSend, onStop, onAttach, onRemoveFile, onRemoveImage, onClipboard, onCapture, onExport, onNewChat,
+    hidden, draft, onDraft, files, images, busy, sending, copyingCapture, attaching, error, status, showJump, searchKeySource, hasMessages,
+    onJump, onSend, onStop, onAttach, onRemoveFile, onRemoveImage, onClipboard, onCapture, onCaptureAction, onExport, onNewChat,
   } = props;
   const hasAttachments = files.length > 0 || images.length > 0;
   const canSend = Boolean(draft.trim()) || hasAttachments;
@@ -66,12 +73,26 @@ export function Composer(props: {
       {showJump && <button type="button" className="jump" onClick={onJump}>↓ Latest</button>}
       {!!images.length && (
         <div className="pending-images" aria-label="Images to send with your next message">
-          {images.map(image => (
-            <div className="pending-image" key={image.id} title={`${image.name} · ${image.width}×${image.height} · sent with your next message`}>
-              {image.url ? <img src={image.url} alt={image.name} /> : <span className="pending-name">🖼 {image.name}</span>}
-              <button type="button" disabled={sending} aria-label={'Remove image ' + image.name} onClick={() => onRemoveImage(image.id)}>×</button>
-            </div>
-          ))}
+          {images.map(image => {
+            const thumbnail = (
+              <div className="pending-image" key={image.id} title={`${image.name} · ${image.width}×${image.height} · sent with your next message`}>
+                {image.url ? <img src={image.url} alt={image.name} /> : <span className="pending-name">🖼 {image.name}</span>}
+                <button type="button" disabled={sending || copyingCapture} aria-label={'Remove image ' + image.name} onClick={() => onRemoveImage(image.id)}>×</button>
+              </div>
+            );
+            if (image.source !== 'capture') return thumbnail;
+            return (
+              <div className="capture-preview" key={image.id}>
+                {thumbnail}
+                <div className="capture-actions" role="group" aria-label="Eagle Eye quick actions">
+                  {captureActions.map(({ id, label, title }) => (
+                    <button type="button" key={id} className="secondary" title={title} disabled={busy}
+                      onClick={() => onCaptureAction(id, image)}>{label}</button>
+                  ))}
+                </div>
+              </div>
+            );
+          })}
         </div>
       )}
       {!!files.length && (
@@ -162,7 +183,7 @@ export function Composer(props: {
               onClick={() => setSearchEnabled(current => !current)}
             ><ToolIcon name="search" /><span>Web search</span><span className="search-dot" aria-hidden="true" /></button>
           </div>
-          {sending || attaching ? (
+          {sending || copyingCapture || attaching ? (
             <button type="button" className="primary stop" onClick={onStop}>{attaching ? 'Cancel' : 'Stop'}</button>
           ) : (
             <button type="submit" className="primary send" disabled={busy || !canSend} title="Send message (Enter)">

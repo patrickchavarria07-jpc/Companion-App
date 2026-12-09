@@ -15,10 +15,11 @@ beforeEach(() => {
   root = createRoot(container);
   props = {
     hidden: false, draft: 'Explain the theorem', files: [], images: [], busy: false,
-    sending: false, attaching: false, error: '', status: '', showJump: false,
+    sending: false, copyingCapture: false, attaching: false, error: '', status: '', showJump: false,
     searchKeySource: 'saved', hasMessages: false,
     onDraft: vi.fn(), onJump: vi.fn(), onSend: vi.fn(), onStop: vi.fn(), onAttach: vi.fn(),
     onRemoveFile: vi.fn(), onRemoveImage: vi.fn(), onClipboard: vi.fn(), onCapture: vi.fn(), onExport: vi.fn(), onNewChat: vi.fn(),
+    onCaptureAction: vi.fn(),
   };
 });
 afterEach(async () => {

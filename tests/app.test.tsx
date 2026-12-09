@@ -187,6 +187,17 @@ async function flush() {
   await act(async () => { await new Promise(resolve => setTimeout(resolve, 0)); });
 }
 
+async function addCapture() {
+  const png = new Uint8Array([0x89, 0x50, 0x4e, 0x47]);
+  await act(async () => { captureImageListeners.forEach(callback => callback(png)); });
+}
+
+async function clickCaptureAction(label: string) {
+  const button = [...container.querySelectorAll<HTMLButtonElement>('.capture-actions button')]
+    .find(item => item.textContent === label)!;
+  await act(async () => button.click());
+}
+
 function setInputValue(element: HTMLInputElement | HTMLTextAreaElement | HTMLSelectElement, value: string) {
   const proto = element instanceof HTMLTextAreaElement
     ? HTMLTextAreaElement.prototype
@@ -214,13 +225,79 @@ describe('App and SettingsView', () => {
     await act(async () => root.render(<App />));
     expect(container.querySelector('textarea')).toBeNull();
 
-    const png = new Uint8Array([0x89, 0x50, 0x4e, 0x47]);
-    await act(async () => { captureImageListeners.forEach(callback => callback(png)); });
+    await addCapture();
     expect(document.activeElement).toBe(container.querySelector('textarea'));
     expect(container.querySelector('.pending-images img')?.getAttribute('src')).toMatch(/^blob:/);
+    expect(buddyMock.chat).not.toHaveBeenCalled();
     const remove = container.querySelector<HTMLButtonElement>('button[aria-label="Remove image Eagle Eye screenshot.png"]')!;
     await act(async () => remove.click());
     expect(container.querySelector('.pending-images')).toBeNull();
+  });
+
+  it.each([
+    ['Explain', 'Explain what is shown'],
+    ['Translate', 'into English'],
+  ])('sends only the capture with %s and preserves the rest of the composer', async (action, prompt) => {
+    await renderOpenedApp();
+    await act(async () => { clipboardImageListeners.forEach(callback => callback()); });
+    expect(container.querySelector('.capture-actions')).toBeNull();
+    await addCapture();
+    const textarea = container.querySelector<HTMLTextAreaElement>('textarea')!;
+    await act(async () => setInputValue(textarea, 'Keep my draft'));
+    await clickCaptureAction(action);
+
+    const [, messages, search] = vi.mocked(buddyMock.chat).mock.calls[0];
+    expect(search).toBe(false);
+    expect(messages[0].content).toContain(prompt);
+    expect(messages[0].images).toEqual([{ ...imagePayload, name: 'Eagle Eye screenshot.png' }]);
+    expect(textarea.value).toBe('Keep my draft');
+    expect(container.querySelector('.pending-images img')?.getAttribute('alt')).toBe('Clipboard image.jpg');
+    expect(container.querySelector('.capture-actions')).toBeNull();
+  });
+
+  it('restores the capture and its actions when a quick chat request fails', async () => {
+    vi.mocked(buddyMock.chat).mockResolvedValueOnce({ text: '', error: 'Provider unavailable.' });
+    await renderOpenedApp();
+    await addCapture();
+    await clickCaptureAction('Explain');
+    expect(container.querySelector('.capture-actions')).toBeTruthy();
+    expect(container.querySelector('textarea')?.value).toBe('');
+    expect(container.querySelector('.error')?.textContent).toBe('Provider unavailable.');
+  });
+
+  it('copies the transcription without adding a chat message or consuming the capture', async () => {
+    const transcription = 'Shopping list\n  * Rice';
+    vi.mocked(buddyMock.chat).mockResolvedValueOnce({ text: transcription });
+    await renderOpenedApp();
+    await addCapture();
+    await clickCaptureAction('Copy text');
+    expect(buddyMock.writeClipboard).toHaveBeenCalledWith(transcription);
+    expect(container.textContent).toContain('Screenshot text copied to the clipboard.');
+    expect(container.querySelector('.capture-actions')).toBeTruthy();
+    expect(container.querySelector('.message')).toBeNull();
+  });
+
+  it('leaves the clipboard alone when a capture has no readable text', async () => {
+    vi.mocked(buddyMock.chat).mockResolvedValueOnce({ text: '[NO READABLE TEXT]' });
+    await renderOpenedApp();
+    await addCapture();
+    await clickCaptureAction('Copy text');
+    expect(buddyMock.writeClipboard).not.toHaveBeenCalled();
+    expect(container.textContent).toContain('No readable text found in the screenshot.');
+  });
+
+  it('leaves the clipboard alone when the user stops extraction', async () => {
+    let resolveChat!: (value: { text: string }) => void;
+    vi.mocked(buddyMock.chat).mockImplementationOnce(() => new Promise(resolve => { resolveChat = resolve; }));
+    await renderOpenedApp();
+    await addCapture();
+    await clickCaptureAction('Copy text');
+    await act(async () => container.querySelector<HTMLButtonElement>('.composer .stop')!.click());
+    expect(buddyMock.cancel).toHaveBeenCalledOnce();
+    await act(async () => resolveChat({ text: 'Partial transcription' }));
+    expect(buddyMock.writeClipboard).not.toHaveBeenCalled();
+    expect(container.textContent).toContain('Text extraction stopped.');
+    expect(container.querySelector('.capture-actions')).toBeTruthy();
   });
 
   it('copies the rendered reply, not its raw Markdown, and confirms success', async () => {

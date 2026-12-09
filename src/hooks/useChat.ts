@@ -41,7 +41,7 @@ function toRequest(messages: ChatMessage[]): ChatRequestMessage[] {
  * Owns the message list and the streaming reply. Send, Retry, and Edit-and-resend all go through
  * `runTurn`, so every entry point fits context, streams, and recovers from errors identically.
  */
-export function useChat(activity: Activity, settings: Settings | undefined, onTurnStart: (isNew: boolean) => void) {
+export function useChat(activity: Activity, settings: Settings | undefined, onTurnStart: () => void) {
   const [messages, setMessages] = useState<ChatMessage[]>([]);
   const [answer, setAnswer] = useState('');
   const [sending, setSending] = useState(false);
@@ -79,7 +79,7 @@ export function useChat(activity: Activity, settings: Settings | undefined, onTu
   }, [setStatus]);
 
   /** Returns what to put back in the composer when a turn produced no reply, or undefined. */
-  async function runTurn(conversation: ChatMessage[], search: boolean, isNew = false): Promise<Restore | undefined> {
+  async function runTurn(conversation: ChatMessage[], search: boolean, onSend?: () => void): Promise<Restore | undefined> {
     const { pending, setBusy, setError } = activity;
     const last = conversation.at(-1);
     if (!last || (!last.content.trim() && !last.images?.length && !last.documents?.length) || pending.current) return undefined;
@@ -103,7 +103,8 @@ export function useChat(activity: Activity, settings: Settings | undefined, onTu
     const previous = messages;
     const active: ActiveRequest = { id: crypto.randomUUID(), text: '', stopped: false };
     request.current = active;
-    onTurnStart(isNew);
+    onTurnStart();
+    onSend?.();
     setMessages(conversation);
     setAnswer('');
     setError('');
@@ -136,7 +137,7 @@ export function useChat(activity: Activity, settings: Settings | undefined, onTu
         setMessages([...conversation, { id: crypto.randomUUID(), role: 'assistant', content: active.text, sources }]);
       } else if (failed || active.stopped) {
         setMessages(previous);
-        if (isNew) restore = { text: last.content, images: last.images, documents: last.documents };
+        if (onSend) restore = { text: last.content, images: last.images, documents: last.documents };
       }
       request.current = null;
       pending.current = false;
@@ -154,14 +155,14 @@ export function useChat(activity: Activity, settings: Settings | undefined, onTu
   }
 
   /** Sends a new message with the attachments waiting in the composer. */
-  function send(text: string, search = false, images: AttachedImage[] = [], documents: Attachment[] = []) {
+  function send(text: string, search: boolean, images: AttachedImage[], documents: Attachment[], onSend: () => void) {
     const trimmed = text.trim();
     if ((!trimmed && !images.length && !documents.length) || activity.pending.current) return Promise.resolve(undefined);
     const user: ChatMessage = {
       id: crypto.randomUUID(), role: 'user', content: trimmed, search, ...(images.length ? { images } : {}),
       ...(documents.length ? { documents } : {}),
     };
-    return runTurn([...messages, user], search, true);
+    return runTurn([...messages, user], search, onSend);
   }
 
   /** Re-runs the user turn that produced the given assistant reply, discarding later messages. */
