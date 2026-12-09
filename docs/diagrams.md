@@ -48,7 +48,7 @@ Give known `width`, `height`, `area` and `perimeter` as numbers; the app derives
 
 The app draws labeled axes with round ticks and connects samples with straight lines. Identically written expression branches can share annotations while retaining their individual domains; matching labels share a legend entry and color. The check is conservative, not algebraic equivalence. It does not enforce increasing x or infer discontinuities; curves are clipped to the frame and asymptotes are broken rather than joined. Values in accessibility descriptions include the supplied samples.
 
-Each rendered diagram has an **Expand diagram** button that opens a larger scrollable, themed view; close it with the Close button, Escape, or a click outside.
+Each rendered diagram has an **Expand diagram** button that opens a larger scrollable, themed view. Use the zoom buttons or Ctrl+scroll (Command+scroll on macOS) to zoom between 50% and 300%; close it with the Close button, Escape, or a click outside.
 
 ### Flowchart
 

@@ -34,3 +34,47 @@ describe('diagram viewer', () => {
     act(() => root.unmount()); container.remove();
   });
 });
+
+it('zooms with controls and Ctrl or Command plus wheel, without affecting regular scrolling', () => {
+  const container = document.createElement('div'); document.body.appendChild(container);
+  const root = createRoot(container);
+  (globalThis as Record<string, unknown>).IS_REACT_ACT_ENVIRONMENT = true;
+  act(() => root.render(<Markdown text={'```agila-diagram\n{"type":"plot","curves":[{"expression":"x"}]}\n```'} />));
+  const trigger = container.querySelector<HTMLButtonElement>('[aria-label="Expand diagram"]')!;
+  act(() => trigger.click());
+  const dialog = document.querySelector<HTMLElement>('[aria-label="Expanded diagram"]')!;
+  const figure = dialog.querySelector<HTMLElement>('figure')!;
+  const plus = dialog.querySelector<HTMLButtonElement>('[aria-label="Zoom in"]')!;
+  const minus = dialog.querySelector<HTMLButtonElement>('[aria-label="Zoom out"]')!;
+  const reset = dialog.querySelector<HTMLButtonElement>('[aria-label="Reset diagram zoom"]')!;
+  expect(figure.style.zoom).toBe('1');
+  act(() => plus.click());
+  expect(figure.style.zoom).toBe('1.25');
+  expect(reset.textContent).toBe('125%');
+  const wheel = new WheelEvent('wheel', { deltaY: 100, ctrlKey: true, bubbles: true, cancelable: true });
+  // happy-dom does not populate modifier keys on WheelEvent; real Chromium does.
+  Object.defineProperty(wheel, 'ctrlKey', { value: true });
+  act(() => figure.dispatchEvent(wheel));
+  expect(wheel.defaultPrevented).toBe(true);
+  expect(figure.style.zoom).toBe('1');
+  const macWheel = new WheelEvent('wheel', { deltaY: -100, metaKey: true, bubbles: true, cancelable: true });
+  Object.defineProperty(macWheel, 'metaKey', { value: true });
+  act(() => figure.dispatchEvent(macWheel));
+  expect(figure.style.zoom).toBe('1.25');
+  const ordinary = new WheelEvent('wheel', { deltaY: 100, bubbles: true, cancelable: true });
+  act(() => figure.dispatchEvent(ordinary));
+  expect(ordinary.defaultPrevented).toBe(false);
+  expect(figure.style.zoom).toBe('1.25');
+  act(() => { for (let i = 0; i < 20; i++) plus.click(); });
+  expect(figure.style.zoom).toBe('3');
+  expect(plus.disabled).toBe(true);
+  act(() => reset.click());
+  expect(figure.style.zoom).toBe('1');
+  act(() => { for (let i = 0; i < 20; i++) minus.click(); });
+  expect(figure.style.zoom).toBe('0.5');
+  expect(minus.disabled).toBe(true);
+  act(() => dialog.querySelector<HTMLButtonElement>('[aria-label="Close expanded diagram"]')!.click());
+  act(() => trigger.click());
+  expect(document.querySelector<HTMLElement>('[aria-label="Expanded diagram"] figure')?.style.zoom).toBe('1');
+  act(() => root.unmount()); container.remove();
+});

@@ -624,6 +624,9 @@ button.msg-image:hover { border-color: var(--accent); }
 .diagram-viewer-backdrop { position: fixed; inset: 0; z-index: 1000; display: flex; align-items: center; justify-content: center; padding: 8px; background: var(--lightbox-bg); }
 .diagram-viewer { width: min(100%, 1100px); max-height: calc(100vh - 16px); display: flex; flex-direction: column; background: var(--canvas); border: 1px solid var(--edge); border-radius: 12px; color: var(--text); overflow: hidden; }
 .diagram-viewer-header { display: flex; align-items: center; justify-content: space-between; gap: 12px; padding: 10px 12px; border-bottom: 1px solid var(--edge); font: 14px var(--font-ui); }
+.diagram-zoom-controls { display: flex; align-items: center; gap: 4px; margin-left: auto; }
+.diagram-zoom-controls button { min-width: 31px; }
+.diagram-zoom-controls button:disabled { opacity: .45; cursor: default; }
 .diagram-viewer-scroll { overflow: auto; min-height: 0; padding: 12px; }
 .diagram-viewer .app-diagram, .diagram-viewer .triangle-diagram { width: max-content; min-width: 100%; box-sizing: border-box; margin: 0; }
 .diagram-viewer .app-diagram svg, .diagram-viewer .triangle-diagram svg { width: 800px; max-width: none; }
