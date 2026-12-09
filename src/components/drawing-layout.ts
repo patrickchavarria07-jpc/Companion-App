@@ -1,3 +1,4 @@
+import dagre from '@dagrejs/dagre';
 import type { Drawing } from '../../shared/drawing';
 import { nodeLines } from '../diagram-labels';
 
@@ -44,6 +45,42 @@ export function horizontalFlowchart(diagram: Flow): boolean {
 }
 
 export function flowchartHeight(diagram: Flow): number {
-  if (horizontalFlowchart(diagram)) return 320;
-  return Math.max(220, diagram.nodes.reduce((height, node) => height + Math.max(flowNode.height + flowNode.gap, flowNodeHeight(node) + 34), 80));
+  return flowchartLayout(diagram).height;
+}
+
+/** Dagre computes positions and edge routes; the renderer only paints these primitives. */
+export function flowchartLayout(diagram: Flow) {
+  const graph = new dagre.graphlib.Graph({ multigraph: true });
+  const horizontal = horizontalFlowchart(diagram);
+  graph.setGraph({ rankdir: horizontal ? 'LR' : 'TB', nodesep: 60, ranksep: 72, edgesep: 24, marginx: 40, marginy: 40 });
+  graph.setDefaultEdgeLabel(() => ({}));
+  const width = horizontal ? Math.min(flowNode.width, (400 - 72 * (diagram.nodes.length - 1)) / diagram.nodes.length) : flowNode.width;
+  diagram.nodes.forEach(node => graph.setNode(node.id, { width, height: flowNodeHeight(node) }));
+  diagram.edges.forEach((edge, i) => graph.setEdge(edge.from, edge.to, { width: edge.label ? Math.min(130, edge.label.length * 7 + 10) : 0, height: edge.label ? 18 : 0 }, String(i)));
+  dagre.layout(graph);
+  const metrics = graph.graph();
+  const canvasWidth = Math.max(480, Math.ceil(metrics.width));
+  const canvasHeight = Math.max(horizontal ? 320 : 220, Math.ceil(metrics.height));
+  const offsetX = (canvasWidth - metrics.width) / 2;
+  const offsetY = horizontal ? (canvasHeight - metrics.height) / 2 : 0;
+  const nodes = diagram.nodes.map(node => {
+    const box = graph.node(node.id);
+    return { node, x: box.x + offsetX, y: box.y + offsetY, width: box.width, height: box.height };
+  });
+  const edges = diagram.edges.map((edge, i) => {
+    const item = graph.edge({ v: edge.from, w: edge.to, name: String(i) });
+    const points: { x: number; y: number }[] = item.points.map((p: { x: number; y: number }) => ({ x: p.x + offsetX, y: p.y + offsetY }));
+    // Dagre routes to rectangular bounds; adjust endpoints onto decision diamonds.
+    const adjust = (id: string, end: number, neighbor: number) => {
+      const box = nodes.find(item => item.node.id === id);
+      if (!box || box.node.shape !== 'decision' || !points[neighbor]) return;
+      const dx = points[neighbor].x - box.x, dy = points[neighbor].y - box.y;
+      const divisor = Math.abs(dx) / (box.width / 2) + Math.abs(dy) / (box.height / 2);
+      if (divisor) points[end] = { x: box.x + dx / divisor, y: box.y + dy / divisor };
+    };
+    adjust(edge.from, 0, 1);
+    adjust(edge.to, points.length - 1, points.length - 2);
+    return { edge, points, labelX: item.x === undefined ? undefined : item.x + offsetX, labelY: item.y === undefined ? undefined : item.y + offsetY };
+  });
+  return { width: canvasWidth, height: canvasHeight, nodes, edges };
 }

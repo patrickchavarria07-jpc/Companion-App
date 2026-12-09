@@ -1,3 +1,4 @@
+import { scaleLinear } from 'd3-scale';
 import { autoYRange, compileExpression, samplesYRange } from '../../shared/expression';
 import type { Drawing } from '../../shared/drawing';
 import { plotBox } from './drawing-layout';
@@ -44,4 +45,12 @@ export function plotFrame(window: ReturnType<typeof plotWindow>) {
   const left = plotBox.left + (width - fittedWidth) / 2;
   const top = plotBox.top + (height - fittedHeight) / 2;
   return { left, right: left + fittedWidth, top, bottom: top + fittedHeight, equalScale: true };
+}
+
+/** Shared domain-to-SVG mapping: y increases upward in data space. */
+export function plotScales(window: ReturnType<typeof plotWindow>, frame: ReturnType<typeof plotFrame>) {
+  return {
+    x: scaleLinear([window.xMin, window.xMax], [frame.left, frame.right]),
+    y: scaleLinear([window.yMin, window.yMax], [frame.bottom, frame.top]),
+  };
 }

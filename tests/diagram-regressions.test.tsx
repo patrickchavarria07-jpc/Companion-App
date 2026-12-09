@@ -68,35 +68,18 @@ describe('horizontal flowchart arrows land on the node they point at', () => {
   const arrows = (html: string) =>
     [...html.matchAll(/<path class="diagram-arrow" d="M ([\d.-]+) ([\d.-]+) L ([\d.-]+) ([\d.-]+) L ([\d.-]+) ([\d.-]+)"/g)]
       .map(m => ({ wings: [{ x: +m[1], y: +m[2] }, { x: +m[5], y: +m[6] }], tip: { x: +m[3], y: +m[4] } }));
-  const edgePaths = (html: string) =>
-    [...html.matchAll(/<path d="M ([\d.-]+) ([\d.-]+) V ([\d.-]+) H ([\d.-]+) V ([\d.-]+)"/g)]
-      .map(m => ({ startX: +m[1], startY: +m[2], lane: +m[3], endX: +m[4], endY: +m[5] }));
-
-  it('leaves and enters on the lane side, with the head pointing into the target', () => {
-    const html = render({
-      type: 'flowchart', direction: 'right', nodes,
-      edges: [{ from: 'a', to: 'b' }, { from: 'b', to: 'c' }],
-    });
-    const box = boxes(html);
+  it('routes edges to their target boxes with arrowheads pointing into them', () => {
+    const html = render({ type: 'flowchart', direction: 'right', nodes, edges: [{ from: 'a', to: 'b' }, { from: 'b', to: 'c' }] });
+    const box = boxes(html), heads = arrows(html);
     expect(box).toHaveLength(3);
-    const paths = edgePaths(html);
-    const heads = arrows(html);
-    expect(paths).toHaveLength(2);
     expect(heads).toHaveLength(2);
-
-    // First edge: lane above the row, so it leaves a's top edge and enters b's top edge heading down.
-    expect(paths[0].startY).toBe(box[0].y);
-    expect(paths[0].lane).toBeLessThan(box[0].y);
-    expect(heads[0].tip.x).toBe(box[1].x);
-    expect(heads[0].tip.y).toBe(box[1].y);
-    expect(Math.max(heads[0].wings[0].y, heads[0].wings[1].y)).toBeLessThan(heads[0].tip.y);
-
-    // Second edge: lane below the row, so it leaves b's bottom edge and enters c's bottom edge heading up.
-    expect(paths[1].startY).toBe(box[1].y + box[1].h);
-    expect(paths[1].lane).toBeGreaterThan(box[1].y + box[1].h);
-    expect(heads[1].tip.x).toBe(box[2].x);
-    expect(heads[1].tip.y).toBe(box[2].y + box[2].h);
-    expect(Math.min(heads[1].wings[0].y, heads[1].wings[1].y)).toBeGreaterThan(heads[1].tip.y);
+    heads.forEach((head, i) => {
+      const target = box[i + 1];
+      expect(head.tip.x).toBeCloseTo(target.x);
+      expect(head.tip.y).toBeGreaterThanOrEqual(target.y);
+      expect(head.tip.y).toBeLessThanOrEqual(target.y + target.h);
+      expect(head.wings.every(wing => wing.x < head.tip.x)).toBe(true);
+    });
   });
 });
 

@@ -36,7 +36,7 @@ const label = (value: unknown, max = 80): string | undefined => {
   return text.trim() && !/[<>]/.test(text) && !Array.from(text).some(char => char.charCodeAt(0) < 32 || char.charCodeAt(0) === 127) ? text.trim() : undefined;
 };
 // Accept literal colors only, never SVG paint servers, CSS variables or arbitrary CSS.
-const color = (value: unknown): boolean => {
+export const geometryColor = (value: unknown): boolean => {
   if (typeof value !== 'string' || value.length > 80) return false;
   const text = value.trim();
   if (/^(?:#[0-9a-f]{3}|#[0-9a-f]{4}|#[0-9a-f]{6}|#[0-9a-f]{8}|black|white|red|blue|green|yellow|orange|purple|gray|grey|none|transparent)$/i.test(text)) return true;
@@ -71,7 +71,7 @@ export function parseGeometry(value: unknown): Result {
       if (coords.some((v, i) => !different(v, coords[(i + 1) % coords.length]))) return { error: 'A polygon cannot have consecutive identical vertices.' };
       const area = coords.reduce((sum, v, i) => sum + v[0] * coords[(i + 1) % coords.length][1] - coords[(i + 1) % coords.length][0] * v[1], 0);
       if (Math.abs(area) < 1e-9) return { error: 'A polygon must have nonzero area.' };
-      if ((p.label !== undefined && !label(p.label)) || (p.fill !== undefined && !color(p.fill)) || (p.stroke !== undefined && (!color(p.stroke) || typeof p.stroke === 'string' && p.stroke.trim().toLowerCase() === 'none'))) return { error: 'Polygon label or color is invalid.' };
+      if ((p.label !== undefined && !label(p.label)) || (p.fill !== undefined && !geometryColor(p.fill)) || (p.stroke !== undefined && (!geometryColor(p.stroke) || typeof p.stroke === 'string' && p.stroke.trim().toLowerCase() === 'none'))) return { error: 'Polygon label or color is invalid.' };
       out.polygons.push({ vertices: coords, ...(p.label !== undefined ? { label: label(p.label)! } : {}), ...(p.fill !== undefined ? { fill: p.fill as string } : {}), ...(p.stroke !== undefined ? { stroke: p.stroke as string } : {}) });
     }
   }

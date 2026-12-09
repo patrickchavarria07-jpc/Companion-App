@@ -552,6 +552,7 @@ button.msg-image:hover { border-color: var(--accent); }
 .diagram-error summary { cursor: pointer; }
 .circle-answer-warning { border-left: 3px solid var(--accent); padding: 8px 10px; background: rgb(var(--accent-rgb) / 10%); }
 .app-diagram { margin: 10px 0; padding: 8px; border: 1px solid var(--edge); border-radius: 10px; background: var(--diagram-bg); text-align: center; }
+.flowchart-viewport { overflow-x: auto; }
 .app-diagram svg { display: block; width: 100%; max-width: 480px; height: auto; margin: 0 auto; }
 .app-diagram :is(path, circle, rect, polyline, polygon) { fill: none; stroke: var(--accent); stroke-width: 2.5; stroke-linejoin: round; }
 .app-diagram text { fill: var(--text); font: 17px var(--font-ui); }
