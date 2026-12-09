@@ -82,7 +82,7 @@ function MarkdownPreContent({ children, node }: ComponentProps<'pre'> & ExtraPro
           return <Drawing diagram={diagram} showTriangleAngles={angles} warning={recoveryWarning || undefined} />;
         }
         if (diagram.type !== 'plot') return <Drawing diagram={diagram} warning={recoveryWarning || undefined} />;
-        let plot = request.asymptotes ? prepareAsymptotePlot(diagram) : diagram;
+        let plot = request.asymptotes ? prepareAsymptotePlot(diagram, /\bhorizontal\b/i.test(request.drawingRequest) && !/\b(?:no|without|omit|exclude|hide)\s+(?:any\s+|the\s+)?horizontal\s+asymptotes?\b/i.test(request.drawingRequest)) : diagram;
         // Window edges are not piecewise boundaries unless the user actually mentioned them.
         if (/\bpiecewise\b/i.test(request.drawingRequest) && plot.xRange && plot.curves) {
           const [min, max] = plot.xRange;

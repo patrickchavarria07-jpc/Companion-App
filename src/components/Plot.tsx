@@ -6,10 +6,13 @@ import { ticks, trim } from '../diagram-geometry';
 import { plotFrame, plotScales, plotWindow } from './plot-layout';
 import { plotRegions } from './plot-regions';
 import { plotAnnotations } from './plot-annotations';
+import { curveGroups } from './plot-branches';
 
 export function Plot({ diagram }: { diagram: Extract<Drawing, { type: 'plot' }> }) {
   const { xMin, xMax, yMin, yMax } = plotWindow(diagram);
   const plotBox = plotFrame({ xMin, xMax, yMin, yMax });
+  const { groups, indices } = curveGroups(diagram);
+  const legendCount = (diagram.curves ?? []).length > 1 ? groups.length : 0;
   const regions = diagram.showIntersections || diagram.shadeBetween ? plotRegions(diagram, xMin, xMax, yMin, yMax) : undefined;
   const annotations = diagram.showIntercepts || diagram.asymptotes?.length || diagram.holes?.length ? plotAnnotations(diagram, xMin, xMax, yMin, yMax) : undefined;
   const warning = [regions?.warning, annotations?.warning].filter(Boolean).join(' ');
@@ -115,7 +118,7 @@ export function Plot({ diagram }: { diagram: Extract<Drawing, { type: 'plot' }> 
         ))}
         {segments.map((segment, index) => (
           <polyline
-            className={`plot-line plot-line-${segment.curve % 4}`}
+            className={`plot-line plot-line-${(indices[segment.curve] ?? segment.curve) % 4}`}
             key={index}
             points={segment.points.map(p => `${x(p.x)},${y(p.y)}`).join(' ')}
           />
@@ -164,8 +167,8 @@ export function Plot({ diagram }: { diagram: Extract<Drawing, { type: 'plot' }> 
         stroke colour, so the legend is the only thing telling them apart. Labels come from the
         model's `label`; curves without one are named by their expression.
       */}
-      {(diagram.curves ?? []).length > 1 && listCurves(diagram).map((entry, index) => (
-        <g key={entry}>
+      {(diagram.curves ?? []).length > 1 && groups.map((entry, index) => (
+        <g key={entry.index}>
           <line
             className={`plot-legend-swatch plot-line-${index}`}
             x1={plotBox.left}
@@ -173,12 +176,12 @@ export function Plot({ diagram }: { diagram: Extract<Drawing, { type: 'plot' }> 
             x2={plotBox.left + 18}
             y2={plotBox.bottom + 74 + index * 18 - 4}
           />
-          <text className="plot-legend" x={plotBox.left + 26} y={plotBox.bottom + 74 + index * 18}>{entry}</text>
+          <text className="plot-legend" x={plotBox.left + 26} y={plotBox.bottom + 74 + index * 18}>{entry.name}</text>
         </g>
       ))}
       {annotations?.asymptotes.map((line, index) => {
-        const yPosition = plotBox.bottom + 74 + (((diagram.curves ?? []).length > 1 ? (diagram.curves ?? []).length : 0) + index) * 18;
-        const name = line.type === 'vertical' ? `x = ${trim(line.x, 5)}` : `y = ${trim(line.slope, 5)}x ${line.intercept < 0 ? '−' : '+'} ${trim(Math.abs(line.intercept), 5)}`;
+        const yPosition = plotBox.bottom + 74 + (legendCount + index) * 18;
+        const name = line.type === 'vertical' ? `x = ${trim(line.x, 5)}` : line.slope === 0 ? `y = ${trim(line.intercept, 5)}` : `y = ${trim(line.slope, 5)}x ${line.intercept < 0 ? '−' : '+'} ${trim(Math.abs(line.intercept), 5)}`;
         return (
           <g key={`asymptote-${index}`}>
             <line className="plot-asymptote" x1={plotBox.left} y1={yPosition - 4} x2={plotBox.left + 18} y2={yPosition - 4} />
@@ -186,18 +189,8 @@ export function Plot({ diagram }: { diagram: Extract<Drawing, { type: 'plot' }> 
           </g>
         );
       })}
-      {(warning || annotationWarning) && <text className="diagram-derived" {...fitLabel([warning, annotationWarning].filter(Boolean).join(' '), 50, 360)} x="240" y={plotBox.bottom + 88 + (((diagram.curves ?? []).length > 1 ? (diagram.curves ?? []).length * 18 : 0) + (annotations?.asymptotes.length ?? 0) * 18)} textAnchor="middle">{[warning, annotationWarning].filter(Boolean).join(' ')}</text>}
+      {(warning || annotationWarning) && <text className="diagram-derived" {...fitLabel([warning, annotationWarning].filter(Boolean).join(' '), 50, 360)} x="240" y={plotBox.bottom + 88 + (legendCount * 18 + (annotations?.asymptotes.length ?? 0) * 18)} textAnchor="middle">{[warning, annotationWarning].filter(Boolean).join(' ')}</text>}
     </>
   );
-}
-
-/** One readable name per curve, for the legend under the axes. */
-function listCurves(diagram: Extract<Drawing, { type: 'plot' }>): string[] {
-  return (diagram.curves ?? []).map(curve => {
-    if (!('expression' in curve)) return `${curve.points.length} sampled points`;
-    if (curve.label) return curve.label;
-    // Written the way a reader expects to see it, not as raw input.
-    return `y = ${curve.expression.trim()}`;
-  });
 }
 

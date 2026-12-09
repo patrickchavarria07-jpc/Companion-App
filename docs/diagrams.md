@@ -46,7 +46,9 @@ Give known `width`, `height`, `area` and `perimeter` as numbers; the app derives
 
 `xRange` and `yRange` are ascending `[min,max]` pairs with spans at least 0.001. A missing `xRange` is derived from the curves' `from`/`to` or from the samples; a missing `yRange` is fitted to the evaluated curves and the samples, so a point-only plot is framed around its own data. Every number must be finite with absolute value at most 10,000, and when a `yRange` is supplied all samples must lie inside it. Optional axis labels are at most 16 characters each (defaults `x`, `y`).
 
-The app draws labeled axes with round ticks and connects samples with straight lines. It does not enforce increasing x or infer discontinuities; curves are clipped to the frame and asymptotes are broken rather than joined. Values in accessibility descriptions include the supplied samples.
+The app draws labeled axes with round ticks and connects samples with straight lines. Identically written expression branches can share annotations while retaining their individual domains; matching labels share a legend entry and color. The check is conservative, not algebraic equivalence. It does not enforce increasing x or infer discontinuities; curves are clipped to the frame and asymptotes are broken rather than joined. Values in accessibility descriptions include the supplied samples.
+
+Each rendered diagram has an **Expand diagram** button that opens a larger scrollable, themed view; close it with the Close button, Escape, or a click outside.
 
 ### Flowchart
 
@@ -80,3 +82,5 @@ Coordinates accept `[x,y]` or `{x,y}`, including numeric strings. A viewport can
 Limits: 12 polygons, 80 segments, 20 circles and 100 points; numeric magnitudes at most 10,000. Geometry labels are plain text up to 80 characters; line breaks are flattened to spaces, while other control characters are rejected. Colors are basic named colors, 3/4/6/8-digit hex, `transparent`, or comma-separated `rgb`/`rgba` with integer channels from 0–255 and alpha from 0–1, plus `none` for fill; arbitrary CSS and paint servers are rejected. The renderer does not solve geometry or guarantee non-overlapping labels. Existing specialized diagrams remain supported.
 
 When the request explicitly asks to display interior angles and a geometry diagram contains exactly one triangular polygon, the app computes and labels its angles from the vertices (unless the request is a quiz or asks for unknown angles). Existing point labels containing angle values are left unchanged. Other configurations are not automatically annotated.
+
+When asymptotes are requested, candidate poles and a requested zero horizontal asymptote may be detected numerically. Branch domains are respected: finite or gapped domains do not justify an asymptote outside them. These checks are heuristic and may miss valid lines; they are not symbolic proofs.
