@@ -193,17 +193,68 @@ describe('provider calculator tool', () => {
     expect(usage?.totalTokens).toBe(120);
     const final = JSON.parse(String(fetch.mock.calls[3][1]!.body)) as { tools?: unknown; contents: { parts: { functionResponse?: unknown }[] }[] };
     expect(final.tools).toBeUndefined();
+    expect(String(fetch.mock.calls[3][1]!.body)).toContain('calculator is unavailable');
     expect(final.contents.flatMap(content => content.parts).filter(part => part.functionResponse)).toHaveLength(3);
   });
 
-  it('reports an error instead of silently succeeding if the final request also calls a function', async () => {
+  it('stops repeated tool calls with an honest incomplete answer instead of looping', async () => {
     const call = { candidates: [{ content: { parts: [{ functionCall: { name: 'calculate', args: { expression: '2+2' } }, thoughtSignature: 'signed' }] }, finishReason: 'STOP' }] };
-    const fetch = vi.fn(async () => streamOf([`data: ${JSON.stringify(call)}\n\n`]));
+    const fetch = vi.fn(async (url: string, init: RequestInit) => { expect(url).toContain('generativelanguage.googleapis.com'); expect(init.method).toBe('POST'); return streamOf([`data: ${JSON.stringify(call)}\n\n`]); });
     vi.stubGlobal('fetch', fetch);
-    await expect(streamReply(settings('gemini'), key, messages, {
-      signal: new AbortController().signal, onText: () => {},
-    })).rejects.toThrow('did not produce a final answer');
-    expect(fetch).toHaveBeenCalledTimes(4);
+    let text = '';
+    await streamReply(settings('gemini'), key, messages, { signal: new AbortController().signal, onText: chunk => { text += chunk; } });
+    expect(text).toContain('could not finish');
+    expect(text).toContain('results may be incomplete');
+    expect(fetch).toHaveBeenCalledTimes(6);
+    const final = JSON.parse(String(fetch.mock.calls[5][1]!.body)) as { tools?: unknown; systemInstruction: { parts: { text:string }[] } };
+    expect(final.tools).toBeUndefined();
+    expect(final.systemInstruction.parts[0].text).toContain('never invent a calculation');
+  });
+
+  it('finishes the reported parabola after an extra Gemini calculation with tools disabled', async () => {
+    const call = (expression:string, index:number) => ({ candidates:[{ content:{ parts:[{functionCall:{name:'calculate',args:{expression}},thoughtSignature:`signature-${index}`}] }, finishReason:'STOP' }] });
+    const answer = { candidates:[{content:{parts:[{text:'Vertex (2, -9); x-intercepts (-1, 0) and (5, 0).'}]},finishReason:'STOP'}] };
+    const expressions = ['4/(2*1)', '2^2-4*2-5', '(4-sqrt(36))/2', '(4+sqrt(36))/2'];
+    const fetch = vi.fn(async (url:string, init:RequestInit) => {
+      expect(url).toContain('generativelanguage.googleapis.com');
+      expect(init.method).toBe('POST');
+      const index = fetch.mock.calls.length - 1;
+      return streamOf([`data: ${JSON.stringify(index < expressions.length ? call(expressions[index], index) : answer)}\n\n`]);
+    });
+    vi.stubGlobal('fetch', fetch);
+    let text = '';
+    await streamReply(settings('gemini'), key, [{role:'user',content:'Plot y = x^2 - 4x - 5 and mark the vertex and x-intercepts.'}], {signal:new AbortController().signal,onText:chunk => { text += chunk; }});
+    expect(text).toContain('Vertex (2, -9)');
+    expect(text).toContain('(5, 0)');
+    expect(fetch).toHaveBeenCalledTimes(5);
+    const last = JSON.parse(String(fetch.mock.calls[4][1]!.body)) as {tools?:unknown; contents:{role:string;parts:{functionResponse?:{response:{content:string}};thoughtSignature?:string}[]}[]; systemInstruction:{parts:{text:string}[]}};
+    expect(last.tools).toBeUndefined();
+    expect(last.systemInstruction.parts[0].text).toContain('Do not call any tools');
+    expect(last.contents.filter(c => c.role === 'model').map(c => c.parts[0].thoughtSignature)).toEqual(['signature-0','signature-1','signature-2','signature-3']);
+    const responses = last.contents.flatMap(c => c.parts).flatMap(part => part.functionResponse ? [JSON.parse(part.functionResponse.response.content).value] : []);
+    expect(responses).toEqual([2,-9,-1,5]);
+  });
+
+  it('discards provisional no-tool prose when the provider still asks for a calculation', async () => {
+    const call = (withText:boolean) => ({ candidates:[{content:{parts:[...(withText ? [{text:'Wrong provisional answer.'}] : []),{functionCall:{name:'calculate',args:{expression:'2+2'}}}]},finishReason:'STOP'}] });
+    const answer = {candidates:[{content:{parts:[{text:'The verified answer is 4.'}]},finishReason:'STOP'}]};
+    const fetch = vi.fn(async () => streamOf([`data: ${JSON.stringify(fetch.mock.calls.length <= 3 ? call(false) : fetch.mock.calls.length === 4 ? call(true) : answer)}\n\n`]));
+    vi.stubGlobal('fetch', fetch);
+    let text = '';
+    await streamReply(settings('gemini'), key, messages, {signal:new AbortController().signal,onText:chunk => { text += chunk; }});
+    expect(text).toBe('The verified answer is 4.');
+    expect(fetch).toHaveBeenCalledTimes(5);
+  });
+
+  it('caps a parallel batch without silently executing only part of it', async () => {
+    const parts = Array.from({length:17}, (_,i) => ({functionCall:{name:'calculate',args:{expression:`${i}+1`}}}));
+    const fetch = vi.fn(async () => streamOf([`data: ${JSON.stringify({candidates:[{content:{parts},finishReason:'STOP'}]})}\n\n`]));
+    vi.stubGlobal('fetch', fetch);
+    let text = '';
+    await streamReply(settings('gemini'), key, messages, {signal:new AbortController().signal,onText:chunk => {text += chunk;}});
+    expect(fetch).toHaveBeenCalledTimes(1);
+    expect(text).toContain('could not finish');
+    expect(text).not.toContain('The answer is');
   });
 
   it('reports an unsupported call instead of returning an empty success', async () => {
@@ -281,4 +332,48 @@ describe('provider calculator tool', () => {
     expect(text).toBe('');
     expect(error?.message).toMatch(/Model unavailable/);
   });
+});
+
+describe('calculator finalization across providers', () => {
+  it('continues an OpenAI-compatible final tool call with its matching result', async () => {
+    const call = (i: number) => ({ choices:[{delta:{tool_calls:[{index:0,id:`id-${i}`,function:{name:'calculate',arguments:JSON.stringify({expression:`${i}+1`})}}]},finish_reason:'tool_calls'}] });
+    const answer = {choices:[{delta:{content:'Done with verified results.'},finish_reason:'stop'}]};
+    const fetch = vi.fn(async (url:string, init:RequestInit) => {
+      expect(url).toContain('openrouter'); expect(init.method).toBe('POST');
+      const i = fetch.mock.calls.length - 1;
+      return streamOf([`data: ${JSON.stringify(i < 4 ? call(i) : answer)}\n\n`]);
+    });
+    vi.stubGlobal('fetch', fetch);
+    let output = '';
+    await streamReply(settings('openrouter'), key, messages, {signal:new AbortController().signal,onText:chunk => {output += chunk;}});
+    expect(output).toBe('Done with verified results.');
+    expect(fetch).toHaveBeenCalledTimes(5);
+    const body = JSON.parse(String(fetch.mock.calls[4][1]!.body)) as { tools?:unknown; messages:{role:string;tool_call_id?:string;content?:string}[] };
+    expect(body.tools).toBeUndefined();
+    expect(body.messages.some(m => m.role === 'tool' && m.tool_call_id === 'id-3' && JSON.parse(m.content!).value === 4)).toBe(true);
+    expect(body.messages.find(m => m.role === 'system')?.content).toContain('Do not call any tools');
+  });
+
+  it('does not execute unsolicited tool calls after a provider rejects tools', async () => {
+    const fetch = vi.fn(async () => {
+      if (fetch.mock.calls.length === 1) return new Response(JSON.stringify({error:{message:'tools not supported'}}), {status:400});
+      return streamOf([`data: ${JSON.stringify({choices:[{delta:{tool_calls:[{index:0,id:'x',function:{name:'calculate',arguments:'{"expression":"3+4"}'}}]},finish_reason:'tool_calls'}]})}\n\n`]);
+    });
+    vi.stubGlobal('fetch', fetch);
+    let output = '';
+    await streamReply(settings('groq'), key, messages, {signal:new AbortController().signal,onText:chunk => {output += chunk;}});
+    expect(fetch).toHaveBeenCalledTimes(2);
+    expect(output).toContain('calculator is unavailable');
+    expect(output).not.toContain('7');
+  });
+});
+
+it('preserves buffered partial text when finalization is interrupted', async () => {
+  const call = {candidates:[{content:{parts:[{functionCall:{name:'calculate',args:{expression:'2+2'}}}]},finishReason:'STOP'}]};
+  const partial = {candidates:[{content:{parts:[{text:'Partial explanation'}]}}]};
+  const fetch = vi.fn(async () => streamOf([`data: ${JSON.stringify(fetch.mock.calls.length <= 3 ? call : partial)}\n\n`]));
+  vi.stubGlobal('fetch', fetch);
+  let text = '';
+  await expect(streamReply(settings('gemini'), key, messages, {signal:new AbortController().signal,onText:chunk => {text += chunk;}})).rejects.toThrow('stream ended early');
+  expect(text).toBe('Partial explanation');
 });

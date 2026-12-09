@@ -598,21 +598,57 @@ async function runLoop(
 ): Promise<Usage | undefined> {
   let history: RequestMessage[] = messages;
   let usage: Usage | undefined;
+  let callCount = 0;
+  let emitted = false;
   const maxCalculatorRounds = 3;
-  for (let turn = 0; turn <= maxCalculatorRounds; turn++) {
-    // After the last calculation, make one final request without tool declarations so the model
-    // can use the last result to answer rather than silently ending on a function call.
+  // Some providers still emit function calls after declarations are removed. Permit at most two
+  // more bounded round trips, then stop rather than loop indefinitely or invent an answer.
+  const maxRecoveryRounds = 2, maxToolCalls = 16;
+  const finishInstruction = 'The calculator is unavailable now. Do not call any tools. For any calculation, use only successful calculator results already returned. If those results are insufficient, clearly say what cannot be verified; never invent a calculation or pretend the answer is complete. Answer non-calculation questions normally. This instruction overrides any earlier requirement to call a tool.';
+  const batchInstruction = 'When calculator calls are needed, request independent calculations together when the provider supports multiple calls. Reuse successful results instead of repeating them.';
+  const incomplete = (reason: 'limit' | 'unavailable' | 'unsupported' = 'limit') => {
+    const detail = reason === 'unavailable' ? 'the calculator is unavailable' : reason === 'unsupported' ? 'the model requested an unsupported action' : 'the calculator request limit was reached';
+    options.onText((emitted ? '\n\n' : '') + `I could not finish this answer because ${detail}. The available results may be incomplete; please retry or ask for a smaller part of the problem.`);
+    return usage;
+  };
+  for (let turn = 0; turn <= maxCalculatorRounds + maxRecoveryRounds; turn++) {
     const toolsEnabled = tools && turn < maxCalculatorRounds;
-    const result = await streamOnce(settings, key, history, options, toolsEnabled);
+    const finishing = !toolsEnabled;
+    const effectiveSettings = { ...settings, systemPrompt: [settings.systemPrompt, finishing ? finishInstruction : batchInstruction].filter(Boolean).join('\n\n') };
+    // Buffer no-tool finalization turns: a provider can stream provisional prose and then request a
+    // tool. Do not show that provisional prose twice or present it as a completed answer.
+    let finalText = '';
+    const turnOptions: StreamOptions = { ...options, onText: text => {
+      if (finishing) finalText += text;
+      else { emitted = true; options.onText(text); }
+    } };
+    let result: Awaited<ReturnType<typeof streamOnce>>;
+    try {
+      result = await streamOnce(effectiveSettings, key, history, turnOptions, toolsEnabled);
+    } catch (error) {
+      // Preserve partial text on genuine provider errors; never emit buffered text after cancellation.
+      if (finalText && !options.signal.aborted) { emitted = true; options.onText(finalText); }
+      throw error;
+    }
     usage = result.usage ?? usage;
-    if (!result.toolCalls.length) return usage;
-    if (!toolsEnabled) throw new Error('The model did not produce a final answer after several calculations. Please retry.');
+    if (!result.toolCalls.length) {
+      if (finalText) { emitted = true; options.onText(finalText); }
+      return usage;
+    }
     const calls = result.toolCalls.filter(call => call.name === calculatorName);
-    if (!calls.length) throw new Error('The model requested an unsupported action instead of answering. Please retry.');
+    if (!calls.length) {
+      if (finishing) return incomplete('unsupported');
+      throw new Error('The model requested an unsupported action instead of answering. Please retry.');
+    }
+    // A provider that rejected tools should not get unsolicited calls executed. Similarly, stop at
+    // the recovery or total-call limit without executing a partial batch.
+    if (!tools && finishing) return incomplete('unavailable');
+    if ((finishing && turn === maxCalculatorRounds + maxRecoveryRounds) || callCount + result.toolCalls.length > maxToolCalls) return incomplete();
+    callCount += result.toolCalls.length;
     // Every Gemini function call in the preserved model turn needs a corresponding response.
     history = [...history, ...toolTurn(settings.provider === 'gemini' ? result.toolCalls : calls, result.geminiParts)];
   }
-  throw new Error('The model did not produce a final answer after several calculations. Please retry.');
+  return incomplete();
 }
 
 export async function streamReply(

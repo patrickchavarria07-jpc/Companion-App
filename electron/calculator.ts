@@ -12,7 +12,7 @@ export const calculatorSchema = {
   name: calculatorName,
   description:
     'Evaluate an arithmetic expression exactly. Use it for any calculation, especially percentages, fractions, and multi-step arithmetic. ' +
-    'Write the expression with numbers and operators only: convert 15% of 340 to 0.15*340 and 12.5% of 880 to 0.125*880. ' +
+    'When calculations are independent, request multiple calculate calls in one round when supported; do not repeat a successful call. Write the expression with numbers and operators only: convert 15% of 340 to 0.15*340 and 12.5% of 880 to 0.125*880. ' +
     'Supports + - * / ^, parentheses, pi, e, and sin cos tan asin acos atan sqrt cbrt abs exp ln log log10 log2 floor ceil.',
   parameters: {
     type: 'object',

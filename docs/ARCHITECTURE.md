@@ -91,3 +91,7 @@ Handlers accept calls only from the relevant window's main frame and treat every
 ## Testing
 
 Logic lives in modules that don't import Electron (`chat.ts`, `provider.ts`, `validation.ts`, `documents.ts`, `pdf.ts`, `web-search.ts`, `window-state.ts`, `icon.ts`), while `settings.ts`, `conversations.ts`, and `pdf-process.ts` run against mocked `electron` modules and `src/` runs against `happy-dom` in Vitest (`tests/`).
+
+### Calculator round trips
+
+Provider requests ask the model to batch independent calculator calls and reuse prior results. The loop allows three normal tool rounds, followed by a no-tool finalization request with an explicit instruction to use verified results and disclose missing calculations. If a provider nevertheless emits calculator calls, up to two additional recovery rounds are processed, with a total cap of 16 calls. After the cap, Agila reports that the answer is incomplete rather than inventing one. Gemini function-call parts and thought signatures are preserved for every continuation. Finalization prose is buffered until the provider stops requesting tools, preventing provisional text from being presented twice; provider errors can still surface partial text. These safeguards cannot guarantee a model will obey the instruction or that its final reasoning is correct.
