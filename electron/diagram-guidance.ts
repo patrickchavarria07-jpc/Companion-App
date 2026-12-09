@@ -59,6 +59,10 @@ export function drawingKind(messages: Message[]): DiagramKind | undefined {
       (/\(\s*[+-]?(?:\d+(?:\.\d*)?|\.\d+)\s*,\s*[+-]?(?:\d+(?:\.\d*)?|\.\d+)\s*\)/.test(text) || /\borigin\b/i.test(text)) &&
       /\b(?:draw|show|graph|plot|sketch|diagram|axes|axis|coordinate)\b/i.test(text)) return 'coordinate-circle';
     if (/\bflow[ -]?charts?\b/i.test(text)) return 'flowchart';
+    // Coordinate-based shape problems need one shared plane, not a standalone schematic.
+    if (/\b(?:vertices|vertex|coordinates?|axes|axis|cartesian|polygons?|quadrilaterals?)\b/i.test(text) &&
+      /\b(?:draw|plot|graph|show|sketch|visualize|illustrate)\b/i.test(text) &&
+      (/\b(?:triangles?|polygons?|quadrilaterals?|vertices|vertex|cartesian|coordinate)\b/i.test(text) || /\(\s*[+-]?\d/.test(text))) return 'geometry';
     if (/^(?:(?:please|can you|could you)\s+)*(?:plot|graph)\b/i.test(text) ||
       /\b(?:draw|show|make|create|explain|teach)\b[\s\S]*\b(?:graphs?|plots?)\b/i.test(text)) return 'plot';
     if ((/\b(?:vertices|vertex|coordinates?)\b/i.test(text) && /\b(?:triangles?|polygons?)\b/i.test(text)) ||
@@ -91,5 +95,6 @@ export function withDiagramGuidance(systemPrompt: string, messages: Message[]): 
     }).join('; ') + '. Use these coordinates consistently in both your explanation and the diagram. If writing exact values, derive them from the circle equation; use the calculator for arithmetic.' : '';
   const loginGuidance = kind === 'flowchart' && /\b(?:login|log[ -]?in|sign[ -]?in)\b/i.test(latestUser) && /\b(?:lockout|locked|lock)\b/i.test(latestUser)
     ? '\nFor login lockout, follow the requested failure threshold exactly. After a bad password, increment attempts and use a decision comparing the updated count to the threshold: retry below it, lock at or above it. Never route every first failure straight to lockout. Grant access only after all requested authentication checks. Use "direction":"down" or omit it.' : '';
-  return defaultPrompt + '\n\n' + drawingInstructions(kind) + annotationGuidance + circleFacts + loginGuidance + systemPrompt.slice(defaultPrompt.length);
+  const coordinateOption = kind === 'plot' ? '\nFor coordinate primitives and shapes (not function graphs), you may instead use: ' + drawingInstructions('geometry') : '';
+  return defaultPrompt + '\n\n' + drawingInstructions(kind) + coordinateOption + annotationGuidance + circleFacts + loginGuidance + systemPrompt.slice(defaultPrompt.length);
 }

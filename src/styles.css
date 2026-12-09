@@ -547,6 +547,9 @@ button.msg-image:hover { border-color: var(--accent); }
 }
 
 /* General declarative diagrams share the theme and never load remote assets. */
+.diagram-pending, .diagram-error { padding: 10px; border: 1px solid var(--edge); border-radius: 8px; color: var(--muted); }
+.diagram-error p { margin: 0 0 6px; }
+.diagram-error summary { cursor: pointer; }
 .circle-answer-warning { border-left: 3px solid var(--accent); padding: 8px 10px; background: rgb(var(--accent-rgb) / 10%); }
 .app-diagram { margin: 10px 0; padding: 8px; border: 1px solid var(--edge); border-radius: 10px; background: var(--diagram-bg); text-align: center; }
 .app-diagram svg { display: block; width: 100%; max-width: 480px; height: auto; margin: 0 auto; }
@@ -567,6 +570,10 @@ button.msg-image:hover { border-color: var(--accent); }
 .app-diagram .plot-endpoint-closed { fill: var(--accent); stroke: var(--diagram-bg); stroke-width: 1.5; }
 .app-diagram .plot-intersection { fill: var(--accent); stroke: var(--diagram-bg); stroke-width: 1.5; }
 .app-diagram .cylinder-diagonal { stroke: var(--accent); stroke-width: 2; }
+.app-diagram .geometry-polygon { fill: none; stroke: var(--accent); stroke-width: 2; }
+.app-diagram .geometry-segment, .app-diagram .geometry-circle, .app-diagram .geometry-right-angle { fill: none; stroke: var(--accent); stroke-width: 2; }
+.app-diagram .geometry-dashed { stroke-dasharray: 6 4; }
+.app-diagram .geometry-label { font-size: 12px; fill: var(--text); paint-order: stroke; stroke: var(--diagram-bg); stroke-width: 3px; }
 .app-diagram .cardinal-point { fill: var(--accent); stroke: var(--diagram-bg); stroke-width: 1.5; }
 .app-diagram .reflection-original { fill: rgb(var(--accent-rgb) / 10%); stroke: var(--accent); }
 .app-diagram .reflection-copy { fill: none; stroke: var(--plot-2); }

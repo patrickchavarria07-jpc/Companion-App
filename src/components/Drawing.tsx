@@ -5,6 +5,7 @@ import { Flowchart } from './Flowchart';
 import { Plot } from './Plot';
 import { Polygon } from './Polygon';
 import { CoordinateCircle } from './CoordinateCircle';
+import { Geometry } from './Geometry';
 import { PolygonReflection, LineChart } from './ComparisonDiagrams';
 import { TriangleIncircle, CylinderSection, BarChart } from './ExtendedDiagrams';
 import { InscribedSquare } from './InscribedSquare';
@@ -26,6 +27,7 @@ export function Drawing({ diagram, estimatedAsymptotes = false, warning }: { dia
     <figure className="app-diagram">
       <svg viewBox={`0 0 480 ${height}`} role="img" aria-label={description}>
         <title>{description}</title>
+        {diagram.type === 'geometry' && <Geometry diagram={diagram} />}
         {diagram.type === 'triangle' && <Triangle diagram={diagram} />}
         {diagram.type === 'right-triangle-squares' && <RightTriangleSquares diagram={diagram} />}
         {diagram.type === 'circle' && <Circle diagram={diagram} />}
@@ -114,6 +116,7 @@ function scaleNote(diagram: Drawing): string {
   switch (diagram.type) {
     case 'right-triangle-squares': return 'Squares on the sides · proportions to scale';
     case 'inscribed-square': return 'Square inscribed in circle · proportions to scale';
+    case 'geometry': return 'Equal axis scale · coordinate geometry';
     case 'polygon-reflection': return 'Equal axis scale · reflected coordinates computed';
     case 'line-chart': return 'Connected data points · axis starts at zero';
     case 'triangle-incircle': return 'Equal axis scale · incenter computed from vertices';
@@ -152,6 +155,7 @@ function scaleNote(diagram: Drawing): string {
 
 function describe(d: Drawing): string {
   switch (d.type) {
+    case 'geometry': return `Coordinate geometry: ${d.polygons?.length ?? 0} polygons, ${d.segments?.length ?? 0} segments, ${d.circles?.length ?? 0} circles, and ${d.points?.length ?? 0} points.`;
     case 'triangle': {
       const mesh = triangleMesh(d);
       if (!mesh) return 'Triangle. Not to scale.';
