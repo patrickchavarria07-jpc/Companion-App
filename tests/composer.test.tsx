@@ -16,8 +16,9 @@ beforeEach(() => {
   props = {
     hidden: false, draft: 'Explain the theorem', files: [], images: [], busy: false,
     sending: false, copyingCapture: false, attaching: false, error: '', status: '', showJump: false,
+    recording: false, transcribing: false,
     searchKeySource: 'saved', hasMessages: false,
-    onDraft: vi.fn(), onJump: vi.fn(), onSend: vi.fn(), onStop: vi.fn(), onAttach: vi.fn(),
+    onDraft: vi.fn(), onJump: vi.fn(), onSend: vi.fn(), onStop: vi.fn(), onRecord: vi.fn(), onStopRecording: vi.fn(), onAttach: vi.fn(),
     onRemoveFile: vi.fn(), onRemoveImage: vi.fn(), onClipboard: vi.fn(), onCapture: vi.fn(), onExport: vi.fn(), onNewChat: vi.fn(),
     onCaptureAction: vi.fn(),
   };
@@ -134,17 +135,24 @@ describe('unified composer', () => {
     expect(props.onNewChat).toHaveBeenCalledOnce();
   });
 
-  it('shows Windows dictation instructions without a microphone control', async () => {
-    await render({ windows: true });
-    const help = container.querySelector('.dictation-help')!;
-    expect(help.textContent).toContain('Windows dictation');
-    expect(help.textContent).toContain('Win');
-    expect(help.textContent).toContain('H');
-    expect(help.textContent).toContain('Review the transcript');
-    expect(input().getAttribute('aria-describedby')).toContain('dictation-help');
-    expect(container.querySelector('button[aria-label="Push to talk"]')).toBeNull();
+  it('offers local Whisper recording controls', async () => {
+    await render();
+    expect(input().getAttribute('aria-describedby')).toBe('composer-help');
+    const record = container.querySelector<HTMLButtonElement>('button[aria-label="Record with local Whisper"]')!;
+    expect(record).toBeTruthy();
+    await act(async () => record.click());
+    expect(props.onRecord).toHaveBeenCalledOnce();
 
-    await render({ windows: false });
-    expect(container.querySelector('.dictation-help')).toBeNull();
+    await render({ recording: true, busy: true });
+    const stop = container.querySelector<HTMLButtonElement>('button[aria-label="Stop recording"]')!;
+    expect(stop.disabled).toBe(false);
+    await act(async () => stop.click());
+    expect(props.onStopRecording).toHaveBeenCalledOnce();
+
+    await render({ recording: false, transcribing: true, busy: true });
+    const cancel = container.querySelector<HTMLButtonElement>('button[aria-label="Cancel transcription"]')!;
+    expect(cancel.disabled).toBe(false);
+    await act(async () => cancel.click());
+    expect(props.onStopRecording).toHaveBeenCalledTimes(2);
   });
 });

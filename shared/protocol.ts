@@ -104,6 +104,12 @@ export const officeExtensions = ['.docx', '.xlsx', '.pptx'] as const;
 export type OfficeExtension = (typeof officeExtensions)[number];
 export const supportedExtensions = ['.pdf', ...officeExtensions, ...textExtensions, ...imageExtensions] as const;
 
+/** Local Whisper accepts mono 16 kHz samples and recordings are capped at one minute. */
+export const whisperLimits = {
+  sampleRate: 16_000,
+  maxSeconds: 60,
+} as const;
+
 export const imageLimits = {
   /** Longest side, in pixels, after downscaling. */
   maxSide: 2048,
@@ -417,6 +423,10 @@ export interface Buddy {
   clipboard(): Promise<string>;
   /** Writes message text to the native clipboard without browser clipboard permissions. */
   writeClipboard(text: string): Promise<void>;
+  /** Requests operating-system microphone access before the renderer records audio. */
+  requestMicrophone(): Promise<boolean>;
+  /** Transcribes mono 16 kHz PCM samples locally with Whisper. */
+  transcribe(samples: Float32Array): Promise<string>;
   onChunk(callback: (chunk: StreamEvent) => void): () => void;
   onOpen?(callback: (open: boolean) => void): () => void;
   /** Fired when the global shortcut or tray menu pushes selected/clipboard text into the composer. */

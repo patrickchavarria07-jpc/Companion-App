@@ -24,6 +24,7 @@
   },
   "dependencies": {
     "@dagrejs/dagre": "^3.1.4",
+    "@huggingface/transformers": "4.3.2",
     "d3-scale": "^4.0.3",
     "electron-updater": "^6.8.11",
     "jsonrepair": "^3.15.0",
@@ -75,7 +76,14 @@
       "assets/**"
     ],
     "asarUnpack": [
-      "node_modules/pdfjs-dist/**"
+      "node_modules/pdfjs-dist/**",
+      "node_modules/@huggingface/transformers/**",
+      "node_modules/@huggingface/jinja/**",
+      "node_modules/@huggingface/tokenizers/**",
+      "node_modules/onnxruntime-node/**",
+      "node_modules/onnxruntime-web/**",
+      "node_modules/sharp/**",
+      "node_modules/@img/**"
     ],
     "electronFuses": {
       "runAsNode": false,
@@ -89,7 +97,12 @@
       "target": "nsis"
     },
     "mac": {
-      "target": "dmg"
+      "target": "dmg",
+      "extendInfo": {
+        "NSMicrophoneUsageDescription": "Agila uses your microphone to record audio for local Whisper transcription."
+      },
+      "entitlements": "assets/entitlements.mac.plist",
+      "entitlementsInherit": "assets/entitlements.mac.plist"
     },
     "linux": {
       "target": "AppImage"

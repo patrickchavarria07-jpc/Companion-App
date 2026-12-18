@@ -1,5 +1,5 @@
 import {
-  app, autoUpdater as nativeUpdater, BrowserWindow, clipboard, dialog, globalShortcut, ipcMain, Menu, screen, shell, Tray,
+  app, autoUpdater as nativeUpdater, BrowserWindow, clipboard, dialog, globalShortcut, ipcMain, Menu, screen, shell, systemPreferences, Tray,
 } from 'electron';
 import { realpath } from 'node:fs/promises';
 import { join } from 'node:path';
@@ -16,6 +16,7 @@ import { fitJpeg } from '../shared/images';
 import { readPdfInUtilityProcess } from './pdf-process';
 import { migrateUserData } from './rename';
 import { streamReply } from './provider';
+import { transcribeWithWhisper } from './whisper';
 import { checkForUpdates, downloadUpdate, installUpdate, startUpdater } from './updater';
 import { getKey, getSearchKey, getSettings, isProvider, saveSettings } from './settings';
 import {
@@ -73,9 +74,11 @@ let expanded = false;
 let anchor = { x: 0, y: 0 };
 let stream: AbortController | undefined;
 let extraction: AbortController | undefined;
+let transcription: AbortController | undefined;
 let capture: AbortController | undefined;
 let dragging: { x: number; y: number; bounds: Electron.Rectangle } | undefined;
 const attachments = new AttachmentStore();
+const whisperCache = join(app.getPath('userData'), 'whisper');
 /** Incremented whenever the renderer starts over, so in-flight work for the old page is discarded. */
 let session = 0;
 const positions = createPositionStore(join(app.getPath('userData'), 'window-state.json'));
@@ -187,6 +190,7 @@ function resetSession() {
   session++;
   stream?.abort();
   extraction?.abort();
+  transcription?.abort();
   attachments.clear();
   dragging = undefined;
   if (window && !window.isDestroyed() && expanded) {
@@ -242,7 +246,14 @@ async function createWindow() {
   window.webContents.on('render-process-gone', () => {
     if (!created.isDestroyed()) created.destroy();
   });
-  window.webContents.session.setPermissionRequestHandler((_contents, _permission, reply) => reply(false));
+  window.webContents.session.setPermissionRequestHandler((contents, permission, reply, details) => {
+    // Whisper needs audio capture only. Keep camera, display capture, and other permissions denied.
+    const audioOnly = permission === 'media' && Boolean(details && 'mediaTypes' in details &&
+      details.mediaTypes?.length === 1 && details.mediaTypes[0] === 'audio');
+    reply(contents === window?.webContents && details?.isMainFrame === true && audioOnly);
+  });
+  window.webContents.session.setPermissionCheckHandler((contents, permission, _origin, details) =>
+    contents === window?.webContents && permission === 'media' && details.isMainFrame && details.mediaType === 'audio');
   window.once('ready-to-show', () => { if (!quitting && !capture) created.show(); });
   window.on('show', updateTrayMenu);
   window.on('hide', () => {
@@ -405,6 +416,19 @@ handle('buddy:writeClipboard', text => {
   if (typeof text !== 'string') throw new Error('Invalid clipboard text.');
   clipboard.writeText(text);
 });
+handle('buddy:requestMicrophone', () => process.platform === 'darwin'
+  ? systemPreferences.askForMediaAccess('microphone')
+  : true);
+handle('buddy:transcribe', async input => {
+  if (transcription) throw new Error('Wait for the current transcription to finish.');
+  const controller = new AbortController();
+  transcription = controller;
+  try {
+    return await transcribeWithWhisper(input, whisperCache, controller.signal);
+  } finally {
+    if (transcription === controller) transcription = undefined;
+  }
+});
 ipcMain.on('buddy:drag', (event, phase: unknown) => {
   if (!trusted(event) || !window) return;
   if (phase === 'end') {
@@ -455,6 +479,7 @@ ipcMain.on('buddy:cancel', event => {
   if (!trusted(event)) return;
   stream?.abort();
   extraction?.abort();
+  transcription?.abort();
 });
 handle('buddy:settings', provider => getSettings(isProvider(provider) ? provider : undefined));
 handle('buddy:save', async settings => {

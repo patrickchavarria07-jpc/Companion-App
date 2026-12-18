@@ -15,6 +15,7 @@ import { useAutoScroll } from './hooks/useAutoScroll';
 import { useChat, type Restore } from './hooks/useChat';
 import { useConversations } from './hooks/useConversations';
 import { useWindowDrag } from './hooks/useWindowDrag';
+import { useWhisper } from './hooks/useWhisper';
 import { SettingsView } from './SettingsView';
 import { UpdateNotice } from './components/UpdateNotice';
 import type { Theme } from '../shared/themes';
@@ -66,9 +67,6 @@ export default function App() {
     replaceMessages: chat.replace,
     onError: setError,
   });
-  const busy = activity.busy || !conversations.ready;
-  const windows = typeof navigator !== 'undefined' && /Windows/i.test(navigator.userAgent);
-
   // Follow new content while the reader is at the bottom of the conversation.
   useEffect(() => {
     if (view === 'chat') stick();
@@ -89,6 +87,16 @@ export default function App() {
       setError(errorText(err));
     }
   }, [resume, setError]);
+  const voice = useWhisper({
+    onTranscript: text => {
+      setDraft(current => current.trim() ? `${current.trimEnd()} ${text}` : text);
+      setView('chat');
+      void expand(true);
+    },
+    onError: setError,
+    onStatus: setStatus,
+  });
+  const busy = activity.busy || !conversations.ready || voice.recording || voice.transcribing;
   const drag = useWindowDrag(() => void expand(true));
   // The clipboard-image shortcut listener is registered once, so it calls the latest handler through a ref.
   const clipboardImageRef = useRef<() => void>(() => {});
@@ -139,6 +147,7 @@ export default function App() {
     chat.stop();
     attachments.cancel();
     captureCopy.current?.abort();
+    voice.cancel();
     api.cancel();
   }
 
@@ -436,13 +445,16 @@ export default function App() {
         attaching={attachments.attaching}
         error={error}
         status={statusLine}
-        windows={windows}
+        recording={voice.recording}
+        transcribing={voice.transcribing}
         showJump={!atBottom && (Boolean(chat.answer) || chat.messages.length > 0)}
         searchKeySource={settings?.searchKeySource}
         hasMessages={chat.messages.length > 0}
         onJump={jumpToLatest}
         onSend={send}
         onStop={stopActiveWork}
+        onRecord={() => void voice.start()}
+        onStopRecording={voice.stop}
         onAttach={files => void attachments.attach(files)}
         onCapture={() => void api.captureRegion().catch(err => setError(errorText(err)))}
         onCaptureAction={runCaptureAction}
