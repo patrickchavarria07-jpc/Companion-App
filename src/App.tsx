@@ -440,6 +440,7 @@ export default function App() {
         hasMessages={chat.messages.length > 0}
         onJump={jumpToLatest}
         onSend={send}
+        onSpeechError={setError}
         onStop={stopActiveWork}
         onAttach={files => void attachments.attach(files)}
         onCapture={() => void api.captureRegion().catch(err => setError(errorText(err)))}

@@ -1,4 +1,4 @@
-import { useRef, useState } from 'react';
+import { useEffect, useRef, useState } from 'react';
 import { documentSummaryPrompt, supportedExtensions, type Attachment, type KeySource } from '../../shared/protocol';
 import type { AttachedImage, CaptureAction } from '../types';
 
@@ -9,7 +9,23 @@ const captureActions = [
   { id: 'translate', label: 'Translate', title: 'Translate the text in this screenshot into English' },
 ] satisfies { id: CaptureAction; label: string; title: string }[];
 
-function ToolIcon({ name }: { name: 'attach' | 'clipboard' | 'capture' | 'search' | 'send' }) {
+interface SpeechResultEvent extends Event {
+  resultIndex: number;
+  results: { length: number; [index: number]: { isFinal: boolean; [index: number]: { transcript: string } } };
+}
+interface SpeechRecognizer extends EventTarget {
+  lang: string;
+  interimResults: boolean;
+  continuous: boolean;
+  onresult: ((event: SpeechResultEvent) => void) | null;
+  onerror: ((event: Event & { error?: string }) => void) | null;
+  onend: (() => void) | null;
+  start(): void;
+  stop(): void;
+}
+type SpeechRecognizerConstructor = new () => SpeechRecognizer;
+
+function ToolIcon({ name }: { name: 'attach' | 'clipboard' | 'capture' | 'search' | 'send' | 'mic' }) {
   return (
     <svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="1.7" strokeLinecap="round" strokeLinejoin="round" aria-hidden="true">
       {name === 'attach' && <path d="M12 5v14M5 12h14" />}
@@ -17,6 +33,7 @@ function ToolIcon({ name }: { name: 'attach' | 'clipboard' | 'capture' | 'search
       {name === 'capture' && <><circle cx="12" cy="12" r="6" /><path d="M12 3v6m0 6v6M3 12h6m6 0h6" /></>}
       {name === 'search' && <><circle cx="12" cy="12" r="9" /><ellipse cx="12" cy="12" rx="4" ry="9" /><path d="M3 12h18" /></>}
       {name === 'send' && <path d="M12 19V5m-6 6 6-6 6 6" />}
+      {name === 'mic' && <><rect x="9" y="2" width="6" height="12" rx="3" /><path d="M5 10a7 7 0 0 0 14 0M12 17v5m-4 0h8" /></>}
     </svg>
   );
 }
@@ -43,6 +60,7 @@ export function Composer(props: {
   hasMessages: boolean;
   onJump: () => void;
   onSend: (text: string, search: boolean) => void;
+  onSpeechError?: (message: string) => void;
   onStop: () => void;
   onAttach: (files: File[]) => void;
   onRemoveFile: (id: string) => void;
@@ -62,7 +80,61 @@ export function Composer(props: {
   const picker = useRef<HTMLInputElement>(null);
   const noSearchKey = searchKeySource === 'none';
   const [searchEnabled, setSearchEnabled] = useState(false);
+  const [listening, setListening] = useState(false);
+  const recognizer = useRef<SpeechRecognizer | null>(null);
   const useSearch = searchEnabled && !noSearchKey;
+
+  useEffect(() => () => {
+    const active = recognizer.current;
+    recognizer.current = null;
+    active?.stop();
+  }, []);
+
+  function startDictation() {
+    if (listening) {
+      recognizer.current?.stop();
+      return;
+    }
+    const speechWindow = window as Window & {
+      SpeechRecognition?: SpeechRecognizerConstructor;
+      webkitSpeechRecognition?: SpeechRecognizerConstructor;
+    };
+    const Recognition = speechWindow.SpeechRecognition ?? speechWindow.webkitSpeechRecognition;
+    if (!Recognition) {
+      props.onSpeechError?.('Speech recognition is not available in this build.');
+      return;
+    }
+    try {
+      const instance = new Recognition();
+      instance.lang = navigator.language || 'en-US';
+      instance.interimResults = true;
+      instance.continuous = true;
+      instance.onresult = event => {
+        const transcript = Array.from({ length: event.results.length }, (_, index) => event.results[index])
+          .map(result => result[0].transcript).join('');
+        onDraft(transcript.trimStart());
+      };
+      instance.onerror = event => {
+        if (event.error === 'not-allowed' || event.error === 'service-not-allowed') {
+          props.onSpeechError?.('Microphone access or speech recognition was denied. Check your system microphone permissions.');
+        } else if (event.error && event.error !== 'no-speech' && event.error !== 'aborted') {
+          props.onSpeechError?.(`Speech recognition failed: ${event.error}.`);
+        }
+      };
+      instance.onend = () => {
+        if (recognizer.current === instance) recognizer.current = null;
+        setListening(false);
+      };
+      recognizer.current = instance;
+      setListening(true);
+      props.onSpeechError?.('');
+      instance.start();
+    } catch {
+      recognizer.current = null;
+      setListening(false);
+      props.onSpeechError?.('Could not start speech recognition. Check microphone permissions and try again.');
+    }
+  }
 
   function submit() {
     if (!busy && canSend) onSend(draft, useSearch);
@@ -158,6 +230,12 @@ export function Composer(props: {
         />
         <div className="composer-toolbar">
           <div className="composer-tools">
+            <button
+              type="button" className={'icon mic-button' + (listening ? ' listening' : '')} disabled={busy}
+              title={listening ? 'Stop voice input' : 'Start voice input'}
+              aria-label={listening ? 'Stop voice input' : 'Start voice input'} aria-pressed={listening}
+              onClick={startDictation}
+            ><ToolIcon name="mic" /></button>
             <button
               type="button" className="icon" disabled={busy}
               title="Attach a PDF, Office file, image, or text file" aria-label="Attach PDF, Office file, image, or text file"
