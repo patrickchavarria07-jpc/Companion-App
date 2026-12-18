@@ -12,7 +12,7 @@ export function withDevCsp(html: string): string {
   const hashes = [...html.matchAll(/<script\b(?![^>]*\bsrc=)[^>]*>([\s\S]*?)<\/script>/gi)]
     .map(([, body]) => `'sha256-${createHash('sha256').update(body, 'utf8').digest('base64')}'`);
   return html.replace(/(<meta http-equiv="Content-Security-Policy" content=")([^"]*)(")/, (_match, start: string, policy: string, end: string) => {
-    let relaxed = policy.replace("connect-src 'self'", `connect-src 'self' ${devServerSocket}`);
+    let relaxed = policy.replace("connect-src 'self' blob:", `connect-src 'self' blob: ${devServerSocket}`);
     if (hashes.length) relaxed = relaxed.replace("script-src 'self'", `script-src 'self' ${[...new Set(hashes)].join(' ')}`);
     return start + relaxed + end;
   });

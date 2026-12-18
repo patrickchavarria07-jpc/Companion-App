@@ -441,6 +441,7 @@ export default function App() {
         onJump={jumpToLatest}
         onSend={send}
         onSpeechError={setError}
+        onSpeechStatus={setStatus}
         onStop={stopActiveWork}
         onAttach={files => void attachments.attach(files)}
         onCapture={() => void api.captureRegion().catch(err => setError(errorText(err)))}

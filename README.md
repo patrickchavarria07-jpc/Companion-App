@@ -37,6 +37,10 @@ On Windows PowerShell, use `npm.cmd` if script execution is disabled.
 - **Themes** — **Settings → Appearance** switches between **Default** (navy-and-mint) and **Agila Eagle** (dark brown, gold, cream). Preview is instant; **Save settings** keeps it. Themes are bundled and work offline.
 - **Settings** — four pages share one draft: **Chat** (provider, model, keys, host, base URL), **Replies** (text speed with a live sample, and reply animation that can follow the OS reduce-motion setting), **Appearance** (theme cards), and **System prompt**. The footer shows **Unsaved changes**; **Save settings** and **Cancel** stay pinned. Leaving Settings discards the draft, including theme and text-speed previews.
 
+## Voice dictation
+
+The composer microphone uses an on-device Vosk WebAssembly speech model. Speech audio is processed locally and is not sent to a speech-recognition service. On first use, choose a compatible Vosk model archive (`.tar.gz`); Agila stores it in local browser storage for later sessions. The speech model is not bundled with the app, keeping the installer smaller. You need to obtain the model archive separately, but after it is installed, dictation works without an internet connection.
+
 ## Math and diagrams
 
 Arithmetic is computed, not guessed: the model calls a `calculate` tool that Agila evaluates locally with a closed parser (no `eval`), and the exact result is written back into the answer.

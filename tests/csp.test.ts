@@ -9,7 +9,7 @@ const policy = (html: string) => html.match(/Content-Security-Policy" content="(
 
 describe('content security policy', () => {
   it('ships a production policy without the dev server or inline scripts', () => {
-    expect(policy(indexHtml)).toBe("default-src 'self'; script-src 'self'; style-src 'self' 'unsafe-inline'; connect-src 'self'; img-src 'self' blob:; object-src 'none'; base-uri 'none'");
+    expect(policy(indexHtml)).toBe("default-src 'self'; script-src 'self'; style-src 'self' 'unsafe-inline'; connect-src 'self' blob:; worker-src 'self' blob:; img-src 'self' blob:; object-src 'none'; base-uri 'none'");
     expect(policy(captureHtml)).toBe(policy(indexHtml));
   });
 
@@ -18,7 +18,7 @@ describe('content security policy', () => {
     const html = withDevCsp(`<script type="module">${preamble}</script><script type="module" src="/@vite/client"></script>` + indexHtml);
     const hash = createHash('sha256').update(preamble).digest('base64');
     expect(policy(html)).toContain(`script-src 'self' 'sha256-${hash}';`);
-    expect(policy(html)).toContain("connect-src 'self' ws://127.0.0.1:5173;");
+    expect(policy(html)).toContain("connect-src 'self' blob: ws://127.0.0.1:5173;");
     expect(policy(html)).not.toMatch(/script-src[^;]*unsafe-inline/);
   });
 

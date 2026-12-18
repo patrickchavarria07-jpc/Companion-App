@@ -1,5 +1,6 @@
 import { useEffect, useRef, useState } from 'react';
 import { documentSummaryPrompt, supportedExtensions, type Attachment, type KeySource } from '../../shared/protocol';
+import { createOfflineModel, loadOfflineModelBlob, saveOfflineModel, type VoskModel, type VoskRecognizer } from '../offline-speech';
 import type { AttachedImage, CaptureAction } from '../types';
 
 const acceptTypes = supportedExtensions.join(',');
@@ -8,22 +9,6 @@ const captureActions = [
   { id: 'copy', label: 'Copy text', title: 'Read this screenshot and copy the text' },
   { id: 'translate', label: 'Translate', title: 'Translate the text in this screenshot into English' },
 ] satisfies { id: CaptureAction; label: string; title: string }[];
-
-interface SpeechResultEvent extends Event {
-  resultIndex: number;
-  results: { length: number; [index: number]: { isFinal: boolean; [index: number]: { transcript: string } } };
-}
-interface SpeechRecognizer extends EventTarget {
-  lang: string;
-  interimResults: boolean;
-  continuous: boolean;
-  onresult: ((event: SpeechResultEvent) => void) | null;
-  onerror: ((event: Event & { error?: string }) => void) | null;
-  onend: (() => void) | null;
-  start(): void;
-  stop(): void;
-}
-type SpeechRecognizerConstructor = new () => SpeechRecognizer;
 
 function ToolIcon({ name }: { name: 'attach' | 'clipboard' | 'capture' | 'search' | 'send' | 'mic' }) {
   return (
@@ -61,6 +46,7 @@ export function Composer(props: {
   onJump: () => void;
   onSend: (text: string, search: boolean) => void;
   onSpeechError?: (message: string) => void;
+  onSpeechStatus?: (message: string) => void;
   onStop: () => void;
   onAttach: (files: File[]) => void;
   onRemoveFile: (id: string) => void;
@@ -81,76 +67,126 @@ export function Composer(props: {
   const noSearchKey = searchKeySource === 'none';
   const [searchEnabled, setSearchEnabled] = useState(false);
   const [listening, setListening] = useState(false);
-  const recognizer = useRef<SpeechRecognizer | null>(null);
+  const recognizer = useRef<VoskRecognizer | null>(null);
+  const model = useRef<VoskModel | null>(null);
+  const stream = useRef<MediaStream | null>(null);
+  const audioContext = useRef<AudioContext | null>(null);
+  const processor = useRef<ScriptProcessorNode | null>(null);
+  const modelPicker = useRef<HTMLInputElement>(null);
+  const runId = useRef(0);
+  const draftBase = useRef('');
+  const finalized = useRef('');
   const useSearch = searchEnabled && !noSearchKey;
 
-  useEffect(() => () => {
-    const active = recognizer.current;
+  function stopDictation() {
+    processor.current?.disconnect();
+    processor.current = null;
+    audioContext.current?.close().catch(() => {});
+    audioContext.current = null;
+    stream.current?.getTracks().forEach(track => track.stop());
+    stream.current = null;
+    runId.current++;
     recognizer.current = null;
-    active?.stop();
-  }, []);
+    void model.current?.terminate();
+    model.current = null;
+    setListening(false);
+  }
 
-  async function startDictation() {
-    if (listening) {
-      recognizer.current?.stop();
-      return;
-    }
-    const speechWindow = window as Window & {
-      SpeechRecognition?: SpeechRecognizerConstructor;
-      webkitSpeechRecognition?: SpeechRecognizerConstructor;
-    };
-    const Recognition = speechWindow.SpeechRecognition ?? speechWindow.webkitSpeechRecognition;
-    if (!Recognition) {
-      props.onSpeechError?.('Speech recognition is not available in this build.');
-      return;
-    }
-    if (!navigator.mediaDevices?.getUserMedia) {
-      props.onSpeechError?.('This app cannot access the microphone API. Check that it is running in the Agila desktop window.');
-      return;
-    }
+  useEffect(() => () => stopDictation(), []);
 
-    let instance: SpeechRecognizer;
+  async function startOfflineDictation(modelBlob: Blob, sessionId: number) {
     try {
-      instance = new Recognition();
-      instance.lang = navigator.language || 'en-US';
-      instance.interimResults = true;
-      instance.continuous = true;
-      instance.onresult = event => {
-        const transcript = Array.from({ length: event.results.length }, (_, index) => event.results[index])
-          .map(result => result[0].transcript).join('');
-        onDraft(transcript.trimStart());
-      };
-      instance.onerror = event => {
-        if (event.error === 'not-allowed' || event.error === 'service-not-allowed') {
-          props.onSpeechError?.('Microphone access succeeded, but Chromium speech recognition was denied. Its recognition service may be unavailable in this Electron build.');
-        } else if (event.error && event.error !== 'no-speech' && event.error !== 'aborted') {
-          props.onSpeechError?.(`Speech recognition failed: ${event.error}.`);
-        }
-      };
-      instance.onend = () => {
-        if (recognizer.current === instance) recognizer.current = null;
-        setListening(false);
-      };
-      recognizer.current = instance;
+      if (!navigator.mediaDevices?.getUserMedia) throw new Error('MIC_API');
       setListening(true);
-      props.onSpeechError?.('');
-
-      // Probe the actual device first so a microphone denial is distinguishable from a
-      // failure of Chromium's separate speech-recognition service.
-      const stream = await navigator.mediaDevices.getUserMedia({ audio: true });
-      stream.getTracks().forEach(track => track.stop());
-      instance.start();
+      props.onSpeechStatus?.('Loading offline speech model…');
+      const localModel = await createOfflineModel(modelBlob);
+      if (sessionId !== runId.current) { await localModel.terminate(); return; }
+      model.current = localModel;
+      const audioStream = await navigator.mediaDevices.getUserMedia({ audio: {
+        echoCancellation: true, noiseSuppression: true, channelCount: 1,
+      } });
+      if (sessionId !== runId.current) {
+        audioStream.getTracks().forEach(track => track.stop());
+        await localModel.terminate();
+        return;
+      }
+      stream.current = audioStream;
+      const context = new AudioContext({ sampleRate: 16000 });
+      audioContext.current = context;
+      const localRecognizer = new localModel.KaldiRecognizer(16000);
+      recognizer.current = localRecognizer;
+      draftBase.current = draft.trim();
+      finalized.current = '';
+      const renderTranscript = (partial = '') => {
+        const pieces = [draftBase.current, finalized.current, partial].filter(Boolean);
+        onDraft(pieces.join(' ').trim());
+      };
+      localRecognizer.on('result', event => {
+        finalized.current = [finalized.current, event.result.text].filter(Boolean).join(' ').trim();
+        renderTranscript();
+      });
+      localRecognizer.on('partialresult', event => renderTranscript(event.result.partial));
+      const node = context.createScriptProcessor(4096, 1, 1);
+      processor.current = node;
+      node.onaudioprocess = event => {
+        try { localRecognizer.acceptWaveform(event.inputBuffer); }
+        catch { props.onSpeechError?.('The local speech model could not process microphone audio.'); }
+      };
+      const source = context.createMediaStreamSource(audioStream);
+      source.connect(node);
+      node.connect(context.destination);
+      props.onSpeechStatus?.('Listening offline — audio stays on this device.');
     } catch (error) {
-      recognizer.current = null;
-      setListening(false);
-      const name = error instanceof DOMException ? error.name : '';
+      stopDictation();
+      const name = error instanceof DOMException ? error.name : error instanceof Error ? error.message : '';
       if (name === 'NotAllowedError' || name === 'SecurityError') {
         props.onSpeechError?.('Agila could not open the microphone. Check Windows microphone privacy settings and Agila’s Electron permission configuration.');
       } else if (name === 'NotFoundError' || name === 'DevicesNotFoundError') {
         props.onSpeechError?.('No microphone was found. Select your earphone mic in Windows Sound input settings.');
+      } else if (name === 'MIC_API') {
+        props.onSpeechError?.('This app cannot access the microphone API.');
       } else {
-        props.onSpeechError?.(`Could not start microphone or speech recognition${name ? ` (${name})` : ''}.`);
+        props.onSpeechError?.('Could not load the offline speech model. Choose a Vosk model archive (.tar.gz) and try again.');
       }
+    }
+  }
+
+  async function startDictation() {
+    if (listening) {
+      stopDictation();
+      return;
+    }
+    props.onSpeechError?.('');
+    props.onSpeechStatus?.('');
+    const sessionId = ++runId.current;
+    setListening(true);
+    try {
+      const saved = await loadOfflineModelBlob();
+      if (sessionId !== runId.current) return;
+      if (saved) {
+        await startOfflineDictation(saved, sessionId);
+      } else {
+        setListening(false);
+        props.onSpeechStatus?.('Choose a Vosk .tar.gz model archive to enable offline dictation. It will be saved on this device.');
+        modelPicker.current?.click();
+      }
+    } catch {
+      setListening(false);
+      props.onSpeechError?.('Could not access locally saved speech model data.');
+    }
+  }
+
+  async function selectOfflineModel(file: File | undefined) {
+    if (!file) return;
+    if (!file.name.toLowerCase().endsWith('.tar.gz')) {
+      props.onSpeechError?.('Choose a Vosk-compatible .tar.gz model archive.');
+      return;
+    }
+    try {
+      await saveOfflineModel(file);
+      props.onSpeechStatus?.('Offline speech model saved on this device. Click the mic to start dictation.');
+    } catch {
+      props.onSpeechError?.('Could not save the speech model locally. Check available disk space.');
     }
   }
 
@@ -220,6 +256,17 @@ export function Composer(props: {
           accept={acceptTypes}
           onChange={event => {
             onAttach(Array.from(event.currentTarget.files ?? []));
+            event.currentTarget.value = '';
+          }}
+        />
+        <input
+          type="file"
+          hidden
+          accept=".tar.gz,application/gzip"
+          ref={modelPicker}
+          aria-label="Choose offline Vosk speech model archive"
+          onChange={event => {
+            void selectOfflineModel(event.currentTarget.files?.[0]);
             event.currentTarget.value = '';
           }}
         />
