@@ -133,4 +133,24 @@ describe('unified composer', () => {
     expect(props.onExport).toHaveBeenCalledOnce();
     expect(props.onNewChat).toHaveBeenCalledOnce();
   });
+
+  it('offers push to talk without sending a partial transcript', async () => {
+    const voice = {
+      active: false, starting: false, supported: true, error: '', status: '',
+      start: vi.fn(), stop: vi.fn(),
+    };
+    await render({ voice });
+    const microphone = container.querySelector<HTMLButtonElement>('button[aria-label="Push to talk"]')!;
+    expect(microphone).toBeTruthy();
+    await act(async () => { microphone.click(); });
+    expect(voice.start).toHaveBeenCalledOnce();
+    expect(props.onSend).not.toHaveBeenCalled();
+
+    await render({ voice: { ...voice, active: true, status: 'Listening…' } });
+    expect(container.querySelector('textarea')?.readOnly).toBe(true);
+    expect(container.querySelector<HTMLButtonElement>('button[type="submit"]')?.disabled).toBe(true);
+    const stop = container.querySelector<HTMLButtonElement>('button[aria-label="Stop push to talk"]')!;
+    await act(async () => { stop.click(); });
+    expect(voice.stop).toHaveBeenCalledOnce();
+  });
 });
