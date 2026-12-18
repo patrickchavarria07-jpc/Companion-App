@@ -90,7 +90,7 @@ export function Composer(props: {
     active?.stop();
   }, []);
 
-  function startDictation() {
+  async function startDictation() {
     if (listening) {
       recognizer.current?.stop();
       return;
@@ -104,8 +104,14 @@ export function Composer(props: {
       props.onSpeechError?.('Speech recognition is not available in this build.');
       return;
     }
+    if (!navigator.mediaDevices?.getUserMedia) {
+      props.onSpeechError?.('This app cannot access the microphone API. Check that it is running in the Agila desktop window.');
+      return;
+    }
+
+    let instance: SpeechRecognizer;
     try {
-      const instance = new Recognition();
+      instance = new Recognition();
       instance.lang = navigator.language || 'en-US';
       instance.interimResults = true;
       instance.continuous = true;
@@ -116,7 +122,7 @@ export function Composer(props: {
       };
       instance.onerror = event => {
         if (event.error === 'not-allowed' || event.error === 'service-not-allowed') {
-          props.onSpeechError?.('Microphone access or speech recognition was denied. Check your system microphone permissions.');
+          props.onSpeechError?.('Microphone access succeeded, but Chromium speech recognition was denied. Its recognition service may be unavailable in this Electron build.');
         } else if (event.error && event.error !== 'no-speech' && event.error !== 'aborted') {
           props.onSpeechError?.(`Speech recognition failed: ${event.error}.`);
         }
@@ -128,11 +134,23 @@ export function Composer(props: {
       recognizer.current = instance;
       setListening(true);
       props.onSpeechError?.('');
+
+      // Probe the actual device first so a microphone denial is distinguishable from a
+      // failure of Chromium's separate speech-recognition service.
+      const stream = await navigator.mediaDevices.getUserMedia({ audio: true });
+      stream.getTracks().forEach(track => track.stop());
       instance.start();
-    } catch {
+    } catch (error) {
       recognizer.current = null;
       setListening(false);
-      props.onSpeechError?.('Could not start speech recognition. Check microphone permissions and try again.');
+      const name = error instanceof DOMException ? error.name : '';
+      if (name === 'NotAllowedError' || name === 'SecurityError') {
+        props.onSpeechError?.('Agila could not open the microphone. Check Windows microphone privacy settings and Agila’s Electron permission configuration.');
+      } else if (name === 'NotFoundError' || name === 'DevicesNotFoundError') {
+        props.onSpeechError?.('No microphone was found. Select your earphone mic in Windows Sound input settings.');
+      } else {
+        props.onSpeechError?.(`Could not start microphone or speech recognition${name ? ` (${name})` : ''}.`);
+      }
     }
   }
 
