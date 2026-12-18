@@ -327,9 +327,6 @@ footer { position: relative; padding: 10px 16px 12px; flex: none; background: li
 .composer-tools { min-width: 0; }
 .composer-tools .icon { display: grid; place-items: center; color: var(--muted); border-radius: 8px; }
 .composer-tools .icon:hover:not(:disabled) { color: var(--text); background: #ffffff0a; }
-.composer-tools .mic-button.listening { color: #ff5c68; background: #ff5c681a; animation: mic-pulse 1.2s ease-in-out infinite; }
-@keyframes mic-pulse { 50% { box-shadow: 0 0 0 4px #ff5c6826; } }
-@media (prefers-reduced-motion: reduce) { .composer-tools .mic-button.listening { animation: none; } }
 .tool-divider { width: 1px; height: 16px; margin: 0 3px; background: var(--edge); }
 .search-toggle { display: inline-flex; align-items: center; justify-content: center; gap: 6px; padding: 7px 8px; border: 1px solid transparent; border-radius: 8px; background: transparent; color: var(--muted); font-size: 11px; white-space: nowrap; }
 .search-toggle:hover:not(:disabled) { background: #ffffff0a; }
