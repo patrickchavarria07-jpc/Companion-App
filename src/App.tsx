@@ -13,6 +13,7 @@ import { useActivity } from './hooks/useActivity';
 import { busyDropMessage, useAttachments } from './hooks/useAttachments';
 import { useAutoScroll } from './hooks/useAutoScroll';
 import { useChat, type Restore } from './hooks/useChat';
+import { appendVoiceTranscript, usePushToTalk } from './hooks/usePushToTalk';
 import { useConversations } from './hooks/useConversations';
 import { useWindowDrag } from './hooks/useWindowDrag';
 import { SettingsView } from './SettingsView';
@@ -67,6 +68,13 @@ export default function App() {
     onError: setError,
   });
   const busy = activity.busy || !conversations.ready;
+  const voiceDraft = useRef('');
+  const pushToTalk = usePushToTalk({
+    disabled: busy || view !== 'chat' || !open,
+    onStart: () => { voiceDraft.current = draft; },
+    onTranscript: text => setDraft(appendVoiceTranscript(voiceDraft.current, text)),
+    requestMicrophone: api.requestMicrophone ? () => api.requestMicrophone!() : undefined,
+  });
 
   // Follow new content while the reader is at the bottom of the conversation.
   useEffect(() => {
@@ -152,7 +160,7 @@ export default function App() {
 
   /** Sends the composer text together with its pending attachments. */
   function send(text: string, search = false) {
-    if (!conversations.ready) return;
+    if (!conversations.ready || pushToTalk.active) return;
     void runAndRestore(chat.send(text, search, attachments.images, attachments.files, () => {
       setDraft('');
       attachments.clear();
@@ -161,6 +169,7 @@ export default function App() {
 
   async function runExclusive(work: () => Promise<void>) {
     if (pending.current) return;
+    pushToTalk.stop();
     pending.current = true;
     setBusy(true);
     try {
@@ -175,7 +184,7 @@ export default function App() {
 
   function runCaptureAction(action: CaptureAction, image: AttachedImage) {
     const { payload } = image;
-    if (!conversations.ready || !payload || pending.current) return;
+    if (!conversations.ready || !payload || pending.current || pushToTalk.active) return;
     if (action !== 'copy') {
       void runAndRestore(chat.send(capturePrompts[action], false, [image], [], () => {
         attachments.detachImage(image.id);
@@ -429,12 +438,21 @@ export default function App() {
         files={attachments.files}
         images={attachments.images}
         onRemoveImage={attachments.removeImage}
-        busy={busy}
+        busy={busy || pushToTalk.active}
         sending={chat.sending}
         copyingCapture={copyingCapture}
         attaching={attachments.attaching}
         error={error}
         status={statusLine}
+        voice={{
+          active: pushToTalk.active,
+          starting: pushToTalk.starting,
+          supported: pushToTalk.supported,
+          error: pushToTalk.error,
+          status: pushToTalk.status,
+          start: () => { void pushToTalk.start(); },
+          stop: pushToTalk.stop,
+        }}
         showJump={!atBottom && (Boolean(chat.answer) || chat.messages.length > 0)}
         searchKeySource={settings?.searchKeySource}
         hasMessages={chat.messages.length > 0}

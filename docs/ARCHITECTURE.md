@@ -36,7 +36,7 @@ Agila (Always-on Guide, Insight & Logical Assistant, formerly Research Buddy) is
 | `electron/rename.ts` | `migrateUserData` runs before the app is ready. It moves `<appData>/Research Buddy` to `<appData>/Agila`, or copies just the app's files (settings, chats, window state, and the `Local State` key file that unlocks saved keys on Windows) when the old folder is locked. It never overwrites existing data and never throws. `build.appId` is unchanged, so installers upgrade in place. |
 | `electron/window-state.ts`, `icon.ts` | Computes clamped window/anchor bounds, persists widget position, and renders the RGBA PNG icon. |
 | `src/App.tsx` | Composes the panel: view switching (chat / chats / settings), the Escape key, quit confirmation, and wiring between hooks and components. |
-| `src/hooks/` | State and side effects: `useChat` (messages, streaming, Send/Retry/Edit through one `runTurn`), `useConversations` (restore on launch, debounced autosave with flush-before-switch, open/rename/delete), `useAttachments` (extraction and cancel), `useActivity` (shared busy lock, status, error), `useAutoScroll`, `useWindowDrag`. |
+| `src/hooks/` | State and side effects: `useChat` (messages, streaming, Send/Retry/Edit through one `runTurn`), `useConversations` (restore on launch, debounced autosave with flush-before-switch, open/rename/delete), `useAttachments` (extraction and cancel), `usePushToTalk` (microphone permission and live speech-to-text draft insertion), `useActivity` (shared busy lock, status, error), `useAutoScroll`, `useWindowDrag`. |
 | `src/components/` | Presentational pieces: `Widget` (collapsed bot), `Header`, `MessageList` (message tools and inline edit), `Composer` (footer), `ConversationList` (Chats view). `Drawing.tsx` composes diagram rendering; `Plot.tsx` and `Flowchart.tsx` handle those diagram types, with frame sizes in `drawing-layout.ts`. `SettingsView.tsx` is the settings form, `Markdown.tsx` memoized Markdown + inline citation linker, and `format.ts` holds formatting helpers. |
 | `shared/protocol.ts` | Types, supported extensions, conversation fitting, and constants shared across the IPC boundary. |
 
@@ -67,6 +67,7 @@ Handlers accept calls only from the relevant window's main frame and treat every
 | `buddy:deleteConversation` | invoke | `id` — permanently deletes a conversation |
 | `buddy:setActiveConversation` | invoke | `id \| null` — records the open conversation (null for an unsaved new chat) |
 | `buddy:clipboard` | invoke | — → the OS text selection or clipboard contents, for "ask about this" flows |
+| `buddy:requestMicrophone` | invoke | — → whether OS microphone access was granted; on macOS this calls `systemPreferences.askForMediaAccess` |
 | `buddy:chunk` | main → renderer | `{ id, text }` for each streamed piece of the reply |
 | `buddy:selection` | main → renderer | `text` when the global shortcut or tray menu pushes selected/clipboard text into the composer |
 | `buddy:clipboardImage` | main → renderer | — when the global shortcut finds an image (no text) on the clipboard; the renderer then invokes `buddy:clipboardImage` to fetch it |
@@ -84,6 +85,7 @@ Handlers accept calls only from the relevant window's main frame and treat every
 ## Security model
 
 - The renderer is sandboxed, context-isolated, and has no Node access. It can't navigate, open windows, or request permissions. The CSP allows only the app's own scripts.
+- Push-to-talk allows only audio-only media requests from Agila's main frame; camera and other permissions stay denied. Agila does not save or attach the microphone audio, although the browser's speech-recognition service may process it to produce text.
 - Links in replies (including inline `[1]` web citations) open in the system browser, and only for `http`, `https`, and `mailto` URLs (`isExternalUrl`). Raw HTML in replies is shown as text, and images are shown as links.
 - Untrusted images are decoded only in sandboxed renderers. Eagle Eye validates the crop bounds and PNG header in main before delivering the bytes to the composer. Chat requests accept size-limited JPEGs, and re-encoding strips EXIF metadata before anything reaches a provider. The CSP allows `img-src 'self' blob:` for local thumbnails and the frozen screen frame. Saved conversations store image names and sizes, never pixels.
 - PDF and Office parsing run outside the main process (`pdfjs-dist` is unpacked from ASAR for utility process execution). Extracted document text is labelled as source material in the message it is attached to. Web search results receive explicit untrusted-source and citation guidance at request time.

@@ -38,6 +38,7 @@ const buddy: Buddy = {
   setActiveConversation: id => ipcRenderer.invoke('buddy:setActiveConversation', id),
   clipboard: () => ipcRenderer.invoke('buddy:clipboard'),
   writeClipboard: text => ipcRenderer.invoke('buddy:writeClipboard', text),
+  requestMicrophone: () => ipcRenderer.invoke('buddy:requestMicrophone'),
   onChunk: callback => {
     const listener = (_event: Electron.IpcRendererEvent, chunk: StreamEvent) => callback(chunk);
     ipcRenderer.on('buddy:chunk', listener);
