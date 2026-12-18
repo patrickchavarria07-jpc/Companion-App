@@ -103,6 +103,8 @@ const buddyMock: Buddy = {
   setActiveConversation: vi.fn(async () => {}),
   clipboard: vi.fn(async () => ''),
   writeClipboard: vi.fn(async () => {}),
+  requestMicrophone: vi.fn(async () => true),
+  transcribe: vi.fn(async () => 'Local Whisper transcript'),
   onChunk: callback => {
     chunkListeners.push(callback);
     return () => { chunkListeners = chunkListeners.filter(item => item !== callback); };

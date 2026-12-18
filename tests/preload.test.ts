@@ -31,6 +31,14 @@ describe('clipboard preload bridge', () => {
     invoke.mockRejectedValueOnce(new Error('Clipboard unavailable'));
     await expect(buddy.writeClipboard('hello')).rejects.toThrow('Clipboard unavailable');
   });
+
+  it('forwards microphone permission and local Whisper PCM samples', async () => {
+    await buddy.requestMicrophone();
+    expect(invoke).toHaveBeenLastCalledWith('buddy:requestMicrophone');
+    const samples = new Float32Array([0.25, -0.5]);
+    await buddy.transcribe(samples);
+    expect(invoke).toHaveBeenLastCalledWith('buddy:transcribe', samples);
+  });
 });
 
 describe('Eagle Eye preload bridges', () => {

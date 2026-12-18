@@ -352,8 +352,7 @@ textarea { resize: vertical; }
 .composer-meta .spacer { flex: 1; }
 .composer-meta .reset { margin: 0; padding: 0; color: var(--muted); font-size: 10px; text-decoration: none; }
 .composer-meta .reset:hover:not(:disabled) { color: var(--accent); }
-.dictation-help { margin: 8px 3px 0; color: var(--muted); font-size: 11px; line-height: 1.5; }
-.dictation-help kbd { display: inline-block; padding: 0 4px; border: 1px solid var(--edge); border-radius: 4px; background: var(--input); font-family: var(--font-mono); font-size: 10px; }
+.composer-tools .icon.voice-record.is-recording { color: var(--error-text); background: var(--error-bg); }
 @media (max-width: 360px) {
   footer { padding-inline: 10px; }
   .composer-tools { gap: 1px; }
