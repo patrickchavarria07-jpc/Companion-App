@@ -417,8 +417,6 @@ export interface Buddy {
   clipboard(): Promise<string>;
   /** Writes message text to the native clipboard without browser clipboard permissions. */
   writeClipboard(text: string): Promise<void>;
-  /** Requests OS microphone access before push-to-talk starts (used on macOS). */
-  requestMicrophone?(): Promise<boolean>;
   onChunk(callback: (chunk: StreamEvent) => void): () => void;
   onOpen?(callback: (open: boolean) => void): () => void;
   /** Fired when the global shortcut or tray menu pushes selected/clipboard text into the composer. */

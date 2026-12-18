@@ -134,23 +134,17 @@ describe('unified composer', () => {
     expect(props.onNewChat).toHaveBeenCalledOnce();
   });
 
-  it('offers push to talk without sending a partial transcript', async () => {
-    const voice = {
-      active: false, starting: false, supported: true, error: '', status: '',
-      start: vi.fn(), stop: vi.fn(),
-    };
-    await render({ voice });
-    const microphone = container.querySelector<HTMLButtonElement>('button[aria-label="Push to talk"]')!;
-    expect(microphone).toBeTruthy();
-    await act(async () => { microphone.click(); });
-    expect(voice.start).toHaveBeenCalledOnce();
-    expect(props.onSend).not.toHaveBeenCalled();
+  it('shows Windows dictation instructions without a microphone control', async () => {
+    await render({ windows: true });
+    const help = container.querySelector('.dictation-help')!;
+    expect(help.textContent).toContain('Windows dictation');
+    expect(help.textContent).toContain('Win');
+    expect(help.textContent).toContain('H');
+    expect(help.textContent).toContain('Review the transcript');
+    expect(input().getAttribute('aria-describedby')).toContain('dictation-help');
+    expect(container.querySelector('button[aria-label="Push to talk"]')).toBeNull();
 
-    await render({ voice: { ...voice, active: true, status: 'Listening…' } });
-    expect(container.querySelector('textarea')?.readOnly).toBe(true);
-    expect(container.querySelector<HTMLButtonElement>('button[type="submit"]')?.disabled).toBe(true);
-    const stop = container.querySelector<HTMLButtonElement>('button[aria-label="Stop push to talk"]')!;
-    await act(async () => { stop.click(); });
-    expect(voice.stop).toHaveBeenCalledOnce();
+    await render({ windows: false });
+    expect(container.querySelector('.dictation-help')).toBeNull();
   });
 });

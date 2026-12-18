@@ -327,8 +327,6 @@ footer { position: relative; padding: 10px 16px 12px; flex: none; background: li
 .composer-tools { min-width: 0; }
 .composer-tools .icon { display: grid; place-items: center; color: var(--muted); border-radius: 8px; }
 .composer-tools .icon:hover:not(:disabled) { color: var(--text); background: #ffffff0a; }
-.composer-tools .push-to-talk.is-active { color: var(--error-text); background: var(--stop-bg); border-color: var(--stop-edge); }
-.composer-tools .push-to-talk.is-active:hover:not(:disabled) { color: var(--error-text); background: var(--stop-bg); }
 .tool-divider { width: 1px; height: 16px; margin: 0 3px; background: var(--edge); }
 .search-toggle { display: inline-flex; align-items: center; justify-content: center; gap: 6px; padding: 7px 8px; border: 1px solid transparent; border-radius: 8px; background: transparent; color: var(--muted); font-size: 11px; white-space: nowrap; }
 .search-toggle:hover:not(:disabled) { background: #ffffff0a; }
@@ -354,6 +352,8 @@ textarea { resize: vertical; }
 .composer-meta .spacer { flex: 1; }
 .composer-meta .reset { margin: 0; padding: 0; color: var(--muted); font-size: 10px; text-decoration: none; }
 .composer-meta .reset:hover:not(:disabled) { color: var(--accent); }
+.dictation-help { margin: 8px 3px 0; color: var(--muted); font-size: 11px; line-height: 1.5; }
+.dictation-help kbd { display: inline-block; padding: 0 4px; border: 1px solid var(--edge); border-radius: 4px; background: var(--input); font-family: var(--font-mono); font-size: 10px; }
 @media (max-width: 360px) {
   footer { padding-inline: 10px; }
   .composer-tools { gap: 1px; }
