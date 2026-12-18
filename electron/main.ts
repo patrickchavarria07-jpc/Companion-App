@@ -242,29 +242,7 @@ async function createWindow() {
   window.webContents.on('render-process-gone', () => {
     if (!created.isDestroyed()) created.destroy();
   });
-  // Keep the renderer locked down by default, but allow audio input for Agila's voice dictation.
-  // The screen-capture overlay uses a separate session with all permissions denied.
-  const trustedAppUrl = (value: string) => {
-    try {
-      const url = new URL(value);
-      return development
-        ? url.origin === 'http://127.0.0.1:5173' || url.origin === 'http://localhost:5173'
-        : url.protocol === 'file:' && url.pathname.endsWith('/dist/index.html');
-    } catch { return false; }
-  };
-  window.webContents.session.setPermissionCheckHandler((contents, permission, requestingOrigin, details) =>
-    contents === created.webContents
-      && permission === 'media'
-      && details.mediaType === 'audio'
-      && (requestingOrigin === 'file://' || requestingOrigin === 'null'
-        ? !development && created.webContents.getURL().startsWith('file:')
-        : trustedAppUrl(requestingOrigin)));
-  window.webContents.session.setPermissionRequestHandler((contents, permission, reply, details) => {
-    const audioOnly = permission === 'media' && 'mediaTypes' in details
-      && details.mediaTypes?.length === 1 && details.mediaTypes[0] === 'audio';
-    reply(contents === created.webContents && details.isMainFrame && audioOnly
-      && trustedAppUrl(details.requestingUrl));
-  });
+  window.webContents.session.setPermissionRequestHandler((_contents, _permission, reply) => reply(false));
   window.once('ready-to-show', () => { if (!quitting && !capture) created.show(); });
   window.on('show', updateTrayMenu);
   window.on('hide', () => {
