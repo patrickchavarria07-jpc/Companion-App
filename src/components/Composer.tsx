@@ -1,4 +1,4 @@
-import { useRef, useState, type MouseEvent as ReactMouseEvent, type PointerEvent as ReactPointerEvent } from 'react';
+import { useRef, useState } from 'react';
 import { documentSummaryPrompt, supportedExtensions, type Attachment, type KeySource } from '../../shared/protocol';
 import type { AttachedImage, CaptureAction } from '../types';
 
@@ -9,23 +9,12 @@ const captureActions = [
   { id: 'translate', label: 'Translate', title: 'Translate the text in this screenshot into English' },
 ] satisfies { id: CaptureAction; label: string; title: string }[];
 
-export type PushToTalkControls = {
-  active: boolean;
-  starting: boolean;
-  supported: boolean;
-  error: string;
-  status: string;
-  start: () => void;
-  stop: () => void;
-};
-
-function ToolIcon({ name }: { name: 'attach' | 'clipboard' | 'capture' | 'microphone' | 'search' | 'send' }) {
+function ToolIcon({ name }: { name: 'attach' | 'clipboard' | 'capture' | 'search' | 'send' }) {
   return (
     <svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="1.7" strokeLinecap="round" strokeLinejoin="round" aria-hidden="true">
       {name === 'attach' && <path d="M12 5v14M5 12h14" />}
       {name === 'clipboard' && <><rect x="8" y="8" width="12" height="12" rx="2" /><path d="M16 8V4H4v12h4" /></>}
       {name === 'capture' && <><circle cx="12" cy="12" r="6" /><path d="M12 3v6m0 6v6M3 12h6m6 0h6" /></>}
-      {name === 'microphone' && <><rect x="9" y="3" width="6" height="11" rx="3" /><path d="M5 11a7 7 0 0 0 14 0M12 18v3m-4 0h8" /></>}
       {name === 'search' && <><circle cx="12" cy="12" r="9" /><ellipse cx="12" cy="12" rx="4" ry="9" /><path d="M3 12h18" /></>}
       {name === 'send' && <path d="M12 19V5m-6 6 6-6 6 6" />}
     </svg>
@@ -49,7 +38,7 @@ export function Composer(props: {
   attaching: boolean;
   error: string;
   status: string;
-  voice?: PushToTalkControls;
+  windows?: boolean;
   showJump: boolean;
   searchKeySource?: KeySource;
   hasMessages: boolean;
@@ -66,53 +55,18 @@ export function Composer(props: {
   onNewChat: () => void;
 }) {
   const {
-    hidden, draft, onDraft, files, images, busy, sending, copyingCapture, attaching, error, status, voice, showJump, searchKeySource, hasMessages,
+    hidden, draft, onDraft, files, images, busy, sending, copyingCapture, attaching, error, status, windows, showJump, searchKeySource, hasMessages,
     onJump, onSend, onStop, onAttach, onRemoveFile, onRemoveImage, onClipboard, onCapture, onCaptureAction, onExport, onNewChat,
   } = props;
   const hasAttachments = files.length > 0 || images.length > 0;
-  const canSend = !voice?.active && (Boolean(draft.trim()) || hasAttachments);
+  const canSend = Boolean(draft.trim()) || hasAttachments;
   const picker = useRef<HTMLInputElement>(null);
-  const voicePointer = useRef<{ x: number; y: number; startedAt: number; wasActive: boolean; moved: boolean } | null>(null);
   const noSearchKey = searchKeySource === 'none';
   const [searchEnabled, setSearchEnabled] = useState(false);
   const useSearch = searchEnabled && !noSearchKey;
 
-  function voicePointerDown(event: ReactPointerEvent<HTMLButtonElement>) {
-    if (!voice || event.button !== 0 || !voice.supported || (busy && !voice.active)) return;
-    voicePointer.current = {
-      x: event.clientX, y: event.clientY, startedAt: Date.now(), wasActive: voice.active, moved: false,
-    };
-    if (!voice.active) voice.start();
-  }
-
-  function voicePointerMove(event: ReactPointerEvent<HTMLButtonElement>) {
-    const pointer = voicePointer.current;
-    if (!pointer) return;
-    if (Math.abs(event.clientX - pointer.x) > 8 || Math.abs(event.clientY - pointer.y) > 8) pointer.moved = true;
-  }
-
-  function voicePointerUp() {
-    const pointer = voicePointer.current;
-    if (!pointer || !voice) return;
-    voicePointer.current = null;
-    // A short click is a start/stop toggle; a held press finishes when released.
-    if (pointer.wasActive || pointer.moved || Date.now() - pointer.startedAt >= 250) voice.stop();
-  }
-
-  function voicePointerCancel() {
-    voicePointer.current = null;
-    voice?.stop();
-  }
-
-  function voiceClick(event: ReactMouseEvent<HTMLButtonElement>) {
-    // Pointer presses are handled above; detail 0 is the keyboard/assistive-technology click.
-    if (event.detail !== 0 || !voice) return;
-    if (voice.active) voice.stop();
-    else voice.start();
-  }
-
   function submit() {
-    if (!busy && !voice?.active && canSend) onSend(draft, useSearch);
+    if (!busy && canSend) onSend(draft, useSearch);
   }
 
   return (
@@ -167,10 +121,7 @@ export function Composer(props: {
         </button>
       )}
       {error && <div role="alert" className="error">{error}</div>}
-      {voice?.error && <div role="alert" className="error voice-error">{voice.error}</div>}
-      <div className="status" role="status">
-        {status}{voice?.status ? `${status ? ' · ' : ''}${voice.status}` : ''}
-      </div>
+      <div className="status" role="status">{status}</div>
       <form className={'composer' + (useSearch ? ' search-enabled' : '')} onSubmit={event => { event.preventDefault(); submit(); }}>
         <input
           type="file"
@@ -186,11 +137,11 @@ export function Composer(props: {
         <textarea
           id="chat-message"
           aria-label="Your message"
-          aria-describedby="composer-help"
+          aria-describedby={windows ? 'composer-help dictation-help' : 'composer-help'}
           rows={2}
-          placeholder={voice?.active ? 'Listening…' : images.length ? 'Ask about the image… (or just press Send)' : 'Message Agila…'}
+          placeholder={images.length ? 'Ask about the image… (or just press Send)' : 'Message Agila…'}
           value={draft}
-          readOnly={sending || Boolean(voice?.active)}
+          readOnly={sending}
           onChange={event => onDraft(event.target.value)}
           onPaste={event => {
             const images = Array.from(event.clipboardData.files).filter(file => file.type.startsWith('image/'));
@@ -223,24 +174,6 @@ export function Composer(props: {
               title="Eagle Eye: Capture region (Ctrl/Cmd+Shift+E)" aria-label="Eagle Eye: Capture region"
               onClick={onCapture}
             ><ToolIcon name="capture" /></button>
-            {voice && (
-              <button
-                type="button"
-                className={'icon push-to-talk' + (voice.active ? ' is-active' : '')}
-                disabled={!voice.supported || (busy && !voice.active)}
-                aria-label={voice.active ? 'Stop push to talk' : 'Push to talk'}
-                aria-pressed={voice.active}
-                aria-busy={voice.starting}
-                title={voice.supported
-                  ? voice.active ? 'Listening — click or release to finish' : 'Hold to talk, or click to start and stop'
-                  : 'Voice input is not supported in this app'}
-                onPointerDown={voicePointerDown}
-                onPointerMove={voicePointerMove}
-                onPointerUp={voicePointerUp}
-                onPointerCancel={voicePointerCancel}
-                onClick={voiceClick}
-              ><ToolIcon name="microphone" /></button>
-            )}
             <span className="tool-divider" aria-hidden="true" />
             <button
               type="button" className="search-toggle" disabled={busy || noSearchKey}
@@ -260,11 +193,17 @@ export function Composer(props: {
           )}
         </div>
       </form>
+      {windows && (
+        <div className="dictation-help" id="dictation-help">
+          <strong>Windows dictation:</strong> Click the message box, press <kbd>Win</kbd> + <kbd>H</kbd>, then speak.
+          Review the transcript and press Send.
+        </div>
+      )}
       <span className="sr-only" id="web-search-provider">
         {noSearchKey ? 'Add a Tavily key in Settings to enable Web search.' : 'Powered by Tavily. When enabled, Send and Enter search the web.'}
       </span>
       <div className="composer-meta">
-        <span id="composer-help">Enter to send · Shift+Enter for a new line{voice ? ' · Hold mic to talk' : ''}</span>
+        <span id="composer-help">Enter to send · Shift+Enter for a new line</span>
         <div className="spacer" />
         {hasMessages && (
           <>

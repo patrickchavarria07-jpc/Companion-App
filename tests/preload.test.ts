@@ -33,13 +33,6 @@ describe('clipboard preload bridge', () => {
   });
 });
 
-describe('push-to-talk preload bridge', () => {
-  it('asks the main process for microphone permission', async () => {
-    await buddy.requestMicrophone!();
-    expect(invoke).toHaveBeenLastCalledWith('buddy:requestMicrophone');
-  });
-});
-
 describe('Eagle Eye preload bridges', () => {
   it('starts capture and forwards only the PNG bytes to the chat listener', async () => {
     await buddy.captureRegion();

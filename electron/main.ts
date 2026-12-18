@@ -1,5 +1,5 @@
 import {
-  app, autoUpdater as nativeUpdater, BrowserWindow, clipboard, dialog, globalShortcut, ipcMain, Menu, screen, shell, systemPreferences, Tray,
+  app, autoUpdater as nativeUpdater, BrowserWindow, clipboard, dialog, globalShortcut, ipcMain, Menu, screen, shell, Tray,
 } from 'electron';
 import { realpath } from 'node:fs/promises';
 import { join } from 'node:path';
@@ -242,13 +242,7 @@ async function createWindow() {
   window.webContents.on('render-process-gone', () => {
     if (!created.isDestroyed()) created.destroy();
   });
-  window.webContents.session.setPermissionRequestHandler((contents, permission, reply, details) => {
-    // Push-to-talk needs an audio-only microphone request from Agila's main frame. Keep camera,
-    // display capture, and every other permission denied.
-    const audioOnly = permission === 'media' && Boolean(details && 'mediaTypes' in details &&
-      details.mediaTypes?.length === 1 && details.mediaTypes[0] === 'audio');
-    reply(contents === window?.webContents && details?.isMainFrame === true && audioOnly);
-  });
+  window.webContents.session.setPermissionRequestHandler((_contents, _permission, reply) => reply(false));
   window.once('ready-to-show', () => { if (!quitting && !capture) created.show(); });
   window.on('show', updateTrayMenu);
   window.on('hide', () => {
@@ -411,9 +405,6 @@ handle('buddy:writeClipboard', text => {
   if (typeof text !== 'string') throw new Error('Invalid clipboard text.');
   clipboard.writeText(text);
 });
-handle('buddy:requestMicrophone', () => process.platform === 'darwin'
-  ? systemPreferences.askForMediaAccess('microphone')
-  : true);
 ipcMain.on('buddy:drag', (event, phase: unknown) => {
   if (!trusted(event) || !window) return;
   if (phase === 'end') {
