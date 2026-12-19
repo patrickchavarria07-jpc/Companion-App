@@ -9,13 +9,12 @@ const captureActions = [
   { id: 'translate', label: 'Translate', title: 'Translate the text in this screenshot into English' },
 ] satisfies { id: CaptureAction; label: string; title: string }[];
 
-function ToolIcon({ name }: { name: 'attach' | 'clipboard' | 'capture' | 'microphone' | 'search' | 'send' }) {
+function ToolIcon({ name }: { name: 'attach' | 'clipboard' | 'capture' | 'search' | 'send' }) {
   return (
     <svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="1.7" strokeLinecap="round" strokeLinejoin="round" aria-hidden="true">
       {name === 'attach' && <path d="M12 5v14M5 12h14" />}
       {name === 'clipboard' && <><rect x="8" y="8" width="12" height="12" rx="2" /><path d="M16 8V4H4v12h4" /></>}
       {name === 'capture' && <><circle cx="12" cy="12" r="6" /><path d="M12 3v6m0 6v6M3 12h6m6 0h6" /></>}
-      {name === 'microphone' && <><path d="M12 15a3 3 0 0 0 3-3V6a3 3 0 0 0-6 0v6a3 3 0 0 0 3 3Z" /><path d="M5 11a7 7 0 0 0 14 0M12 18v3m-3 0h6" /></>}
       {name === 'search' && <><circle cx="12" cy="12" r="9" /><ellipse cx="12" cy="12" rx="4" ry="9" /><path d="M3 12h18" /></>}
       {name === 'send' && <path d="M12 19V5m-6 6 6-6 6 6" />}
     </svg>
@@ -39,16 +38,12 @@ export function Composer(props: {
   attaching: boolean;
   error: string;
   status: string;
-  recording: boolean;
-  transcribing: boolean;
   showJump: boolean;
   searchKeySource?: KeySource;
   hasMessages: boolean;
   onJump: () => void;
   onSend: (text: string, search: boolean) => void;
   onStop: () => void;
-  onRecord: () => void;
-  onStopRecording: () => void;
   onAttach: (files: File[]) => void;
   onRemoveFile: (id: string) => void;
   onRemoveImage: (id: string) => void;
@@ -59,8 +54,8 @@ export function Composer(props: {
   onNewChat: () => void;
 }) {
   const {
-    hidden, draft, onDraft, files, images, busy, sending, copyingCapture, attaching, error, status, recording, transcribing, showJump, searchKeySource, hasMessages,
-    onJump, onSend, onStop, onRecord, onStopRecording, onAttach, onRemoveFile, onRemoveImage, onClipboard, onCapture, onCaptureAction, onExport, onNewChat,
+    hidden, draft, onDraft, files, images, busy, sending, copyingCapture, attaching, error, status, showJump, searchKeySource, hasMessages,
+    onJump, onSend, onStop, onAttach, onRemoveFile, onRemoveImage, onClipboard, onCapture, onCaptureAction, onExport, onNewChat,
   } = props;
   const hasAttachments = files.length > 0 || images.length > 0;
   const canSend = Boolean(draft.trim()) || hasAttachments;
@@ -145,7 +140,7 @@ export function Composer(props: {
           rows={2}
           placeholder={images.length ? 'Ask about the image… (or just press Send)' : 'Message Agila…'}
           value={draft}
-          readOnly={sending || transcribing}
+          readOnly={sending}
           onChange={event => onDraft(event.target.value)}
           onPaste={event => {
             const images = Array.from(event.clipboardData.files).filter(file => file.type.startsWith('image/'));
@@ -163,15 +158,6 @@ export function Composer(props: {
         />
         <div className="composer-toolbar">
           <div className="composer-tools">
-            <button
-              type="button"
-              className={'icon voice-record' + (recording ? ' is-recording' : '')}
-              disabled={busy && !recording && !transcribing}
-              title={recording ? 'Stop recording' : transcribing ? 'Cancel transcription' : 'Record with local Whisper'}
-              aria-label={recording ? 'Stop recording' : transcribing ? 'Cancel transcription' : 'Record with local Whisper'}
-              aria-pressed={recording}
-              onClick={() => { if (recording || transcribing) onStopRecording(); else onRecord(); }}
-            ><ToolIcon name="microphone" /></button>
             <button
               type="button" className="icon" disabled={busy}
               title="Attach a PDF, Office file, image, or text file" aria-label="Attach PDF, Office file, image, or text file"

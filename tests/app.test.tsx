@@ -14,10 +14,6 @@ vi.mock('../src/image', async importOriginal => ({
   ...await importOriginal<typeof import('../src/image')>(),
   encodeImage: vi.fn(async () => imagePayload),
 }));
-vi.mock('../src/audio', () => ({
-  decodeRecordedAudio: vi.fn(async () => new Float32Array([0.1, 0.2])),
-  recordingMimeType: vi.fn(() => 'audio/webm'),
-}));
 let blobUrls = 0;
 URL.createObjectURL = vi.fn(() => 'blob:thumb-' + ++blobUrls);
 URL.revokeObjectURL = vi.fn();
@@ -107,8 +103,6 @@ const buddyMock: Buddy = {
   setActiveConversation: vi.fn(async () => {}),
   clipboard: vi.fn(async () => ''),
   writeClipboard: vi.fn(async () => {}),
-  requestMicrophone: vi.fn(async () => true),
-  transcribe: vi.fn(async () => 'Local Whisper transcript'),
   onChunk: callback => {
     chunkListeners.push(callback);
     return () => { chunkListeners = chunkListeners.filter(item => item !== callback); };
@@ -1086,56 +1080,5 @@ describe('App and SettingsView', () => {
     await act(async () => { clipboardBtn.click(); });
     await flush();
     expect(container.querySelector('[role="alert"]')?.textContent).toContain('take a screenshot');
-  });
-
-  it('inserts a Whisper transcript for review and only sends it explicitly', async () => {
-    const track = { stop: vi.fn() };
-    const originalMediaDevices = Object.getOwnPropertyDescriptor(navigator, 'mediaDevices');
-    Object.defineProperty(navigator, 'mediaDevices', {
-      configurable: true,
-      value: { getUserMedia: vi.fn(async () => ({ getTracks: () => [track] })) },
-    });
-    class Recorder {
-      state: RecordingState = 'inactive';
-      mimeType = 'audio/webm';
-      ondataavailable: ((event: { data: Blob }) => void) | null = null;
-      onstop: (() => void) | null = null;
-      onerror: (() => void) | null = null;
-      start() {
-        this.state = 'recording';
-        this.ondataavailable?.({ data: new Blob(['microphone audio'], { type: 'audio/webm' }) });
-      }
-      stop() {
-        this.state = 'inactive';
-        this.ondataavailable?.({ data: new Blob(['microphone audio'], { type: 'audio/webm' }) });
-        this.onstop?.();
-      }
-    }
-    vi.stubGlobal('MediaRecorder', Recorder);
-    try {
-      await renderOpenedApp();
-      const record = container.querySelector<HTMLButtonElement>('button[aria-label="Record with local Whisper"]')!;
-      await act(async () => { record.click(); });
-      const stop = container.querySelector<HTMLButtonElement>('button[aria-label="Stop recording"]')!;
-      await act(async () => { stop.click(); });
-      await vi.waitFor(() => expect(container.querySelector<HTMLTextAreaElement>('textarea')!.value)
-        .toBe('Local Whisper transcript'));
-
-      expect(buddyMock.transcribe).toHaveBeenCalledOnce();
-      expect(buddyMock.chat).not.toHaveBeenCalled();
-      expect(track.stop).toHaveBeenCalled();
-      const send = container.querySelector<HTMLButtonElement>('.composer button[type="submit"]')!;
-      expect(send.disabled).toBe(false);
-      await act(async () => { send.click(); });
-      await flush();
-      expect(buddyMock.chat).toHaveBeenCalledOnce();
-      expect(vi.mocked(buddyMock.chat).mock.calls[0][1].at(-1)).toEqual({
-        role: 'user', content: 'Local Whisper transcript',
-      });
-    } finally {
-      vi.unstubAllGlobals();
-      if (originalMediaDevices) Object.defineProperty(navigator, 'mediaDevices', originalMediaDevices);
-      else Reflect.deleteProperty(navigator, 'mediaDevices');
-    }
   });
 });
