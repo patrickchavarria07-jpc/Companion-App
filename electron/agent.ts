@@ -1,6 +1,6 @@
 import { createHash, randomUUID } from 'node:crypto';
 import { execFile } from 'node:child_process';
-import { lstat, mkdir, readdir, readFile, realpath, rm, stat, symlink, unlink, writeFile } from 'node:fs/promises';
+import { lstat, mkdir, readdir, readFile, realpath, rm, stat, unlink, writeFile } from 'node:fs/promises';
 import { basename, dirname, extname, isAbsolute, join, relative, resolve, sep } from 'node:path';
 import { fitConversation, imageLimits, type AgentCheckResult, type AgentPullRequest, type AgentRepository, type AgentTaskResult, type WebSource } from '../shared/protocol';
 import { streamWithTools, type ChatImage, type FunctionDeclaration, type ProviderSettings, type RequestMessage } from './provider';
@@ -356,11 +356,6 @@ function toolStatus(name: string): string {
     case 'run_npm_script': return 'Waiting for permission to run a project check…';
     default: return 'Working on the repository…';
   }
-}
-
-function makeBranchName(task: string, id: string): string {
-  const slug = task.toLowerCase().replace(/[^a-z0-9]+/g, '-').replace(/^-|-$/g, '').slice(0, 28) || 'task';
-  return `agila/agent-${slug}-${id.slice(0, 8)}`;
 }
 
 function prTitle(task: string): string {
