@@ -152,7 +152,8 @@ export function useWhisper(callbacks: WhisperCallbacks) {
           }
         })();
       };
-      recorder.start(1000);
+      // A single final blob avoids timesliced WebM files with missing duration metadata.
+      recorder.start();
       setRecording(true);
       callbacksRef.current.onStatus('Recording… click the microphone again to stop.');
       timerRef.current = setTimeout(() => {

@@ -36,11 +36,13 @@ class MockRecorder {
   ondataavailable: ((event: { data: Blob }) => void) | null = null;
   onstop: (() => void) | null = null;
   onerror: (() => void) | null = null;
+  startArgs: unknown[][] = [];
 
   constructor() {
     MockRecorder.instances.push(this);
   }
-  start() {
+  start(...args: unknown[]) {
+    this.startArgs.push(args);
     this.state = 'recording';
     this.ondataavailable?.({ data: new Blob(['microphone audio'], { type: 'audio/webm' }) });
   }
@@ -102,6 +104,7 @@ describe('useWhisper', () => {
     expect(mocks.requestMicrophone).toHaveBeenCalledOnce();
     expect(getUserMedia).toHaveBeenCalledOnce();
     expect(MockRecorder.instances).toHaveLength(1);
+    expect(MockRecorder.instances[0].startArgs).toEqual([[]]);
 
     await act(async () => { voice.stop(); });
     await vi.waitFor(() => expect(mocks.transcribe).toHaveBeenCalledOnce());

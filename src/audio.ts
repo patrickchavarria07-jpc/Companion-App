@@ -43,7 +43,9 @@ export async function decodeRecordedAudio(blob: Blob): Promise<Float32Array> {
   if (typeof window.AudioContext !== 'function') {
     throw new Error('This Electron version cannot decode microphone audio.');
   }
-  const context = new window.AudioContext();
+  // Let Chromium perform the resample during decode; retain the fallback below
+  // for browsers that return a different sample rate.
+  const context = new window.AudioContext({ sampleRate: whisperLimits.sampleRate });
   try {
     const decoded = await context.decodeAudioData(await blob.arrayBuffer());
     const channels = Array.from(
