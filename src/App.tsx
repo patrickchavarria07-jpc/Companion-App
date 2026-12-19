@@ -728,7 +728,7 @@ export default function App() {
         : 'Desktop assistant';
   const statusLine = over
     ? (busy ? busyDropMessage : 'Drop to attach')
-    : status + (chat.usage && !busy ? ' · ' + formatTokens(chat.usage) : '');
+    : status + (chat.usage && !busy ? (status ? ' • ' : '• ') + formatTokens(chat.usage) : '');
   const missing = conversations.missing;
   const transcriptEmpty = agentMode
     ? agentMessages.length === 0 && !agentAnswer
