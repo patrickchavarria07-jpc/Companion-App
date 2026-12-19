@@ -206,7 +206,7 @@ export function useConversations(options: {
 
   function startFresh() {
     const next = fresh();
-    latest.current = build(next, []);
+    latest.current = build(next, [], [], mode);
     savedSignature.current = signatureOf(latest.current);
     setCurrent(next);
     replaceRef.current([]);
@@ -251,7 +251,7 @@ export function useConversations(options: {
       setList(items => items.map(item => (item.id === id ? summary : item)));
       if (id === current.id) {
         const next = { ...current, title: summary.title };
-        latest.current = build(next, messagesRef.current, restoredRef.current);
+        latest.current = build(next, messagesRef.current, restoredRef.current, mode);
         savedSignature.current = signatureOf(latest.current);
         setCurrent(next);
       }
