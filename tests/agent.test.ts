@@ -139,6 +139,32 @@ describe('Agent repository scope', () => {
     expect(streamMock).toHaveBeenCalledTimes(2);
   });
 
+  it('retries the latest failed turn without keeping its failed reply in model context', async () => {
+    const manager = new AgentWorkspaceManager(userDataPath);
+    let attempts = 0;
+    streamMock.mockImplementation(async (
+      _settings: ProviderSettings,
+      _key: string,
+      messages: RequestMessage[],
+      options: StreamOptions,
+    ) => {
+      expect(messages.at(-1)).toEqual({ role: 'user', content: 'Add a small greeting helper' });
+      if (attempts++ === 0) throw new Error('Provider rate limit reached.');
+      options.onText('The task succeeded on retry.');
+      return undefined;
+    });
+
+    const task = await createTaskOptions();
+    const failed = await manager.runTask(task);
+    const retried = await manager.runTask({ ...task, retry: true });
+
+    expect(failed.error).toContain('Provider rate limit reached.');
+    expect(retried.reply).toBe('The task succeeded on retry.');
+    expect(retried.summary).toBe('The task succeeded on retry.');
+    expect(streamMock).toHaveBeenCalledTimes(2);
+    expect(streamMock.mock.calls[1][2]).toEqual([{ role: 'user', content: 'Add a small greeting helper' }]);
+  });
+
   it('blocks sensitive files, path traversal, and symlinks that point outside the repository', async () => {
     const outsidePath = join(tempRoot, 'private.txt');
     await writeFile(outsidePath, 'OUTSIDE SECRET: never send this');

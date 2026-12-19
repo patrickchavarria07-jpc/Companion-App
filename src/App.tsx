@@ -262,58 +262,77 @@ export default function App() {
   }
 
   function chooseAgentRepository() {
-    if (agentResult) {
-      setAgentError('Discard or publish the current Agent workspace before changing repositories.');
-      return;
-    }
+    const workspaceId = agentResult?.id ?? (agentMessages.length ? agentTaskId.current : '');
     void runAgentAction(async () => {
-      const repository = await api.chooseAgentRepository();
-      if (repository) {
-        setAgentRepository(repository);
-        setAgentMode(true);
-        setView('chat');
+      const repository = workspaceId
+        ? await api.chooseAgentRepository(workspaceId)
+        : await api.chooseAgentRepository();
+      if (!repository) return;
+      const switched = agentRepository?.path !== repository.path;
+      if (switched) {
+        setAgentResult(null);
+        setAgentMessages([]);
+        setAgentAnswer('');
+        setAgentError('');
+        setAgentProgress('');
+        setAgentTurnId('');
+        agentTaskId.current = '';
+        agentRunId.current = '';
       }
+      setAgentRepository(repository);
+      setAgentMode(true);
+      setView('chat');
     });
   }
 
-  async function runAgentTask(task: string) {
+  async function runAgentTask(
+    task: string,
+    retryOptions: { retry?: boolean; userMessageId?: string; assistantMessageId?: string } = {},
+  ) {
+    const retry = retryOptions.retry ?? false;
     if (!agentRepository) {
       setAgentError('Choose a Git repository before starting an Agent task.');
       return;
     }
     if (agentResult?.pullRequest) {
-      setAgentError('This Agent workspace already has a pull request. Discard the local workspace before starting another task; the pull request remains on GitHub.');
+      setAgentError('This Agent workspace already has a pull request. Switch repositories or discard the local workspace before starting another task; the pull request remains on GitHub.');
       return;
     }
     if (pending.current || !task.trim()) return;
-    const id = agentResult?.id ?? crypto.randomUUID();
+    const id = agentResult?.id ?? (agentTaskId.current || crypto.randomUUID());
     const runId = crypto.randomUUID();
-    const userMessageId = crypto.randomUUID();
+    const userMessageId = retryOptions.userMessageId ?? crypto.randomUUID();
     agentTaskId.current = id;
     agentRunId.current = runId;
     setAgentTurnId(runId);
-    setAgentMessages(current => [...current, { id: userMessageId, role: 'user', content: task.trim() }]);
+    setAgentMessages(current => retry
+      ? current.filter(message => message.id !== retryOptions.assistantMessageId)
+      : [...current, { id: userMessageId, role: 'user', content: task.trim() }]);
     setAgentAnswer('');
     pending.current = true;
     setBusy(true);
     setAgentBusy(true);
-    setAgentProgress('Starting the coding agent…');
+    setAgentProgress(retry ? 'Retrying the coding task…' : 'Starting the coding agent…');
     setAgentError('');
     setError('');
     try {
-      const result = await api.agentTask(id, task.trim(), runId);
+      const result = retry
+        ? await api.agentTask(id, task.trim(), runId, true)
+        : await api.agentTask(id, task.trim(), runId);
       const reply = [result.reply.trim(), result.error].filter(Boolean).join('\n\n')
         || 'The coding task finished. Review the workspace panel for changes and checks.';
       setAgentMessages(current => [...current, { id: crypto.randomUUID(), role: 'assistant', content: reply }]);
       setAgentResult(result);
-      setDraft('');
+      if (!retry) setDraft('');
       setAgentAnswer('');
       setAgentProgress('');
       setStatus('');
     } catch (err) {
-      setAgentMessages(current => current.filter(message => message.id !== userMessageId));
+      setAgentMessages(current => [...current, {
+        id: crypto.randomUUID(), role: 'assistant', content: `The Agent request failed. ${errorText(err)}`,
+      }]);
       setAgentAnswer('');
-      setAgentError(errorText(err));
+      setAgentError('');
       setAgentProgress('');
       setStatus('');
     } finally {
@@ -321,6 +340,17 @@ export default function App() {
       setAgentBusy(false);
       setBusy(false);
     }
+  }
+
+  function retryAgentMessage(assistantMessageId: string) {
+    const assistantIndex = agentMessages.findIndex(message => message.id === assistantMessageId);
+    const previous = assistantIndex > 0 ? agentMessages[assistantIndex - 1] : undefined;
+    if (assistantIndex !== agentMessages.length - 1 || previous?.role !== 'user') return;
+    void runAgentTask(previous.content, {
+      retry: true,
+      userMessageId: previous.id,
+      assistantMessageId,
+    });
   }
 
   function createAgentPullRequest() {
@@ -350,6 +380,10 @@ export default function App() {
       setAgentMessages([]);
       setAgentAnswer('');
       setAgentError('');
+      setAgentProgress('');
+      setAgentTurnId('');
+      agentTaskId.current = '';
+      agentRunId.current = '';
     });
   }
 
@@ -501,7 +535,7 @@ export default function App() {
   );
 
   const subtitle = agentMode
-    ? 'Agent · ' + (agentRepository?.name ?? 'Choose a repository')
+    ? `Agent · ${settings?.model ?? 'Loading model'} · ${settings ? providerNames[settings.provider] : 'provider'}${agentRepository ? ` · ${agentRepository.name}` : ''}`
     : chat.sending && chat.activeModel
       ? chat.activeModel
       : settings
@@ -638,9 +672,11 @@ export default function App() {
           onRetry={id => { if (!agentMode) void runAndRestore(chat.regenerate(id)); }}
           onResend={(id, text) => { if (!agentMode) void runAndRestore(chat.resend(id, text)); }}
           onRemove={id => { if (!agentMode) chat.removeMessage(id); }}
+          onAgentRetry={retryAgentMessage}
           onCopyError={() => setError('Could not copy to the clipboard.')}
           assistantLabel={agentMode ? 'Agila Agent' : appName}
           showActions={!agentMode}
+          showAgentRetry={agentMode && !agentResult?.pullRequest}
         />
         {agentMode && agentRepository && (
           <details className="agent-review-details">
@@ -688,9 +724,8 @@ export default function App() {
         agentMode={agentMode}
         agentBusy={agentBusy}
         agentRepository={agentRepository}
-        canChangeAgentRepository={!agentResult}
         canStartAgentTask={!agentResult?.pullRequest}
-        agentWorkspaceActive={Boolean(agentResult)}
+        agentWorkspaceActive={Boolean(agentResult || (agentTaskId.current && agentMessages.length))}
         hasMessages={!agentMode && chat.messages.length > 0}
         onJump={jumpToLatest}
         onSend={send}

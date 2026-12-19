@@ -292,6 +292,8 @@ button:focus-visible, input:focus-visible, textarea:focus-visible, select:focus-
 .msg-action:hover:not(:disabled) { background: var(--hover); color: var(--text); }
 .msg-action.icon { display: inline-flex; align-items: center; justify-content: center; padding: 3px; }
 .msg-action.icon svg { display: block; }
+.agent-retry-action { display: inline-flex; align-items: center; gap: 4px; color: var(--accent); }
+.agent-retry-action svg { flex: none; }
 .message > .plain, .error { white-space: pre-wrap; }
 .markdown > :first-child { margin-top: 0; }
 .markdown > :last-child { margin-bottom: 0; }
@@ -361,6 +363,7 @@ footer { position: relative; padding: 10px 16px 12px; flex: none; background: li
 .agent-actions { display: flex; flex-wrap: wrap; gap: 7px; }
 .agent-actions button { flex: 1; }
 .agent-caution { margin: -3px 0 0; color: var(--warn); font-size: 10px; }
+.agent-discard-help { margin: -3px 0 0; color: var(--muted); font-size: 10px; line-height: 1.45; }
 .agent-error { margin: 0; }
 .agent-review-details { margin: 14px 0 2px; border: 1px solid var(--edge); border-radius: 11px; background: var(--surface); overflow: hidden; }
 .agent-review-details > summary { display: flex; align-items: center; justify-content: space-between; gap: 8px; cursor: pointer; padding: 9px 11px; color: var(--text); font-size: 11px; font-weight: 650; }
@@ -375,7 +378,8 @@ footer { position: relative; padding: 10px 16px 12px; flex: none; background: li
 .mode-switch button { padding: 4px 9px; border: 1px solid transparent; border-radius: 7px; background: transparent; color: var(--muted); font-size: 10px; font-weight: 650; }
 .mode-switch button.is-selected { border-color: var(--edge); background: var(--surface); color: var(--text); }
 .agent-repository { display: inline-flex; align-items: center; gap: 5px; max-width: 62%; overflow: hidden; padding: 5px 8px; border: 1px solid var(--edge); border-radius: 9px; background: var(--surface); color: var(--text); font-size: 10px; }
-.agent-repository span:nth-child(2) { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.agent-repository-name { min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.agent-repository-action { flex: none; color: var(--accent); font-size: 9px; font-weight: 650; }
 .agent-repository:hover:not(:disabled) { border-color: var(--focus); }
 .agent-scope-note { margin: 3px 7px 1px; color: var(--placeholder); font-size: 9px; line-height: 1.35; }
 .composer-toolbar, .composer-tools { display: flex; align-items: center; gap: 4px; }

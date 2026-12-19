@@ -439,10 +439,10 @@ export interface Buddy {
   onCaptureImage(callback: (png: Uint8Array) => void): () => void;
   remove(id: string): Promise<void>;
   chat(id: string, messages: ChatRequestMessage[], search?: boolean): Promise<ChatResult>;
-  /** Opens a native folder picker and scopes Agent mode to the selected Git repository. */
-  chooseAgentRepository(): Promise<AgentRepository | null>;
-  /** Runs one coding turn in the current isolated Git worktree for the selected repository. */
-  agentTask(id: string, task: string, runId: string): Promise<AgentTaskResult>;
+  /** Opens a native folder picker and scopes Agent mode to the selected Git repository. Passing a workspace ID asks before removing it if switching repositories. */
+  chooseAgentRepository(workspaceId?: string): Promise<AgentRepository | null>;
+  /** Runs one coding turn in the current isolated Git worktree for the selected repository; retry replaces the latest turn in model context. */
+  agentTask(id: string, task: string, runId: string, retry?: boolean): Promise<AgentTaskResult>;
   /** Commits the reviewed worktree changes, pushes its branch, and opens a GitHub pull request. */
   agentCreatePullRequest(id: string): Promise<AgentPullRequest>;
   /** Merges the task's pull request only after an explicit confirmation dialog. */

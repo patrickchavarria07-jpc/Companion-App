@@ -1071,12 +1071,14 @@ describe('App and SettingsView', () => {
     expect(container.querySelector('.agent-diff pre')?.textContent).toContain('src/example.ts');
     expect(container.querySelector('.agent-check')?.textContent).toContain('npm run typecheck');
     expect(container.querySelector('.agent-check pre')?.textContent).toContain('Found no type errors.');
-    expect(container.querySelector<HTMLButtonElement>('.agent-repository')?.disabled).toBe(true);
+    expect(container.querySelector<HTMLButtonElement>('.agent-repository')?.disabled).toBe(false);
+    expect(container.querySelector<HTMLButtonElement>('.agent-repository')?.getAttribute('aria-label')).toContain('Switch repository');
+    expect(container.querySelector('.identity span')?.textContent).toContain(makeSettings().model);
     expect(textarea.readOnly).toBe(false);
     const continueButton = () => [...container.querySelectorAll<HTMLButtonElement>('button')]
       .find(button => button.textContent === 'Continue task')!;
     expect(continueButton().disabled).toBe(true);
-    expect(container.querySelector('.agent-scope-note')?.textContent).toContain('same isolated workspace');
+    expect(container.querySelector('.agent-scope-note')?.textContent).toContain('Follow-ups stay in this isolated workspace');
 
     const firstTaskId = vi.mocked(buddyMock.agentTask).mock.calls[0][0];
     await act(async () => { setInputValue(textarea, 'Add a regression test for the helper'); });
@@ -1102,6 +1104,66 @@ describe('App and SettingsView', () => {
     expect(container.querySelector('.agent-pr-card')?.textContent).toContain('PR #101 merged');
     await act(async () => container.querySelector<HTMLButtonElement>('button[aria-label="Quit"]')!.click());
     expect(container.querySelector('.confirm-bar')?.textContent).toContain('Agent PR #101 remains on GitHub');
+  });
+
+  it('retries a failed Agent task in place and does not duplicate its chat turn', async () => {
+    vi.mocked(buddyMock.agentTask).mockRejectedValueOnce(new Error('Provider quota reached.'));
+    await renderOpenedApp();
+    await act(async () => {
+      [...container.querySelectorAll<HTMLButtonElement>('.mode-switch button')]
+        .find(button => button.textContent === 'Agent')!.click();
+    });
+    await act(async () => container.querySelector<HTMLButtonElement>('.agent-repository')!.click());
+    await flush();
+
+    const textarea = container.querySelector<HTMLTextAreaElement>('textarea[aria-label="Your message"]')!;
+    await act(async () => { setInputValue(textarea, 'Add a retryable helper'); });
+    await act(async () => { [...container.querySelectorAll<HTMLButtonElement>('button')].find(button => button.textContent === 'Run task')!.click(); });
+    await flush();
+    expect(container.querySelectorAll('.agent-conversation .message.user')).toHaveLength(1);
+    expect(container.querySelector('.agent-conversation .message.assistant')?.textContent).toContain('Provider quota reached.');
+
+    const retryButton = container.querySelector<HTMLButtonElement>('button[aria-label="Retry Agent task"]')!;
+    expect(retryButton.title).toContain('may use tokens');
+    await act(async () => retryButton.click());
+    await flush();
+    await act(async () => { await new Promise(resolve => setTimeout(resolve, 500)); });
+
+    expect(buddyMock.agentTask).toHaveBeenCalledTimes(2);
+    const firstCall = vi.mocked(buddyMock.agentTask).mock.calls[0];
+    const retryCall = vi.mocked(buddyMock.agentTask).mock.calls[1];
+    expect(retryCall[0]).toBe(firstCall[0]);
+    expect(retryCall[1]).toBe('Add a retryable helper');
+    expect(retryCall[2]).not.toBe(firstCall[2]);
+    expect(buddyMock.agentTask).toHaveBeenNthCalledWith(2, firstCall[0], 'Add a retryable helper', expect.any(String), true);
+    expect(container.querySelectorAll('.agent-conversation .message.user')).toHaveLength(1);
+    expect(container.querySelectorAll('.agent-conversation .message.assistant')).toHaveLength(1);
+    expect(container.querySelector('.agent-conversation .message.assistant')?.textContent).toContain('Updated the requested code.');
+  });
+
+  it('switches repositories from the visible selector and clears the previous workspace transcript', async () => {
+    await renderOpenedApp();
+    await act(async () => {
+      [...container.querySelectorAll<HTMLButtonElement>('.mode-switch button')]
+        .find(button => button.textContent === 'Agent')!.click();
+    });
+    await act(async () => container.querySelector<HTMLButtonElement>('.agent-repository')!.click());
+    await flush();
+
+    const textarea = container.querySelector<HTMLTextAreaElement>('textarea[aria-label="Your message"]')!;
+    await act(async () => { setInputValue(textarea, 'Add a helper'); });
+    await act(async () => { [...container.querySelectorAll<HTMLButtonElement>('button')].find(button => button.textContent === 'Run task')!.click(); });
+    await flush();
+    const workspaceId = vi.mocked(buddyMock.agentTask).mock.calls[0][0];
+    vi.mocked(buddyMock.chooseAgentRepository).mockResolvedValueOnce({ name: 'Other-Repo', path: '/tmp/Other-Repo', branch: 'main' });
+
+    await act(async () => container.querySelector<HTMLButtonElement>('.agent-repository')!.click());
+    await flush();
+
+    expect(buddyMock.chooseAgentRepository).toHaveBeenNthCalledWith(2, workspaceId);
+    expect(container.querySelector<HTMLButtonElement>('.agent-repository')?.textContent).toContain('Other-Repo');
+    expect(container.querySelectorAll('.agent-conversation .message.user')).toHaveLength(0);
+    expect(container.querySelector('.agent-result')).toBeNull();
   });
 
   it('clears screenshot guidance only after the final pending screenshot is removed', async () => {

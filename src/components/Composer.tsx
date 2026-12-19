@@ -49,7 +49,6 @@ export function Composer(props: {
   agentMode: boolean;
   agentBusy: boolean;
   agentRepository: AgentRepository | null;
-  canChangeAgentRepository: boolean;
   canStartAgentTask: boolean;
   agentWorkspaceActive: boolean;
   hasMessages: boolean;
@@ -75,7 +74,7 @@ export function Composer(props: {
   const {
     hidden, draft, onDraft, files, images, busy, sending, copyingCapture, attaching, error, status, showJump, searchKeySource,
     voiceEnabled, voiceAudio, voiceRecording, voiceStarting, voiceProcessing,
-    agentMode, agentBusy, agentRepository, canChangeAgentRepository, canStartAgentTask, agentWorkspaceActive, hasMessages,
+    agentMode, agentBusy, agentRepository, canStartAgentTask, agentWorkspaceActive, hasMessages,
     onJump, onSend, onAgentModeChange, onChooseAgentRepository, onAgentSend,
     onVoiceStart, onVoiceStop, onVoiceCancel, onRemoveVoice, onStop, onAttach, onRemoveFile, onRemoveImage,
     onClipboard, onCapture, onCaptureAction, onExport, onNewChat,
@@ -200,9 +199,20 @@ export function Composer(props: {
               onClick={() => onAgentModeChange(true)}>Agent</button>
           </div>
           {agentMode && (
-            <button type="button" className="agent-repository" disabled={composerBusy || !canChangeAgentRepository} onClick={onChooseAgentRepository}
-              title={!canChangeAgentRepository ? 'Discard or publish the current Agent workspace before changing repositories.' : agentRepository?.path ?? 'Choose a Git repository'}>
-              <span aria-hidden="true">⌂</span>{agentRepository?.name ?? 'Choose repository'}<span aria-hidden="true">⌄</span>
+            <button
+              type="button"
+              className="agent-repository"
+              disabled={composerBusy}
+              onClick={onChooseAgentRepository}
+              aria-label={agentRepository ? `Switch repository, currently ${agentRepository.name}` : 'Choose a repository'}
+              title={agentWorkspaceActive
+                ? 'Choose another repository. Agila will ask before removing this local Agent workspace.'
+                : agentRepository?.path ?? 'Choose a Git repository'}
+            >
+              <span aria-hidden="true">⌂</span>
+              <span className="agent-repository-name">{agentRepository?.name ?? 'Choose repository'}</span>
+              <small className="agent-repository-action">{agentRepository ? 'Switch' : 'Browse'}</small>
+              <span aria-hidden="true">⌄</span>
             </button>
           )}
         </div>
@@ -211,8 +221,8 @@ export function Composer(props: {
             {!agentWorkspaceActive
               ? 'Only this repository is in scope. Relevant code and approved check output may be sent to your selected model; running checks requires approval.'
               : canStartAgentTask
-                ? 'Continuing in the same isolated workspace. New changes and check results will be added to this review.'
-                : 'A pull request already exists. Discard this local workspace to start fresh; the pull request remains on GitHub.'}
+                ? 'Follow-ups stay in this isolated workspace. Switch repository to choose another; Agila will ask before removing this local workspace.'
+                : 'A pull request already exists. Switching removes only this local worktree; the pull request stays on GitHub.'}
           </div>
         )}
         <textarea
