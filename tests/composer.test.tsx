@@ -21,7 +21,7 @@ beforeEach(() => {
     canInteractWithAgent: true, agentWorkspaceActive: false, agentWorkspaceAppliedLocally: false,
     agentWorkspaceReadOnlySnapshot: false, hasMessages: false,
     onDraft: vi.fn(), onJump: vi.fn(), onSend: vi.fn(), onAgentModeChange: vi.fn(),
-    onChooseAgentRepository: vi.fn(), onAgentSend: vi.fn(), onVoiceStart: vi.fn(), onVoiceStop: vi.fn(),
+    onChooseAgentRepository: vi.fn(), onOpenGitHubPicker: vi.fn(), onAgentSend: vi.fn(), onVoiceStart: vi.fn(), onVoiceStop: vi.fn(),
     onVoiceCancel: vi.fn(), onRemoveVoice: vi.fn(), onStop: vi.fn(), onAttach: vi.fn(),
     onRemoveFile: vi.fn(), onRemoveImage: vi.fn(), onClipboard: vi.fn(), onCapture: vi.fn(), onExport: vi.fn(), onNewChat: vi.fn(),
     onCaptureAction: vi.fn(),

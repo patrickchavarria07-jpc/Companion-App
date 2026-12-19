@@ -42,6 +42,8 @@ const buddy: Buddy = {
   chooseAgentRepository: workspaceId => workspaceId === undefined
     ? ipcRenderer.invoke('buddy:chooseAgentRepository')
     : ipcRenderer.invoke('buddy:chooseAgentRepository', workspaceId),
+  githubRepositories: () => ipcRenderer.invoke('buddy:githubRepositories'),
+  chooseGitHubRepository: (name, action, workspaceId) => ipcRenderer.invoke('buddy:chooseGitHubRepository', name, action, workspaceId),
   agentTask: (id, input, runId, retry) => retry === undefined
     ? ipcRenderer.invoke('buddy:agentTask', id, input, runId)
     : ipcRenderer.invoke('buddy:agentTask', id, input, runId, retry),

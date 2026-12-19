@@ -11,6 +11,7 @@ import { prepareChat } from './chat';
 import { readOfficeInUtilityProcess } from './document-process';
 import { extract } from './documents';
 import { AgentWorkspaceManager, agentSystemPrompt, resolveAgentRepository } from './agent';
+import { assertGitHubRemote, cloneGitHubRepository, listGitHubRepositories, validRepositoryName } from './github';
 import type { Theme } from '../shared/themes';
 import { themeIcon } from './theme-icon';
 import { fitJpeg } from '../shared/images';
@@ -538,19 +539,8 @@ handle('buddy:remove', id => {
   if (!isRequestId(id)) throw new Error('Invalid request.');
   attachments.remove(id);
 });
-handle('buddy:chooseAgentRepository', async workspaceId => {
+async function selectAgentRepository(repository: AgentRepository, workspaceId: unknown): Promise<AgentRepository | null> {
   if (workspaceId !== undefined && !isRequestId(workspaceId)) throw new Error('Invalid Agent workspace ID.');
-  if (stream || extraction) throw new Error('Wait for the current operation to finish.');
-  const options: Electron.OpenDialogOptions = {
-    title: 'Choose a Git repository for Agent mode',
-    properties: ['openDirectory'],
-    buttonLabel: 'Use this repository',
-  };
-  const selected = window && !window.isDestroyed()
-    ? await dialog.showOpenDialog(window, options)
-    : await dialog.showOpenDialog(options);
-  if (selected.canceled || !selected.filePaths[0]) return null;
-  const repository = await resolveAgentRepository(selected.filePaths[0]);
   const workspace = workspaceId ? agentWorkspaces.getResult(workspaceId) : undefined;
   if (workspace && selectedAgentRepository && repository.path !== selectedAgentRepository.path) {
     const switchOptions: Electron.MessageBoxOptions = {
@@ -579,6 +569,46 @@ handle('buddy:chooseAgentRepository', async workspaceId => {
   }
   selectedAgentRepository = repository;
   return repository;
+}
+
+handle('buddy:chooseAgentRepository', async workspaceId => {
+  if (workspaceId !== undefined && !isRequestId(workspaceId)) throw new Error('Invalid Agent workspace ID.');
+  if (stream || extraction) throw new Error('Wait for the current operation to finish.');
+  const options: Electron.OpenDialogOptions = {
+    title: 'Choose a Git repository for Agent mode',
+    properties: ['openDirectory'], buttonLabel: 'Use this repository',
+  };
+  const selected = window && !window.isDestroyed()
+    ? await dialog.showOpenDialog(window, options)
+    : await dialog.showOpenDialog(options);
+  if (selected.canceled || !selected.filePaths[0]) return null;
+  return selectAgentRepository(await resolveAgentRepository(selected.filePaths[0]), workspaceId);
+});
+
+let availableGitHubRepositories = new Set<string>();
+handle('buddy:githubRepositories', async () => {
+  availableGitHubRepositories = new Set();
+  const result = await listGitHubRepositories();
+  availableGitHubRepositories = new Set(result.repositories.map(repository => repository.name));
+  return result;
+});
+handle('buddy:chooseGitHubRepository', async (name, action, workspaceId) => {
+  if (!validRepositoryName(name) || !availableGitHubRepositories.has(name)) throw new Error('Refresh the GitHub repository list and choose a repository.');
+  if (action !== 'link' && action !== 'clone') throw new Error('Choose a repository action.');
+  if (workspaceId !== undefined && !isRequestId(workspaceId)) throw new Error('Invalid Agent workspace ID.');
+  if (stream || extraction) throw new Error('Wait for the current operation to finish.');
+  const options: Electron.OpenDialogOptions = {
+    title: action === 'link' ? `Choose the local checkout for ${name}` : `Choose a parent folder for cloning ${name}`,
+    properties: ['openDirectory'], buttonLabel: action === 'link' ? 'Use this checkout' : 'Clone here',
+  };
+  const selected = window && !window.isDestroyed()
+    ? await dialog.showOpenDialog(window, options)
+    : await dialog.showOpenDialog(options);
+  if (selected.canceled || !selected.filePaths[0]) return null;
+  const path = action === 'clone' ? await cloneGitHubRepository(name, selected.filePaths[0]) : selected.filePaths[0];
+  const repository = await resolveAgentRepository(path);
+  await assertGitHubRemote(repository.path, name);
+  return selectAgentRepository(repository, workspaceId);
 });
 handle('buddy:agentTask', async (id, input, runId, retry) => {
   if (!isRequestId(id) || !isRecord(input) || !isRequestId(input.turnId) || !isRequestId(runId)

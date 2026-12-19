@@ -58,6 +58,7 @@ export function Composer(props: {
   onSend: (text: string, search: boolean, audio?: AudioPayload) => void;
   onAgentModeChange: (enabled: boolean) => void;
   onChooseAgentRepository: () => void;
+  onOpenGitHubPicker: () => void;
   onAgentSend: (task: string, search: boolean) => void;
   onVoiceStart: () => void;
   onVoiceStop: () => void;
@@ -77,7 +78,7 @@ export function Composer(props: {
     hidden, draft, onDraft, files, images, busy, sending, copyingCapture, attaching, error, status, showJump, searchKeySource,
     voiceEnabled, voiceAudio, voiceRecording, voiceStarting, voiceProcessing,
     agentMode, agentBusy, agentRepository, canInteractWithAgent, agentWorkspaceActive, agentWorkspaceAppliedLocally, agentWorkspaceReadOnlySnapshot, hasMessages,
-    onJump, onSend, onAgentModeChange, onChooseAgentRepository, onAgentSend,
+    onJump, onSend, onAgentModeChange, onChooseAgentRepository, onOpenGitHubPicker, onAgentSend,
     onVoiceStart, onVoiceStop, onVoiceCancel, onRemoveVoice, onStop, onAttach, onRemoveFile, onRemoveImage,
     onClipboard, onCapture, onCaptureAction, onExport, onNewChat,
   } = props;
@@ -211,6 +212,8 @@ export function Composer(props: {
               title={!agentMode && (hasAttachments || voiceAudio) ? 'Send or remove attachments before switching to Agent mode.' : 'Work on a selected Git repository'}
               onClick={() => onAgentModeChange(true)}>Agent</button>
           </div>
+          {agentMode && <button type="button" className="github-picker-button" disabled={composerBusy}
+            onClick={onOpenGitHubPicker}>GitHub</button>}
           {agentMode && (
             <button
               type="button"
