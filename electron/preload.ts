@@ -39,8 +39,12 @@ const buddy: Buddy = {
   },
   remove: id => ipcRenderer.invoke('buddy:remove', id),
   chat: (id, messages, search) => ipcRenderer.invoke('buddy:chat', id, messages, search),
-  chooseAgentRepository: () => ipcRenderer.invoke('buddy:chooseAgentRepository'),
-  agentTask: (id, task, runId) => ipcRenderer.invoke('buddy:agentTask', id, task, runId),
+  chooseAgentRepository: workspaceId => workspaceId === undefined
+    ? ipcRenderer.invoke('buddy:chooseAgentRepository')
+    : ipcRenderer.invoke('buddy:chooseAgentRepository', workspaceId),
+  agentTask: (id, task, runId, retry) => retry === undefined
+    ? ipcRenderer.invoke('buddy:agentTask', id, task, runId)
+    : ipcRenderer.invoke('buddy:agentTask', id, task, runId, retry),
   agentCreatePullRequest: id => ipcRenderer.invoke('buddy:agentCreatePullRequest', id),
   agentMergePullRequest: id => ipcRenderer.invoke('buddy:agentMergePullRequest', id),
   agentDiscard: id => ipcRenderer.invoke('buddy:agentDiscard', id),

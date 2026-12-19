@@ -86,7 +86,7 @@ function requestsPlotAsymptotes(text: string): boolean {
 /** The conversation transcript: messages with Copy/Retry/Edit/Delete tools and the streaming reply. */
 export function MessageList({
   messages, answer, busy, turnId, revealSpeed, motion, empty, onRetry, onResend, onRemove, onCopyError,
-  assistantLabel = appName, showActions = true,
+  onAgentRetry, assistantLabel = appName, showActions = true, showAgentRetry = false,
 }: {
   messages: ChatMessage[];
   answer: string;
@@ -103,9 +103,12 @@ export function MessageList({
   onResend: (userId: string, text: string) => void;
   onRemove: (id: string) => void;
   onCopyError: () => void;
+  onAgentRetry?: (assistantId: string) => void;
   assistantLabel?: string;
   /** Hide chat-specific edit/retry/delete controls in Agent transcripts. */
   showActions?: boolean;
+  /** Show a retry action on the latest Agent reply without exposing chat-only tools. */
+  showAgentRetry?: boolean;
 }) {
   const [copiedId, setCopiedId] = useState('');
   const [editingId, setEditingId] = useState('');
@@ -181,8 +184,11 @@ export function MessageList({
         >
           <div className="message-head">
             <strong>{message.role === 'user' ? 'You' : assistantLabel}</strong>
-            <div className="message-tools" hidden={!showActions}>
-              {message.role === 'assistant' && (
+            <div
+              className="message-tools"
+              hidden={!showActions && !(showAgentRetry && message.role === 'assistant' && index === messages.length - 1)}
+            >
+              {showActions && message.role === 'assistant' && (
                 <>
                   <button
                     type="button"
@@ -205,7 +211,7 @@ export function MessageList({
                   </button>
                 </>
               )}
-              {message.role === 'user' && editingId !== message.id && (
+              {showActions && message.role === 'user' && editingId !== message.id && (
                 <>
                   <button
                     type="button"
@@ -228,16 +234,30 @@ export function MessageList({
                   </button>
                 </>
               )}
-              <button
-                type="button"
-                className="msg-action"
-                disabled={busy}
-                aria-label="Delete message"
-                title="Remove message"
-                onClick={() => onRemove(message.id)}
-              >
-                ×
-              </button>
+              {showActions && (
+                <button
+                  type="button"
+                  className="msg-action"
+                  disabled={busy}
+                  aria-label="Delete message"
+                  title="Remove message"
+                  onClick={() => onRemove(message.id)}
+                >
+                  ×
+                </button>
+              )}
+              {showAgentRetry && message.role === 'assistant' && index === messages.length - 1 && (
+                <button
+                  type="button"
+                  className="msg-action agent-retry-action"
+                  aria-label="Retry Agent task"
+                  title="Retry this task with the selected model. This sends another API request and may use tokens."
+                  disabled={busy}
+                  onClick={() => onAgentRetry?.(message.id)}
+                >
+                  <MessageIcon name="retry" /><span>Retry task</span>
+                </button>
+              )}
             </div>
           </div>
           {!!message.images?.length && <MessageImages images={message.images} onOpen={image => setPreviewId(image.id)} />}

@@ -93,10 +93,11 @@ export function AgentWorkspace(props: {
             {result.pullRequest && !result.merged && (
               <button type="button" className="primary" disabled={busy} onClick={onMergePullRequest}>Merge PR #{result.pullRequest.number}</button>
             )}
-            <button type="button" className="secondary" disabled={busy} title="Remove the local isolated branch and worktree" onClick={onDiscard}>
+            <button type="button" className="secondary" disabled={busy} title="Remove the isolated Agent worktree and local branch; the original repository is not deleted" onClick={onDiscard}>
               Discard local workspace
             </button>
           </div>
+          <p className="agent-discard-help">Discarding removes only this isolated worktree and its local branch, not your original repository. An open pull request stays on GitHub. Use Switch in the composer to choose another repository.</p>
           {result.pullRequest && !result.merged && <p className="agent-caution">Review the pull request and its checks before merging. Discarding here only removes the local workspace; the open PR stays on GitHub.</p>}
         </div>
       )}

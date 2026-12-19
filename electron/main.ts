@@ -538,7 +538,8 @@ handle('buddy:remove', id => {
   if (!isRequestId(id)) throw new Error('Invalid request.');
   attachments.remove(id);
 });
-handle('buddy:chooseAgentRepository', async () => {
+handle('buddy:chooseAgentRepository', async workspaceId => {
+  if (workspaceId !== undefined && !isRequestId(workspaceId)) throw new Error('Invalid Agent workspace ID.');
   if (stream || extraction) throw new Error('Wait for the current operation to finish.');
   const options: Electron.OpenDialogOptions = {
     title: 'Choose a Git repository for Agent mode',
@@ -550,11 +551,34 @@ handle('buddy:chooseAgentRepository', async () => {
     : await dialog.showOpenDialog(options);
   if (selected.canceled || !selected.filePaths[0]) return null;
   const repository = await resolveAgentRepository(selected.filePaths[0]);
+  const workspace = workspaceId ? agentWorkspaces.getResult(workspaceId) : undefined;
+  if (workspace && selectedAgentRepository && repository.path !== selectedAgentRepository.path) {
+    const switchOptions: Electron.MessageBoxOptions = {
+      type: 'warning',
+      title: 'Switch Agent repository?',
+      message: `Switch to ${repository.name}?`,
+      detail: workspace.pullRequest
+        ? `This removes the local worktree and branch ${workspace.branch}, including uncommitted changes there, and clears this workspace's transcript from the panel. The original repository is untouched, and PR #${workspace.pullRequest.number} remains on GitHub.`
+        : workspace.changedFiles.length > 0
+          ? `Switching removes the local worktree and branch ${workspace.branch}, including any uncommitted changes there, and clears this workspace's transcript from the panel. The original repository is untouched. To keep these changes, cancel and create a pull request first.`
+          : `Switching removes the local worktree and branch ${workspace.branch} and clears this workspace's transcript from the panel. The original repository is untouched.`,
+      buttons: ['Discard local workspace and switch', 'Cancel'],
+      defaultId: 1,
+      cancelId: 1,
+      noLink: true,
+    };
+    const response = window && !window.isDestroyed()
+      ? await dialog.showMessageBox(window, switchOptions)
+      : await dialog.showMessageBox(switchOptions);
+    if (response.response !== 0) return null;
+    await agentWorkspaces.discard(workspace.id);
+  }
   selectedAgentRepository = repository;
   return repository;
 });
-handle('buddy:agentTask', async (id, task, runId) => {
-  if (!isRequestId(id) || typeof task !== 'string' || !isRequestId(runId)) throw new Error('Invalid Agent task.');
+handle('buddy:agentTask', async (id, task, runId, retry) => {
+  if (!isRequestId(id) || typeof task !== 'string' || !isRequestId(runId)
+    || (retry !== undefined && typeof retry !== 'boolean')) throw new Error('Invalid Agent task.');
   if (!selectedAgentRepository) throw new Error('Choose a Git repository before starting Agent mode.');
   if (stream || extraction) throw new Error('Wait for the current operation to finish.');
   const controller = new AbortController();
@@ -569,6 +593,7 @@ handle('buddy:agentTask', async (id, task, runId) => {
       id,
       repository: selectedAgentRepository,
       task,
+      retry: retry === true,
       settings,
       key,
       signal: controller.signal,

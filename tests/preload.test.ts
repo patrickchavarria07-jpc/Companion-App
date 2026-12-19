@@ -55,6 +55,10 @@ describe('Agent streaming preload bridge', () => {
 
     await buddy.agentTask('workspace-1', 'Inspect this repository', 'agent-run-1');
     expect(invoke).toHaveBeenLastCalledWith('buddy:agentTask', 'workspace-1', 'Inspect this repository', 'agent-run-1');
+    await buddy.agentTask('workspace-1', 'Inspect this repository', 'agent-run-2', true);
+    expect(invoke).toHaveBeenLastCalledWith('buddy:agentTask', 'workspace-1', 'Inspect this repository', 'agent-run-2', true);
+    await buddy.chooseAgentRepository('workspace-1');
+    expect(invoke).toHaveBeenLastCalledWith('buddy:chooseAgentRepository', 'workspace-1');
   });
 });
 
