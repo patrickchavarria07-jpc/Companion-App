@@ -21,7 +21,7 @@ import { SettingsView } from './SettingsView';
 import { UpdateNotice } from './components/UpdateNotice';
 import type { Theme } from '../shared/themes';
 import { ThemeContext } from './theme';
-import type { AttachedImage, CaptureAction, View } from './types';
+import type { AttachedImage, CaptureAction, ChatMessage, View } from './types';
 
 const capturePrompts = {
   explain: 'Explain what is shown in this Eagle Eye screenshot. Use plain language and point out the important details.',
@@ -47,11 +47,15 @@ export default function App() {
   const [voiceAudio, setVoiceAudio] = useState<AudioPayload | null>(null);
   const [agentMode, setAgentMode] = useState(false);
   const [agentRepository, setAgentRepository] = useState<AgentRepository | null>(null);
+  const [agentMessages, setAgentMessages] = useState<ChatMessage[]>([]);
+  const [agentAnswer, setAgentAnswer] = useState('');
+  const [agentTurnId, setAgentTurnId] = useState('');
   const [agentResult, setAgentResult] = useState<AgentTaskResult | null>(null);
   const [agentBusy, setAgentBusy] = useState(false);
   const [agentProgress, setAgentProgress] = useState('');
   const [agentError, setAgentError] = useState('');
   const agentTaskId = useRef('');
+  const agentRunId = useRef('');
   const agentModeRef = useRef(agentMode);
   useLayoutEffect(() => { agentModeRef.current = agentMode; }, [agentMode]);
   const [over, setOver] = useState(false);
@@ -106,7 +110,7 @@ export default function App() {
   // Follow new content while the reader is at the bottom of the conversation.
   useEffect(() => {
     if (view === 'chat') stick();
-  }, [chat.answer, chat.messages, open, view, stick]);
+  }, [agentAnswer, agentMessages, chat.answer, chat.messages, open, view, stick]);
 
   const expand = useCallback(async (value: boolean) => {
     try {
@@ -166,12 +170,17 @@ export default function App() {
 
   useEffect(() => {
     const off = api.onAgentProgress((event: AgentProgress) => {
-      if (event.id !== agentTaskId.current) return;
+      if (event.id !== agentTaskId.current || event.runId !== agentRunId.current) return;
       setAgentProgress(event.status);
       setStatus(event.status);
     });
     return off;
   }, [setStatus]);
+
+  useEffect(() => api.onAgentChunk(event => {
+    if (event.runId !== agentRunId.current) return;
+    setAgentAnswer(answer => answer + event.text);
+  }), []);
 
   useEffect(() => {
     if (!open) return;
@@ -278,7 +287,13 @@ export default function App() {
     }
     if (pending.current || !task.trim()) return;
     const id = agentResult?.id ?? crypto.randomUUID();
+    const runId = crypto.randomUUID();
+    const userMessageId = crypto.randomUUID();
     agentTaskId.current = id;
+    agentRunId.current = runId;
+    setAgentTurnId(runId);
+    setAgentMessages(current => [...current, { id: userMessageId, role: 'user', content: task.trim() }]);
+    setAgentAnswer('');
     pending.current = true;
     setBusy(true);
     setAgentBusy(true);
@@ -286,12 +301,18 @@ export default function App() {
     setAgentError('');
     setError('');
     try {
-      const result = await api.agentTask(id, task.trim());
+      const result = await api.agentTask(id, task.trim(), runId);
+      const reply = [result.reply.trim(), result.error].filter(Boolean).join('\n\n')
+        || 'The coding task finished. Review the workspace panel for changes and checks.';
+      setAgentMessages(current => [...current, { id: crypto.randomUUID(), role: 'assistant', content: reply }]);
       setAgentResult(result);
       setDraft('');
+      setAgentAnswer('');
       setAgentProgress('');
       setStatus('');
     } catch (err) {
+      setAgentMessages(current => current.filter(message => message.id !== userMessageId));
+      setAgentAnswer('');
       setAgentError(errorText(err));
       setAgentProgress('');
       setStatus('');
@@ -326,6 +347,8 @@ export default function App() {
     void runAgentAction(async () => {
       await api.agentDiscard(id);
       setAgentResult(current => current?.id === id ? null : current);
+      setAgentMessages([]);
+      setAgentAnswer('');
       setAgentError('');
     });
   }
@@ -488,6 +511,9 @@ export default function App() {
     ? (busy ? busyDropMessage : 'Drop to attach')
     : status + (chat.usage && !busy ? ' · ' + formatTokens(chat.usage) : '');
   const missing = conversations.missing;
+  const transcriptEmpty = agentMode
+    ? agentMessages.length === 0 && !agentAnswer
+    : chat.messages.length === 0 && !chat.answer;
 
   return (
     <ThemeContext.Provider value={theme}>
@@ -564,16 +590,30 @@ export default function App() {
         </div>
       )}
 
-      <section className={'conversation' + (!chat.messages.length && !chat.answer ? ' is-empty' : '')} aria-label="Conversation" onScroll={onScroll} hidden={view !== 'chat' || agentMode}>
+      <section
+        className={'conversation' + (transcriptEmpty ? ' is-empty' : '') + (agentMode ? ' agent-conversation' : '')}
+        aria-label={agentMode ? 'Coding conversation' : 'Conversation'}
+        onScroll={onScroll}
+        hidden={view !== 'chat'}
+      >
+        {agentError && agentMode && <div role="alert" className="error agent-error">{agentError}</div>}
         <MessageList
-          key={conversations.currentId}
-          messages={chat.messages}
-          answer={chat.answer}
-          busy={busy}
-          turnId={chat.turnId}
+          key={agentMode ? (agentTurnId || 'agent') : conversations.currentId}
+          messages={agentMode ? agentMessages : chat.messages}
+          answer={agentMode ? agentAnswer : chat.answer}
+          busy={agentMode ? agentBusy : busy}
+          turnId={agentMode ? agentTurnId : chat.turnId}
           revealSpeed={settings?.revealSpeed}
           motion={settings?.motion}
-          empty={(
+          empty={agentMode ? (
+            <div className="welcome agent-welcome">
+              <div className="welcome-avatar"><Bot /></div>
+              <h2>Code with Agila</h2>
+              <p>{agentRepository
+                ? `Ask questions or request changes in ${agentRepository.name}. Follow-ups stay in this isolated workspace.`
+                : 'Choose a Git repository above to start a coding conversation.'}</p>
+            </div>
+          ) : (
             <div className="welcome">
               <div className="welcome-avatar"><Bot /></div>
               <h2>What’s on your mind?</h2>
@@ -595,26 +635,35 @@ export default function App() {
               </div>
             </div>
           )}
-          onRetry={id => void runAndRestore(chat.regenerate(id))}
-          onResend={(id, text) => void runAndRestore(chat.resend(id, text))}
-          onRemove={chat.removeMessage}
+          onRetry={id => { if (!agentMode) void runAndRestore(chat.regenerate(id)); }}
+          onResend={(id, text) => { if (!agentMode) void runAndRestore(chat.resend(id, text)); }}
+          onRemove={id => { if (!agentMode) chat.removeMessage(id); }}
           onCopyError={() => setError('Could not copy to the clipboard.')}
+          assistantLabel={agentMode ? 'Agila Agent' : appName}
+          showActions={!agentMode}
         />
+        {agentMode && agentRepository && (
+          <details className="agent-review-details">
+            <summary>
+              <span>{agentResult ? 'Workspace review' : 'Repository scope'}</span>
+              <small>{agentResult
+                ? `${agentResult.changedFiles.length} files · ${agentResult.checks.length} checks${agentResult.pullRequest ? ` · PR #${agentResult.pullRequest.number}` : ''}`
+                : 'Isolated worktree'}</small>
+            </summary>
+            <AgentWorkspace
+              repository={agentRepository}
+              result={agentResult}
+              busy={busy || agentBusy}
+              status={agentProgress}
+              error=""
+              onCreatePullRequest={createAgentPullRequest}
+              onMergePullRequest={mergeAgentPullRequest}
+              onDiscard={discardAgentWorkspace}
+            />
+          </details>
+        )}
         <div ref={bottom} />
       </section>
-
-      {view === 'chat' && agentMode && (
-        <AgentWorkspace
-          repository={agentRepository}
-          result={agentResult}
-          busy={busy || agentBusy}
-          status={agentProgress}
-          error={agentError}
-          onCreatePullRequest={createAgentPullRequest}
-          onMergePullRequest={mergeAgentPullRequest}
-          onDiscard={discardAgentWorkspace}
-        />
-      )}
 
       <Composer
         hidden={view !== 'chat'}
@@ -629,7 +678,7 @@ export default function App() {
         attaching={attachments.attaching}
         error={error}
         status={statusLine}
-        showJump={!atBottom && (Boolean(chat.answer) || chat.messages.length > 0)}
+        showJump={!atBottom && (agentMode ? Boolean(agentAnswer) || agentMessages.length > 0 : Boolean(chat.answer) || chat.messages.length > 0)}
         searchKeySource={settings?.searchKeySource}
         voiceEnabled={settings?.provider === 'gemini'}
         voiceAudio={voiceAudio}
@@ -642,7 +691,7 @@ export default function App() {
         canChangeAgentRepository={!agentResult}
         canStartAgentTask={!agentResult?.pullRequest}
         agentWorkspaceActive={Boolean(agentResult)}
-        hasMessages={chat.messages.length > 0}
+        hasMessages={!agentMode && chat.messages.length > 0}
         onJump={jumpToLatest}
         onSend={send}
         onAgentModeChange={enabled => { setAgentMode(enabled); setView('chat'); setAgentError(''); }}

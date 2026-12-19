@@ -1,5 +1,5 @@
 import { contextBridge, ipcRenderer, webUtils } from 'electron';
-import type { Buddy, CaptureChannels, StreamEvent } from '../shared/protocol';
+import type { AgentChunk, Buddy, CaptureChannels, StreamEvent } from '../shared/protocol';
 
 const voiceShortcutListeners = new Set<() => void>();
 let queuedVoiceShortcuts = 0;
@@ -40,11 +40,12 @@ const buddy: Buddy = {
   remove: id => ipcRenderer.invoke('buddy:remove', id),
   chat: (id, messages, search) => ipcRenderer.invoke('buddy:chat', id, messages, search),
   chooseAgentRepository: () => ipcRenderer.invoke('buddy:chooseAgentRepository'),
-  agentTask: (id, task) => ipcRenderer.invoke('buddy:agentTask', id, task),
+  agentTask: (id, task, runId) => ipcRenderer.invoke('buddy:agentTask', id, task, runId),
   agentCreatePullRequest: id => ipcRenderer.invoke('buddy:agentCreatePullRequest', id),
   agentMergePullRequest: id => ipcRenderer.invoke('buddy:agentMergePullRequest', id),
   agentDiscard: id => ipcRenderer.invoke('buddy:agentDiscard', id),
   onAgentProgress: callback => subscribe('buddy:agentProgress', callback),
+  onAgentChunk: callback => subscribe<AgentChunk>('buddy:agentChunk', callback),
   cancel: () => ipcRenderer.send('buddy:cancel'),
   conversations: () => ipcRenderer.invoke('buddy:conversations'),
   loadConversation: id => ipcRenderer.invoke('buddy:loadConversation', id),

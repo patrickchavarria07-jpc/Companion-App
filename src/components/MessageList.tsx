@@ -84,7 +84,10 @@ function requestsPlotAsymptotes(text: string): boolean {
 }
 
 /** The conversation transcript: messages with Copy/Retry/Edit/Delete tools and the streaming reply. */
-export function MessageList({ messages, answer, busy, turnId, revealSpeed, motion, empty, onRetry, onResend, onRemove, onCopyError }: {
+export function MessageList({
+  messages, answer, busy, turnId, revealSpeed, motion, empty, onRetry, onResend, onRemove, onCopyError,
+  assistantLabel = appName, showActions = true,
+}: {
   messages: ChatMessage[];
   answer: string;
   busy: boolean;
@@ -100,6 +103,9 @@ export function MessageList({ messages, answer, busy, turnId, revealSpeed, motio
   onResend: (userId: string, text: string) => void;
   onRemove: (id: string) => void;
   onCopyError: () => void;
+  assistantLabel?: string;
+  /** Hide chat-specific edit/retry/delete controls in Agent transcripts. */
+  showActions?: boolean;
 }) {
   const [copiedId, setCopiedId] = useState('');
   const [editingId, setEditingId] = useState('');
@@ -174,8 +180,8 @@ export function MessageList({ messages, answer, busy, turnId, revealSpeed, motio
           key={message.id}
         >
           <div className="message-head">
-            <strong>{message.role === 'user' ? 'You' : appName}</strong>
-            <div className="message-tools">
+            <strong>{message.role === 'user' ? 'You' : assistantLabel}</strong>
+            <div className="message-tools" hidden={!showActions}>
               {message.role === 'assistant' && (
                 <>
                   <button
@@ -304,7 +310,7 @@ export function MessageList({ messages, answer, busy, turnId, revealSpeed, motio
       ))}
       {visibleAnswer && !endingId && (
         <article className={'message assistant' + (streaming ? ' streaming' : '')}>
-          <strong>{appName}</strong>
+          <strong>{assistantLabel}</strong>
           <Markdown text={visibleAnswer} streaming={busy || streaming} interceptsRequested={requestsPlotIntercepts([...messages].reverse().find(item => item.role === 'user')?.content ?? '')} asymptotesRequested={requestsPlotAsymptotes([...messages].reverse().find(item => item.role === 'user')?.content ?? '')} drawingRequest={[...messages].reverse().find(item => item.role === 'user')?.content} />
         </article>
       )}

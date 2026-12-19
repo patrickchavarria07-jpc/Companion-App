@@ -41,6 +41,23 @@ describe('push-to-talk preload bridge', () => {
   });
 });
 
+describe('Agent streaming preload bridge', () => {
+  it('forwards the per-turn run ID and streams response chunks until unsubscribed', async () => {
+    const callback = vi.fn();
+    const unsubscribe = buddy.onAgentChunk(callback);
+    const listener = listeners['buddy:agentChunk'];
+    expect(listener).toBeDefined();
+    listener!({ sender: 'private IPC event' }, { runId: 'agent-run-1', text: 'It is working.' });
+    expect(callback).toHaveBeenCalledWith({ runId: 'agent-run-1', text: 'It is working.' });
+    unsubscribe();
+    expect(removeListener).toHaveBeenCalledWith('buddy:agentChunk', listener);
+    expect(callback).toHaveBeenCalledOnce();
+
+    await buddy.agentTask('workspace-1', 'Inspect this repository', 'agent-run-1');
+    expect(invoke).toHaveBeenLastCalledWith('buddy:agentTask', 'workspace-1', 'Inspect this repository', 'agent-run-1');
+  });
+});
+
 describe('clipboard preload bridge', () => {
   it('exposes a narrow native text-write method on buddy', async () => {
     expect(bridgeName).toBe('buddy');
