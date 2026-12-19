@@ -65,6 +65,24 @@ export function AgentWorkspace(props: {
           {result.appliedLocally && <p className="agent-applied-note" role="status">Applied locally. Nothing was committed or pushed.</p>}
           {result.error && <div className="error agent-error" role="alert">{result.error}</div>}
           {result.verificationWarning && <p className="agent-verification-warning" role="status">{result.verificationWarning}</p>}
+          <div className="agent-actions">
+            {!result.readOnlySnapshot && !result.pullRequest && !result.appliedLocally && result.changedFiles.length > 0 && (
+              <button type="button" className="primary" disabled={busy} onClick={onApplyLocally}>Apply changes locally</button>
+            )}
+            {!result.readOnlySnapshot && !result.pullRequest && !result.appliedLocally && result.changedFiles.length > 0 && (
+              <button type="button" className="secondary" disabled={busy} onClick={onCreatePullRequest}>Create PR</button>
+            )}
+            {result.pullRequest && !result.merged && (
+              <button type="button" className="primary" disabled={busy} onClick={onMergePullRequest}>Merge PR #{result.pullRequest.number}</button>
+            )}
+            <button type="button" className="secondary" disabled={busy}
+              title={result.readOnlySnapshot
+                ? 'Close the inspection; the selected checkout and local edits stay untouched.'
+                : 'Remove the isolated Agent worktree and local branch; the original repository is not deleted'}
+              onClick={onDiscard}>
+              {result.readOnlySnapshot ? 'Close inspection' : 'Discard local workspace'}
+            </button>
+          </div>
           <div className="agent-changes">
             <strong>{result.changedFiles.length} {result.changedFiles.length === 1 ? 'file' : 'files'} changed</strong>
             {result.changedFiles.length > 0 && (
@@ -99,24 +117,6 @@ export function AgentWorkspace(props: {
               <a href={result.pullRequest.url} target="_blank" rel="noreferrer">Open pull request ↗</a>
             </div>
           )}
-          <div className="agent-actions">
-            {!result.readOnlySnapshot && !result.pullRequest && !result.appliedLocally && result.changedFiles.length > 0 && (
-              <button type="button" className="primary" disabled={busy} onClick={onApplyLocally}>Apply changes locally</button>
-            )}
-            {!result.readOnlySnapshot && !result.pullRequest && !result.appliedLocally && result.changedFiles.length > 0 && (
-              <button type="button" className="secondary" disabled={busy} onClick={onCreatePullRequest}>Create PR</button>
-            )}
-            {result.pullRequest && !result.merged && (
-              <button type="button" className="primary" disabled={busy} onClick={onMergePullRequest}>Merge PR #{result.pullRequest.number}</button>
-            )}
-            <button type="button" className="secondary" disabled={busy}
-              title={result.readOnlySnapshot
-                ? 'Close the inspection; the selected checkout and local edits stay untouched.'
-                : 'Remove the isolated Agent worktree and local branch; the original repository is not deleted'}
-              onClick={onDiscard}>
-              {result.readOnlySnapshot ? 'Close inspection' : 'Discard local workspace'}
-            </button>
-          </div>
           <p className="agent-discard-help">{result.readOnlySnapshot
             ? 'Closing this read-only inspection keeps the conversation for reference and leaves your checkout and local edits untouched.'
             : 'Discarding removes only this isolated worktree and its local branch; applied changes in your selected checkout are kept. An open pull request stays on GitHub. Use Switch in the composer to choose another repository.'}</p>
