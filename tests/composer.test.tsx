@@ -17,8 +17,9 @@ beforeEach(() => {
     hidden: false, draft: 'Explain the theorem', files: [], images: [], busy: false,
     sending: false, copyingCapture: false, attaching: false, error: '', status: '', showJump: false,
     searchKeySource: 'saved', voiceEnabled: true, voiceAudio: null, voiceRecording: false, voiceStarting: false,
-    voiceProcessing: false, hasMessages: false,
-    onDraft: vi.fn(), onJump: vi.fn(), onSend: vi.fn(), onVoiceStart: vi.fn(), onVoiceStop: vi.fn(),
+    voiceProcessing: false, agentMode: false, agentBusy: false, agentRepository: null, canChangeAgentRepository: true, hasMessages: false,
+    onDraft: vi.fn(), onJump: vi.fn(), onSend: vi.fn(), onAgentModeChange: vi.fn(),
+    onChooseAgentRepository: vi.fn(), onAgentSend: vi.fn(), onVoiceStart: vi.fn(), onVoiceStop: vi.fn(),
     onVoiceCancel: vi.fn(), onRemoveVoice: vi.fn(), onStop: vi.fn(), onAttach: vi.fn(),
     onRemoveFile: vi.fn(), onRemoveImage: vi.fn(), onClipboard: vi.fn(), onCapture: vi.fn(), onExport: vi.fn(), onNewChat: vi.fn(),
     onCaptureAction: vi.fn(),
@@ -59,6 +60,28 @@ describe('unified composer', () => {
     expect(props.onCapture).toHaveBeenCalledOnce();
     expect(form.contains(search())).toBe(true);
     expect(form.contains(send())).toBe(true);
+  });
+
+  it('switches to repo-scoped Agent mode and routes task submissions separately', async () => {
+    await render();
+    const agentToggle = Array.from(container.querySelectorAll<HTMLButtonElement>('.mode-switch button'))
+      .find(button => button.textContent === 'Agent')!;
+    await act(async () => agentToggle.click());
+    expect(props.onAgentModeChange).toHaveBeenCalledWith(true);
+
+    await render({ agentMode: true });
+    expect(input().placeholder).toContain('repository');
+    expect(container.querySelector<HTMLButtonElement>('.agent-repository')?.textContent).toContain('Choose repository');
+    expect(send().disabled).toBe(true);
+    await act(async () => container.querySelector<HTMLButtonElement>('.agent-repository')!.click());
+    expect(props.onChooseAgentRepository).toHaveBeenCalledOnce();
+
+    await render({ agentMode: true, agentRepository: { name: 'Companion-App', path: '/work/Companion-App', branch: 'main' } });
+    expect(send().disabled).toBe(false);
+    await act(async () => send().click());
+    expect(props.onAgentSend).toHaveBeenCalledWith(props.draft);
+    expect(props.onSend).not.toHaveBeenCalled();
+    expect(send().textContent).toContain('Run task');
   });
 
   it('keeps recording when the pointer leaves the button and sends on pointer release', async () => {

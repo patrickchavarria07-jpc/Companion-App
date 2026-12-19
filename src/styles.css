@@ -320,8 +320,59 @@ footer { position: relative; padding: 10px 16px 12px; flex: none; background: li
 .status { margin: 0 2px 8px; color: var(--muted); font-size: 11px; overflow-wrap: anywhere; }
 .error { color: var(--error-text); background: var(--error-bg); border-radius: 8px; padding: 8px; margin-bottom: 6px; font-size: 12px; max-height: 90px; overflow: auto; overflow-wrap: anywhere; }
 .status:empty { display: none; }
+.agent-workspace { flex: 1; min-height: 0; overflow: auto; padding: 16px; color: var(--text); }
+.agent-workspace-heading { display: flex; align-items: center; gap: 9px; margin-bottom: 14px; }
+.agent-mark { display: grid; width: 30px; height: 30px; place-items: center; border: 1px solid var(--highlight-border); border-radius: 10px; background: var(--positive-surface); color: var(--accent); font-family: var(--font-reply); font-size: 17px; font-weight: 700; }
+.agent-workspace-heading div { display: grid; gap: 2px; min-width: 0; }
+.agent-workspace-heading strong { font-size: 13px; }
+.agent-workspace-heading div span { overflow: hidden; color: var(--muted); font-size: 10px; text-overflow: ellipsis; white-space: nowrap; }
+.agent-empty, .agent-repo-card { padding: 16px; border: 1px solid var(--edge); border-radius: 13px; background: var(--surface); }
+.agent-empty h2 { margin: 0 0 8px; font-family: var(--font-reply); font-size: 20px; font-weight: 550; }
+.agent-empty p, .agent-repo-card p { margin: 0 0 8px; color: var(--muted); font-size: 11px; line-height: 1.55; }
+.agent-empty p:last-child, .agent-repo-card p:last-child { margin-bottom: 0; }
+.agent-repo-card { display: grid; gap: 7px; }
+.agent-repo-card code, .agent-branch code, .agent-changes code { overflow-wrap: anywhere; font-family: var(--font-mono); font-size: 10px; }
+.agent-repo-card code { color: var(--accent); }
+.agent-progress { display: flex; align-items: center; gap: 9px; margin: 8px 0; padding: 12px; border: 1px solid var(--edge); border-radius: 10px; background: var(--surface); color: var(--muted); font-size: 11px; }
+.agent-spinner { width: 14px; height: 14px; flex: none; border: 2px solid var(--edge); border-top-color: var(--accent); border-radius: 50%; animation: agent-spin .8s linear infinite; }
+@keyframes agent-spin { to { transform: rotate(360deg); } }
+.agent-result { display: grid; gap: 10px; }
+.agent-task-label { color: var(--muted); font-size: 10px; font-weight: 700; letter-spacing: .06em; text-transform: uppercase; }
+.agent-task { margin: -7px 0 0; font-size: 12px; line-height: 1.5; overflow-wrap: anywhere; }
+.agent-branch { color: var(--muted); font-size: 10px; }
+.agent-summary { padding: 10px 11px; border: 1px solid var(--edge); border-radius: 10px; background: var(--surface); font-size: 11px; line-height: 1.55; white-space: pre-wrap; overflow-wrap: anywhere; }
+.agent-changes { padding: 10px 11px; border: 1px solid var(--edge); border-radius: 10px; background: var(--surface); font-size: 11px; }
+.agent-changes ul { display: grid; gap: 4px; max-height: 110px; overflow: auto; margin: 7px 0 0; padding-left: 16px; color: var(--muted); }
+.agent-diff { overflow: hidden; border: 1px solid var(--edge); border-radius: 10px; background: var(--input); }
+.agent-diff summary { cursor: pointer; padding: 8px 10px; color: var(--muted); font-size: 11px; font-weight: 650; }
+.agent-diff pre { max-height: 280px; overflow: auto; margin: 0; padding: 9px 10px; border-top: 1px solid var(--edge); color: var(--soft-text); font: 10px/1.5 var(--font-mono); white-space: pre; }
+.agent-no-diff { margin: 0; color: var(--muted); font-size: 10px; }
+.agent-checks { display: grid; gap: 6px; padding: 10px 11px; border: 1px solid var(--edge); border-radius: 10px; background: var(--surface); font-size: 11px; }
+.agent-checks > p { margin: 0; color: var(--muted); font-size: 10px; }
+.agent-check { overflow: hidden; border: 1px solid var(--edge); border-radius: 8px; }
+.agent-check summary { display: flex; align-items: baseline; gap: 8px; cursor: pointer; padding: 7px 8px; color: var(--muted); font-size: 10px; }
+.agent-check summary span { min-width: 52px; font-weight: 700; }
+.agent-check summary code { overflow-wrap: anywhere; color: var(--text); font-family: var(--font-mono); }
+.agent-check.is-passed summary span { color: var(--accent); }
+.agent-check.is-failed summary span { color: var(--error-text); }
+.agent-check pre { max-height: 180px; overflow: auto; margin: 0; padding: 8px; border-top: 1px solid var(--edge); color: var(--soft-text); font: 9px/1.45 var(--font-mono); white-space: pre-wrap; overflow-wrap: anywhere; }
+.agent-pr-card { display: flex; align-items: center; justify-content: space-between; gap: 8px; padding: 9px 10px; border: 1px solid var(--highlight-border); border-radius: 10px; background: var(--positive-surface); font-size: 10px; }
+.agent-pr-card a { color: var(--accent); white-space: nowrap; }
+.agent-actions { display: flex; flex-wrap: wrap; gap: 7px; }
+.agent-actions button { flex: 1; }
+.agent-caution { margin: -3px 0 0; color: var(--warn); font-size: 10px; }
+.agent-error { margin: 0; }
 .composer { padding: 6px; border: 1px solid var(--composer-edge); border-radius: 16px; background: var(--composer-bg); box-shadow: 0 4px 18px #0002; transition: border-color .15s, box-shadow .15s; }
 .composer:focus-within { border-color: var(--focus); box-shadow: 0 0 0 3px rgb(var(--accent-rgb) / 3.922%), 0 4px 18px #0002; }
+.composer.agent-mode { border-color: var(--highlight-border); }
+.composer-mode-bar { display: flex; align-items: center; justify-content: space-between; gap: 8px; padding: 2px 2px 0; }
+.mode-switch { display: inline-flex; align-items: center; gap: 2px; padding: 2px; border: 1px solid var(--edge); border-radius: 10px; background: var(--input); }
+.mode-switch button { padding: 4px 9px; border: 1px solid transparent; border-radius: 7px; background: transparent; color: var(--muted); font-size: 10px; font-weight: 650; }
+.mode-switch button.is-selected { border-color: var(--edge); background: var(--surface); color: var(--text); }
+.agent-repository { display: inline-flex; align-items: center; gap: 5px; max-width: 62%; overflow: hidden; padding: 5px 8px; border: 1px solid var(--edge); border-radius: 9px; background: var(--surface); color: var(--text); font-size: 10px; }
+.agent-repository span:nth-child(2) { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.agent-repository:hover:not(:disabled) { border-color: var(--focus); }
+.agent-scope-note { margin: 3px 7px 1px; color: var(--placeholder); font-size: 9px; line-height: 1.35; }
 .composer-toolbar, .composer-tools { display: flex; align-items: center; gap: 4px; }
 .composer-toolbar { justify-content: space-between; gap: 8px; }
 .composer-tools { min-width: 0; }

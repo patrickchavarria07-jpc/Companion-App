@@ -1,6 +1,6 @@
 import { afterEach, describe, expect, it, vi } from 'vitest';
 import {
-  buildRequest, customEndpoint, ollamaBaseUrl, visionHint, ollamaContextSize, providerError, ProviderTimeoutError, streamReply,
+  buildRequest, customEndpoint, ollamaBaseUrl, visionHint, ollamaContextSize, providerError, ProviderTimeoutError, streamReply, streamWithTools,
 } from '../electron/provider';
 import { models, type Message, type Provider } from '../shared/protocol';
 
@@ -112,6 +112,19 @@ describe('buildRequest', () => {
 
   it('requires a key for hosted providers', () => {
     expect(() => buildRequest(settings('groq'), '', messages)).toThrow('Add an API key');
+  });
+
+  it('accepts custom function tools for every supported provider format', () => {
+    const tool = {
+      name: 'read_file', description: 'Read a repository file.',
+      parameters: { type: 'object', properties: { path: { type: 'string' } }, required: ['path'] },
+    };
+    expect(buildRequest(settings('gemini'), key, messages, process.env, [tool]).body)
+      .toMatchObject({ tools: [{ functionDeclarations: [tool] }] });
+    expect(buildRequest(settings('groq'), key, messages, process.env, [tool]).body)
+      .toMatchObject({ tools: [{ type: 'function', function: tool }] });
+    expect(buildRequest(settings('ollama'), '', messages, process.env, [tool]).body)
+      .toMatchObject({ tools: [{ type: 'function', function: tool }] });
   });
 });
 
@@ -475,6 +488,80 @@ describe('streamReply', () => {
     }), { headers: { 'content-type': 'text/event-stream' } }));
     const result = await run('groq', { signal: controller.signal });
     expect(result).toMatchObject({ text: 'A', error: { message: 'stopped by user' } });
+  });
+});
+
+describe('streamWithTools', () => {
+  it('executes a validated model tool call and feeds its result into the next round', async () => {
+    const tool = {
+      name: 'read_file', description: 'Read a repository file.',
+      parameters: { type: 'object', properties: { path: { type: 'string' } }, required: ['path'] },
+    };
+    let calls = 0;
+    const fetchMock = mockFetch(() => {
+      calls++;
+      if (calls === 1) {
+        const requestTool = {
+          choices: [{ delta: { tool_calls: [{
+            index: 0, id: 'call-1', type: 'function',
+            function: { name: 'read_file', arguments: '{"path":"src/example.ts"}' },
+          }] }, finish_reason: 'tool_calls' }],
+        };
+        return streamOf(['data: ' + JSON.stringify(requestTool) + '\n\n', 'data: [DONE]\n\n']);
+      }
+      return streamOf([openAiChunk('Finished', 'stop'), 'data: [DONE]\n\n']);
+    });
+    const execute = vi.fn(async (name: string, args: Record<string, unknown>) => JSON.stringify({
+      ok: name === 'read_file', path: args.path, content: 'export const answer = 42;',
+    }));
+    let text = '';
+    await streamWithTools(settings('groq'), key, messages, {
+      signal: new AbortController().signal,
+      onText: chunk => { text += chunk; },
+    }, [tool], execute);
+
+    expect(text).toBe('Finished');
+    expect(execute).toHaveBeenCalledWith('read_file', { path: 'src/example.ts' }, expect.any(AbortSignal));
+    expect(fetchMock).toHaveBeenCalledTimes(2);
+    const secondBody = JSON.parse(String(fetchMock.mock.calls[1][1].body)) as { messages: { role: string; content: string }[] };
+    expect(secondBody.messages).toEqual(expect.arrayContaining([
+      expect.objectContaining({ role: 'tool', tool_call_id: 'call-1', content: expect.stringContaining('export const answer') }),
+    ]));
+  });
+
+  it('preserves Gemini function-call parts and returns the tool result in a follow-up request', async () => {
+    const tool = {
+      name: 'read_file', description: 'Read a repository file.',
+      parameters: { type: 'object', properties: { path: { type: 'string' } }, required: ['path'] },
+    };
+    const functionPart = {
+      functionCall: { name: 'read_file', args: { path: 'src/example.ts' } },
+      thoughtSignature: 'provider-owned-signature',
+    };
+    let calls = 0;
+    const fetchMock = mockFetch(() => {
+      calls++;
+      const packet = calls === 1
+        ? { candidates: [{ content: { role: 'model', parts: [functionPart] }, finishReason: 'STOP' }] }
+        : { candidates: [{ content: { role: 'model', parts: [{ text: 'Finished' }] }, finishReason: 'STOP' }] };
+      return streamOf(['data: ' + JSON.stringify(packet) + '\n\n']);
+    });
+    const execute = vi.fn(async () => JSON.stringify({ ok: true, content: 'export const answer = 42;' }));
+    let text = '';
+    await streamWithTools(settings('gemini'), key, messages, {
+      signal: new AbortController().signal,
+      onText: chunk => { text += chunk; },
+    }, [tool], execute);
+
+    expect(text).toBe('Finished');
+    expect(execute).toHaveBeenCalledWith('read_file', { path: 'src/example.ts' }, expect.any(AbortSignal));
+    expect(fetchMock).toHaveBeenCalledTimes(2);
+    const secondBody = JSON.parse(String(fetchMock.mock.calls[1][1].body)) as { contents: { role: string; parts: unknown[] }[] };
+    expect(secondBody.contents).toEqual([
+      { role: 'user', parts: [{ text: 'Hello' }] },
+      { role: 'model', parts: [functionPart] },
+      { role: 'user', parts: [{ functionResponse: { name: 'read_file', response: { content: expect.stringContaining('export const answer') } } }] },
+    ]);
   });
 });
 

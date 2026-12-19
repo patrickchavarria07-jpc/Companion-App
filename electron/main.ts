@@ -10,6 +10,7 @@ import { captureDisplay } from './capture';
 import { prepareChat } from './chat';
 import { readOfficeInUtilityProcess } from './document-process';
 import { extract } from './documents';
+import { AgentWorkspaceManager, resolveAgentRepository } from './agent';
 import type { Theme } from '../shared/themes';
 import { themeIcon } from './theme-icon';
 import { fitJpeg } from '../shared/images';
@@ -24,7 +25,7 @@ import {
 import { isExternalUrl, isImageExtension, isRequestId, validateAttachmentPath } from './validation';
 import { anchorFromBounds, clampToArea, computeWindowBounds, createPositionStore, dockToEdgeSide } from './window-state';
 import {
-  appName, appTagline, previousAppName, requiresApiKey, type CaptureChannels, type ChatResult,
+  appName, appTagline, previousAppName, requiresApiKey, type AgentRepository, type CaptureChannels, type ChatResult,
 } from '../shared/protocol';
 
 const development = !app.isPackaged && process.argv.includes('--dev');
@@ -78,6 +79,8 @@ let extraction: AbortController | undefined;
 let capture: AbortController | undefined;
 let dragging: { x: number; y: number; bounds: Electron.Rectangle } | undefined;
 const attachments = new AttachmentStore();
+const agentWorkspaces = new AgentWorkspaceManager(app.getPath('userData'));
+let selectedAgentRepository: AgentRepository | undefined;
 /** Incremented whenever the renderer starts over, so in-flight work for the old page is discarded. */
 let session = 0;
 const positions = createPositionStore(join(app.getPath('userData'), 'window-state.json'));
@@ -534,6 +537,128 @@ handle('buddy:attach', async input => {
 handle('buddy:remove', id => {
   if (!isRequestId(id)) throw new Error('Invalid request.');
   attachments.remove(id);
+});
+handle('buddy:chooseAgentRepository', async () => {
+  if (stream || extraction) throw new Error('Wait for the current operation to finish.');
+  const options: Electron.OpenDialogOptions = {
+    title: 'Choose a Git repository for Agent mode',
+    properties: ['openDirectory'],
+    buttonLabel: 'Use this repository',
+  };
+  const selected = window && !window.isDestroyed()
+    ? await dialog.showOpenDialog(window, options)
+    : await dialog.showOpenDialog(options);
+  if (selected.canceled || !selected.filePaths[0]) return null;
+  const repository = await resolveAgentRepository(selected.filePaths[0]);
+  selectedAgentRepository = repository;
+  return repository;
+});
+handle('buddy:agentTask', async (id, task) => {
+  if (!isRequestId(id) || typeof task !== 'string') throw new Error('Invalid Agent task.');
+  if (!selectedAgentRepository) throw new Error('Choose a Git repository before starting Agent mode.');
+  if (stream || extraction) throw new Error('Wait for the current operation to finish.');
+  const controller = new AbortController();
+  stream = controller;
+  const started = session;
+  try {
+    const settings = await getSettings();
+    const key = await getKey(settings.provider);
+    if (requiresApiKey(settings.provider) && !key) throw new Error('Add an API key in Settings before using Agent mode.');
+    controller.signal.throwIfAborted();
+    return await agentWorkspaces.runTask({
+      id,
+      repository: selectedAgentRepository,
+      task,
+      settings,
+      key,
+      signal: controller.signal,
+      onProgress: (taskId, status) => {
+        if (controller.signal.aborted || started !== session) return;
+        if (window && !window.isDestroyed()) window.webContents.send('buddy:agentProgress', { id: taskId, status });
+      },
+      approveCommand: async (script, repositoryName) => {
+        const options: Electron.MessageBoxOptions = {
+          type: 'warning',
+          title: 'Allow Agent to run a project check?',
+          message: `Agila Agent wants to run npm run ${script} in ${repositoryName}.`,
+          detail: 'Project scripts can execute code, access files, and use the network on this computer. Run only if you trust this repository.',
+          buttons: ['Run once', 'Cancel'],
+          defaultId: 1,
+          cancelId: 1,
+          noLink: true,
+        };
+        const response = window && !window.isDestroyed()
+          ? await dialog.showMessageBox(window, options)
+          : await dialog.showMessageBox(options);
+        return response.response === 0;
+      },
+    });
+  } finally {
+    if (stream === controller) stream = undefined;
+  }
+});
+handle('buddy:agentCreatePullRequest', async id => {
+  if (!isRequestId(id)) throw new Error('Invalid Agent task ID.');
+  const task = agentWorkspaces.getResult(id);
+  if (!task) throw new Error('This Agent workspace is no longer available.');
+  if (task.pullRequest) return task.pullRequest;
+  const options: Electron.MessageBoxOptions = {
+    type: 'warning',
+    title: 'Push changes and create a pull request?',
+    message: `Agila will push branch ${task.branch} from ${task.repositoryName}.`,
+    detail: 'The task changes will be committed and sent to the GitHub remote. Review the diff and PR before merging.',
+    buttons: ['Push and create PR', 'Cancel'],
+    defaultId: 1,
+    cancelId: 1,
+    noLink: true,
+  };
+  const response = window && !window.isDestroyed()
+    ? await dialog.showMessageBox(window, options)
+    : await dialog.showMessageBox(options);
+  if (response.response !== 0) throw new Error('Pull request creation cancelled.');
+  return agentWorkspaces.createPullRequest(id);
+});
+handle('buddy:agentMergePullRequest', async id => {
+  if (!isRequestId(id)) throw new Error('Invalid Agent task ID.');
+  const task = agentWorkspaces.getResult(id);
+  if (!task?.pullRequest) throw new Error('Create a pull request before merging.');
+  const options: Electron.MessageBoxOptions = {
+    type: 'warning',
+    title: `Merge pull request #${task.pullRequest.number}?`,
+    message: `Merge “${task.pullRequest.title}” into the repository's default branch?`,
+    detail: 'This will merge the remote pull request using GitHub CLI. Check the PR and its CI results first.',
+    buttons: ['Merge pull request', 'Cancel'],
+    defaultId: 1,
+    cancelId: 1,
+    noLink: true,
+  };
+  const response = window && !window.isDestroyed()
+    ? await dialog.showMessageBox(window, options)
+    : await dialog.showMessageBox(options);
+  if (response.response !== 0) throw new Error('Pull request merge cancelled.');
+  await agentWorkspaces.mergePullRequest(id);
+});
+handle('buddy:agentDiscard', async id => {
+  if (!isRequestId(id)) throw new Error('Invalid Agent task ID.');
+  const task = agentWorkspaces.getResult(id);
+  if (!task) throw new Error('This Agent workspace is no longer available.');
+  const options: Electron.MessageBoxOptions = {
+    type: 'warning',
+    title: 'Discard this Agent workspace?',
+    message: `Remove branch ${task.branch} and its isolated worktree?`,
+    detail: task.pullRequest && !task.merged
+      ? 'This removes the local worktree and branch, deleting any uncommitted local changes. The pull request and remote branch will remain on GitHub.'
+      : 'Any uncommitted changes in the Agent worktree will be deleted.',
+    buttons: ['Discard workspace', 'Cancel'],
+    defaultId: 1,
+    cancelId: 1,
+    noLink: true,
+  };
+  const response = window && !window.isDestroyed()
+    ? await dialog.showMessageBox(window, options)
+    : await dialog.showMessageBox(options);
+  if (response.response !== 0) throw new Error('Workspace discard cancelled.');
+  await agentWorkspaces.discard(id);
 });
 handle('buddy:chat', async (id, input, search = false): Promise<ChatResult> => {
   if (!isRequestId(id) || typeof search !== 'boolean') throw new Error('Invalid chat request.');
