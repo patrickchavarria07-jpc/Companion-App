@@ -1,13 +1,19 @@
 import { describe, expect, it, vi } from 'vitest';
 import type { Buddy, CaptureOverlayBridge } from '../shared/protocol';
 
-const { exposeInMainWorld, invoke, on, removeListener, send } = vi.hoisted(() => ({
-  exposeInMainWorld: vi.fn(),
-  invoke: vi.fn(async () => {}),
-  on: vi.fn(),
-  removeListener: vi.fn(),
-  send: vi.fn(),
-}));
+const { exposeInMainWorld, invoke, on, removeListener, send, listeners } = vi.hoisted(() => {
+  const listeners: Record<string, (...args: unknown[]) => void> = {};
+  return {
+    exposeInMainWorld: vi.fn(),
+    invoke: vi.fn(async () => {}),
+    on: vi.fn((channel: string, listener: (...args: unknown[]) => void) => {
+      listeners[channel] = listener;
+    }),
+    removeListener: vi.fn(),
+    send: vi.fn(),
+    listeners,
+  };
+});
 
 vi.mock('electron', () => ({
   contextBridge: { exposeInMainWorld },
@@ -19,10 +25,26 @@ await import('../electron/preload');
 const [bridgeName, exposed] = exposeInMainWorld.mock.calls[0];
 const buddy = exposed as Buddy;
 
+describe('push-to-talk preload bridge', () => {
+  it('queues a startup shortcut and forwards toggles until unsubscribed', () => {
+    const callback = vi.fn();
+    const listener = listeners['buddy:voiceShortcut'];
+    expect(listener).toBeDefined();
+    listener!({ sender: 'shortcut before renderer subscribed' });
+    const unsubscribe = buddy.onVoiceShortcut(callback);
+    expect(callback).toHaveBeenCalledOnce();
+    listener!({ sender: 'private IPC event' });
+    expect(callback).toHaveBeenCalledTimes(2);
+    unsubscribe();
+    listener!({ sender: 'private IPC event' });
+    expect(callback).toHaveBeenCalledTimes(2);
+  });
+});
+
 describe('clipboard preload bridge', () => {
   it('exposes a narrow native text-write method on buddy', async () => {
     expect(bridgeName).toBe('buddy');
-    const text = 'Hello\n**Markdown** $a^2$ — Agila';
+    const text = 'Hello\\n**Markdown** $a^2$ — Agila';
     await buddy.writeClipboard(text);
     expect(invoke).toHaveBeenLastCalledWith('buddy:writeClipboard', text);
   });

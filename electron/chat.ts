@@ -1,7 +1,7 @@
 import { fitConversation, type WebSource } from '../shared/protocol';
 import { withDiagramGuidance } from './diagram-guidance';
 import type { RequestMessage } from './provider';
-import { validateConversation, validateMessageDocuments, validateMessageImages, validateMessages, withAttachments } from './validation';
+import { validateConversation, validateMessageAudio, validateMessageDocuments, validateMessageImages, validateMessages, withAttachments } from './validation';
 import { buildSearchQuery, searchWeb, type SearchResult } from './web-search';
 
 export type SearchRunner = (query: string, signal: AbortSignal) => Promise<SearchResult[]>;
@@ -36,6 +36,7 @@ export async function prepareChat(options: {
   const effectivePrompt = withDiagramGuidance(systemPrompt, messages);
   // Images stay on the user turn they were sent with, so follow-up questions can still refer to them.
   const images = validateMessageImages(fitted);
+  const audio = validateMessageAudio(fitted);
   const documents = validateMessageDocuments(fitted);
   const stored = new Map(attachments.flatMap(({ id, name, text }) => id ? [[id, { name, text }] as const] : []));
   const sourcesForTurns: { name: string; text: string; messageIndex?: number }[] =
@@ -55,6 +56,7 @@ export async function prepareChat(options: {
       ...message,
       ...(missing.length ? { content: message.content + '\n\n[Document text unavailable: ' + JSON.stringify(missing) + ']' } : {}),
       ...(images[index] ? { images: images[index] } : {}),
+      ...(audio[index] ? { audio: audio[index] } : {}),
     };
   });
   const latestDocumentIds = documents.at(-1)!.map(document => document.id);

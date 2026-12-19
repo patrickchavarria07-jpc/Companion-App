@@ -1,4 +1,4 @@
-import { models, requiresApiKey, type ChatMessage, type Settings, type ToolCall, type Usage } from '../shared/protocol';
+import { models, requiresApiKey, type AudioPayload, type ChatMessage, type Settings, type ToolCall, type Usage } from '../shared/protocol';
 import { calculatorName, calculatorSchema, runCalculator, toolExpression } from './calculator';
 import { createNdjsonParser, createSseParser } from './stream';
 import { isRecord, limits } from './validation';
@@ -50,6 +50,7 @@ export type ChatImage = { name: string; mime: string; data: string };
 /** A chat message that may carry images (only the first user turn of a request does). */
 export type RequestMessage = ChatMessage & {
   images?: ChatImage[];
+  audio?: AudioPayload;
   /** Provider-owned Gemini model parts, retained only for the current tool round trip. */
   geminiParts?: Record<string, unknown>[];
 };
@@ -169,6 +170,7 @@ function geminiContents(messages: RequestMessage[]): unknown[] {
           { text: imageLabel(image) },
           { inlineData: { mimeType: image.mime, data: image.data } },
         ]),
+        ...(message.audio ? [{ inlineData: { mimeType: message.audio.mime, data: message.audio.data } }] : []),
         { text: message.content },
         ...(message.toolCalls ?? []).map(call => ({
           functionCall: { name: call.name, args: toolArguments(call.arguments) ?? {} },
@@ -248,6 +250,9 @@ export function buildRequest(
   env: Record<string, string | undefined> = process.env, tools = false,
 ): ProviderRequest {
   const { provider, model, systemPrompt, ollamaHost, customBaseUrl } = settings;
+  if (provider !== 'gemini' && messages.some(message => message.audio)) {
+    throw new Error('Voice input requires Gemini.');
+  }
   if (requiresApiKey(provider) && !key) throw new Error('Add an API key in Settings before sending a message.');
   if (!model.trim()) throw new Error('Enter a model ID in Settings before sending a message.');
   if (provider === 'gemini') {

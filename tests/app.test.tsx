@@ -66,6 +66,7 @@ let chunkListeners: ((chunk: StreamEvent) => void)[] = [];
 let openListeners: ((open: boolean) => void)[] = [];
 let selectionListeners: ((text: string) => void)[] = [];
 let clipboardImageListeners: (() => void)[] = [];
+let voiceShortcutListeners: (() => void)[] = [];
 let captureImageListeners: ((png: Uint8Array) => void)[] = [];
 
 const buddyMock: Buddy = {
@@ -111,6 +112,10 @@ const buddyMock: Buddy = {
     openListeners.push(callback);
     return () => { openListeners = openListeners.filter(item => item !== callback); };
   },
+  onVoiceShortcut: callback => {
+    voiceShortcutListeners.push(callback);
+    return () => { voiceShortcutListeners = voiceShortcutListeners.filter(item => item !== callback); };
+  },
   onClipboardImage: callback => {
     clipboardImageListeners.push(callback);
     return () => { clipboardImageListeners = clipboardImageListeners.filter(item => item !== callback); };
@@ -139,6 +144,7 @@ beforeEach(() => {
   openListeners = [];
   selectionListeners = [];
   clipboardImageListeners = [];
+  voiceShortcutListeners = [];
   captureImageListeners = [];
   vi.clearAllMocks();
   vi.mocked(buddyMock.chat).mockImplementation(async () => ({ text: 'Final answer [1]', sources: [{ title: 'Source One', url: 'https://example.com/1' }] }));

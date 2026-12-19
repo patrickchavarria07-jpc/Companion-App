@@ -16,8 +16,10 @@ beforeEach(() => {
   props = {
     hidden: false, draft: 'Explain the theorem', files: [], images: [], busy: false,
     sending: false, copyingCapture: false, attaching: false, error: '', status: '', showJump: false,
-    searchKeySource: 'saved', hasMessages: false,
-    onDraft: vi.fn(), onJump: vi.fn(), onSend: vi.fn(), onStop: vi.fn(), onAttach: vi.fn(),
+    searchKeySource: 'saved', voiceEnabled: true, voiceAudio: null, voiceRecording: false, voiceStarting: false,
+    voiceProcessing: false, hasMessages: false,
+    onDraft: vi.fn(), onJump: vi.fn(), onSend: vi.fn(), onVoiceStart: vi.fn(), onVoiceStop: vi.fn(),
+    onVoiceCancel: vi.fn(), onRemoveVoice: vi.fn(), onStop: vi.fn(), onAttach: vi.fn(),
     onRemoveFile: vi.fn(), onRemoveImage: vi.fn(), onClipboard: vi.fn(), onCapture: vi.fn(), onExport: vi.fn(), onNewChat: vi.fn(),
     onCaptureAction: vi.fn(),
   };
@@ -32,6 +34,7 @@ async function render(overrides: Partial<typeof props> = {}) {
 }
 const search = () => container.querySelector<HTMLButtonElement>('.search-toggle')!;
 const send = () => container.querySelector<HTMLButtonElement>('button[type="submit"]')!;
+const voice = () => container.querySelector<HTMLButtonElement>('.voice-button')!;
 const input = () => container.querySelector('textarea')!;
 async function enter(init: KeyboardEventInit = {}) {
   const event = new KeyboardEvent('keydown', { key: 'Enter', bubbles: true, cancelable: true, ...init });
@@ -56,6 +59,46 @@ describe('unified composer', () => {
     expect(props.onCapture).toHaveBeenCalledOnce();
     expect(form.contains(search())).toBe(true);
     expect(form.contains(send())).toBe(true);
+  });
+
+  it('starts on pointer down, sends on release or leaving, and explains when Gemini is required', async () => {
+    await render();
+    const down = new MouseEvent('pointerdown', { button: 0, bubbles: true, cancelable: true });
+    await act(async () => { voice().dispatchEvent(down); });
+    expect(down.defaultPrevented).toBe(true);
+    expect(props.onVoiceStart).toHaveBeenCalledOnce();
+
+    await act(async () => { voice().dispatchEvent(new MouseEvent('pointerup', { button: 0, bubbles: true })); });
+    await act(async () => { voice().dispatchEvent(new MouseEvent('pointerout', { bubbles: true, relatedTarget: document.body })); });
+    expect(props.onVoiceStop).toHaveBeenCalledTimes(2);
+    expect(voice().title).toContain('Hold to talk');
+
+    await render({ voiceEnabled: false });
+    expect(voice().disabled).toBe(true);
+    expect(voice().parentElement?.getAttribute('title')).toContain('Voice input requires Gemini');
+  });
+
+  it('supports a keyboard hold-to-talk press and release', async () => {
+    await render();
+    const down = new KeyboardEvent('keydown', { key: ' ', bubbles: true, cancelable: true });
+    await act(async () => { voice().dispatchEvent(down); });
+    expect(down.defaultPrevented).toBe(true);
+    expect(props.onVoiceStart).toHaveBeenCalledOnce();
+
+    const up = new KeyboardEvent('keyup', { key: ' ', bubbles: true, cancelable: true });
+    await act(async () => { voice().dispatchEvent(up); });
+    expect(up.defaultPrevented).toBe(true);
+    expect(props.onVoiceStop).toHaveBeenCalledOnce();
+  });
+
+  it('keeps a failed voice message available to send or remove', async () => {
+    await render({ draft: '', voiceAudio: { mime: 'audio/webm', data: 'aGVsbG8=' } });
+    expect(container.textContent).toContain('Voice message · ready to send');
+    expect(send().disabled).toBe(false);
+    await act(async () => send().click());
+    expect(props.onSend).toHaveBeenLastCalledWith('', false, { mime: 'audio/webm', data: 'aGVsbG8=' });
+    await act(async () => container.querySelector<HTMLButtonElement>('button[aria-label="Remove voice message"]')!.click());
+    expect(props.onRemoveVoice).toHaveBeenCalledOnce();
   });
 
   it('toggles search without sending, and applies it consistently to Send and Enter', async () => {

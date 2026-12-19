@@ -89,7 +89,10 @@
       "target": "nsis"
     },
     "mac": {
-      "target": "dmg"
+      "target": "dmg",
+      "extendInfo": {
+        "NSMicrophoneUsageDescription": "Agila uses your microphone for push-to-talk voice input."
+      }
     },
     "linux": {
       "target": "AppImage"

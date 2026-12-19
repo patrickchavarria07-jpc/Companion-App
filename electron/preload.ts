@@ -1,6 +1,16 @@
 import { contextBridge, ipcRenderer, webUtils } from 'electron';
 import type { Buddy, CaptureChannels, StreamEvent } from '../shared/protocol';
 
+const voiceShortcutListeners = new Set<() => void>();
+let queuedVoiceShortcuts = 0;
+ipcRenderer.on('buddy:voiceShortcut', () => {
+  if (!voiceShortcutListeners.size) {
+    queuedVoiceShortcuts++;
+    return;
+  }
+  voiceShortcutListeners.forEach(callback => callback());
+});
+
 const buddy: Buddy = {
   expand: open => ipcRenderer.invoke('buddy:expand', open),
   drag: phase => ipcRenderer.send('buddy:drag', phase),
@@ -52,6 +62,14 @@ const buddy: Buddy = {
     const listener = () => callback();
     ipcRenderer.on('buddy:clipboardImage', listener);
     return () => ipcRenderer.removeListener('buddy:clipboardImage', listener);
+  },
+  onVoiceShortcut: callback => {
+    voiceShortcutListeners.add(callback);
+    while (queuedVoiceShortcuts) {
+      queuedVoiceShortcuts--;
+      callback();
+    }
+    return () => { voiceShortcutListeners.delete(callback); };
   },
   onSelection: callback => {
     const listener = (_event: Electron.IpcRendererEvent, text: string) => callback(text);

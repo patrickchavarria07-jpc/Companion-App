@@ -1,6 +1,6 @@
 import { useCallback, useEffect, useLayoutEffect, useRef, useState, type DragEvent } from 'react';
 import { flushSync } from 'react-dom';
-import { appName, type Settings } from '../shared/protocol';
+import { appName, type AudioPayload, type Settings } from '../shared/protocol';
 import { api, errorText, providerNames } from './api';
 import { Bot } from './Bot';
 import { Composer } from './components/Composer';
@@ -15,6 +15,7 @@ import { useAutoScroll } from './hooks/useAutoScroll';
 import { useChat, type Restore } from './hooks/useChat';
 import { useConversations } from './hooks/useConversations';
 import { useWindowDrag } from './hooks/useWindowDrag';
+import { useVoiceInput } from './hooks/useVoiceInput';
 import { SettingsView } from './SettingsView';
 import { UpdateNotice } from './components/UpdateNotice';
 import type { Theme } from '../shared/themes';
@@ -42,6 +43,7 @@ export default function App() {
     return () => { delete document.documentElement.dataset.theme; };
   }, [theme]);
   const [draft, setDraft] = useState('');
+  const [voiceAudio, setVoiceAudio] = useState<AudioPayload | null>(null);
   const [over, setOver] = useState(false);
   const [confirmQuit, setConfirmQuit] = useState(false);
   const [updateTarget, setUpdateTarget] = useState<HTMLDivElement | null>(null);
@@ -67,6 +69,29 @@ export default function App() {
     onError: setError,
   });
   const busy = activity.busy || !conversations.ready;
+  const {
+    recording: voiceRecording,
+    starting: voiceStarting,
+    processing: voiceProcessing,
+    start: startVoice,
+    release: releaseVoice,
+    cancel: cancelVoice,
+  } = useVoiceInput({
+    enabled: settings?.provider === 'gemini',
+    shortcutReady: settings !== undefined && conversations.ready,
+    busy,
+    onAudio: audio => {
+      if (!conversations.ready || pending.current) {
+        setVoiceAudio(audio);
+        setError('Your voice message is ready. Finish the current operation, then send it.');
+        return;
+      }
+      send(draft, false, audio);
+    },
+    onError: setError,
+    onStatus: setStatus,
+    onShortcut: () => setView('chat'),
+  });
 
   // Follow new content while the reader is at the bottom of the conversation.
   useEffect(() => {
@@ -80,6 +105,7 @@ export default function App() {
         resume();
         setOpen(true);
       } else {
+        cancelVoice();
         flushSync(() => { setOpen(false); setThemePreview(undefined); });
         await api.expand(false);
       }
@@ -87,7 +113,7 @@ export default function App() {
       if (!value) setOpen(true);
       setError(errorText(err));
     }
-  }, [resume, setError]);
+  }, [resume, setError, cancelVoice]);
   const drag = useWindowDrag(() => void expand(true));
   // The clipboard-image shortcut listener is registered once, so it calls the latest handler through a ref.
   const clipboardImageRef = useRef<() => void>(() => {});
@@ -103,7 +129,10 @@ export default function App() {
 
     const offOpen = api.onOpen?.(nextOpen => {
       if (nextOpen) resume();
-      else setThemePreview(undefined);
+      else {
+        setThemePreview(undefined);
+        cancelVoice();
+      }
       setOpen(nextOpen);
     });
     const offSelection = api.onSelection(text => {
@@ -119,7 +148,7 @@ export default function App() {
       offImage?.();
       offCapture();
     };
-  }, [expand, resume, setError]);
+  }, [expand, resume, setError, cancelVoice]);
 
   useEffect(() => {
     if (!open) return;
@@ -138,6 +167,7 @@ export default function App() {
     chat.stop();
     attachments.cancel();
     captureCopy.current?.abort();
+    cancelVoice();
     api.cancel();
   }
 
@@ -148,15 +178,26 @@ export default function App() {
     if (restoreDraft) setDraft(current => current || restore.text);
     if (restore.images) attachments.restoreImages(restore.images);
     if (restore.documents) attachments.restoreFiles(restore.documents);
+    if (restore.audio) setVoiceAudio(restore.audio);
   }
 
-  /** Sends the composer text together with its pending attachments. */
-  function send(text: string, search = false) {
-    if (!conversations.ready) return;
-    void runAndRestore(chat.send(text, search, attachments.images, attachments.files, () => {
+  /** Sends the composer text together with its pending attachments or a voice message. */
+  function send(text: string, search = false, audio?: AudioPayload) {
+    if (!conversations.ready) {
+      if (audio) setVoiceAudio(audio);
+      return;
+    }
+    if (audio && settings?.provider !== 'gemini') {
+      setVoiceAudio(audio);
+      setError('Voice input requires Gemini. Switch to Gemini in Settings to send this voice message.');
+      return;
+    }
+    const useSearch = audio ? false : search;
+    void runAndRestore(chat.send(text, useSearch, attachments.images, attachments.files, () => {
       setDraft('');
       attachments.clear();
-    }));
+      if (audio) setVoiceAudio(null);
+    }, audio));
   }
 
   async function runExclusive(work: () => Promise<void>) {
@@ -272,8 +313,12 @@ export default function App() {
   }
 
   function requestQuit() {
-    if (busy || chat.messages.length > 0 || attachments.files.length > 0 || attachments.images.length > 0) setConfirmQuit(true);
-    else api.quit();
+    if (busy || voiceRecording || voiceStarting || voiceProcessing || chat.messages.length > 0 || attachments.files.length > 0 || attachments.images.length > 0) {
+      setConfirmQuit(true);
+    } else {
+      cancelVoice();
+      api.quit();
+    }
   }
 
   const dropHandlers = {
@@ -333,17 +378,19 @@ export default function App() {
         <div className="confirm-bar" role="alert">
           <span>Quit {appName}? Your chats are saved; attached documents will need re-attaching.</span>
           <div className="confirm-actions">
-            <button type="button" className="secondary" onClick={() => { setConfirmQuit(false); api.hide(); }}>Hide to tray</button>
-            <button type="button" className="danger-btn" onClick={() => api.quit()}>Quit</button>
+            <button type="button" className="secondary" onClick={() => { cancelVoice(); setConfirmQuit(false); api.hide(); }}>Hide to tray</button>
+            <button type="button" className="danger-btn" onClick={() => { cancelVoice(); api.quit(); }}>Quit</button>
             <button type="button" className="reset" onClick={() => setConfirmQuit(false)}>Cancel</button>
           </div>
         </div>
       )}
 
-      {view !== 'chat' && (chat.sending || copyingCapture || attachments.attaching) && (
+      {view !== 'chat' && (chat.sending || copyingCapture || attachments.attaching || voiceRecording || voiceStarting || voiceProcessing) && (
         <div className="active-banner" role="status">
           <span>{status || 'Working…'}</span>
-          <button type="button" className="secondary" onClick={stopActiveWork}>{attachments.attaching ? 'Cancel' : 'Stop'}</button>
+          <button type="button" className="secondary" onClick={stopActiveWork}>
+            {attachments.attaching || voiceRecording || voiceStarting || voiceProcessing ? 'Cancel' : 'Stop'}
+          </button>
         </div>
       )}
 
@@ -437,9 +484,18 @@ export default function App() {
         status={statusLine}
         showJump={!atBottom && (Boolean(chat.answer) || chat.messages.length > 0)}
         searchKeySource={settings?.searchKeySource}
+        voiceEnabled={settings?.provider === 'gemini'}
+        voiceAudio={voiceAudio}
+        voiceRecording={voiceRecording}
+        voiceStarting={voiceStarting}
+        voiceProcessing={voiceProcessing}
         hasMessages={chat.messages.length > 0}
         onJump={jumpToLatest}
         onSend={send}
+        onVoiceStart={startVoice}
+        onVoiceStop={releaseVoice}
+        onVoiceCancel={cancelVoice}
+        onRemoveVoice={() => setVoiceAudio(null)}
         onStop={stopActiveWork}
         onAttach={files => void attachments.attach(files)}
         onCapture={() => void api.captureRegion().catch(err => setError(errorText(err)))}

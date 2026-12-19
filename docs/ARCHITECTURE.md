@@ -18,7 +18,7 @@ Agila (Always-on Guide, Insight & Logical Assistant, formerly Research Buddy) is
 
 | Path | Responsibility |
 |---|---|
-| `electron/main.ts` | Creates the frameless always-on-top window, system tray, and global summon shortcut; positions and drags the window across displays; registers IPC handlers; owns attachments and active stream/extraction controllers. |
+| `electron/main.ts` | Creates the frameless always-on-top window, system tray, global summon and push-to-talk shortcuts; positions and drags the window across displays; grants audio-only microphone access to the trusted main frame; registers IPC handlers; owns attachments and active stream/extraction controllers. |
 | `electron/preload.ts` | Exposes the `window.buddy` API (typed by `Buddy` in `shared/protocol.ts`) to the sandboxed renderer. |
 | `electron/capture.ts`, `electron/capture-preload.ts`, `src/capture.ts` | Eagle Eye freezes the display under the cursor and opens a sandboxed selection window with its own bridge. The selected PNG passes through main to the composer, which encodes it through the shared JPEG pipeline. |
 | `electron/validation.ts` | Limits, validation, prefix-stable attachment formatting, and smart query-relevant document excerpting. |
@@ -29,7 +29,7 @@ Agila (Always-on Guide, Insight & Logical Assistant, formerly Research Buddy) is
 | `electron/document-process.ts` | Runs PDF and Office readers in short-lived utility processes killed on completion, abort, or a 60 s timeout. |
 | `electron/pdf-process.ts`, `pdf-worker.ts`, `pdf.ts` | Parse PDFs with `pdf.js`, packed CMaps, and span-gap reconstruction. |
 | `electron/office-worker.ts`, `office.ts` | Extract readable Word, Excel, and PowerPoint content from bounded Office XML parts. Package relationships resolve to entries in the attached file. |
-| `electron/provider.ts`, `stream.ts` | Build provider requests (including any OpenAI-compatible base URL via `customEndpoint`), stream bounded SSE/NDJSON replies, unwrap array/object errors, map status codes, and enforce idle timeouts. |
+| `electron/provider.ts`, `stream.ts` | Build provider requests (including Gemini's native `audio/webm` inlineData and any OpenAI-compatible base URL via `customEndpoint`), stream bounded SSE/NDJSON replies, unwrap array/object errors, map status codes, and enforce idle timeouts. |
 | `electron/web-search.ts` | Queries Tavily with bounded excerpts, contextualizing short follow-ups and condensing >400-char prompts. |
 | `electron/settings.ts` | Serialized atomic reads/writes of `settings.json` in userData, encrypting provider and Tavily API keys with `safeStorage` and surfacing recovery notices when corrupt files are reset. Saved system prompts (`SavedPrompt`, global across providers, ≤ 20) are validated here. `composeSystemPrompt` (shared) builds the effective prompt: the built-in `defaultPrompt` followed by the active prompt's text, or that text alone when `replace` is set. Legacy per-provider `systemPrompt` values are migrated once to `replace` prompts. |
 | `electron/conversations.ts` | Conversation store in `userData/conversations/`: one `c-<id>.json` per conversation plus an `index.json` of summaries (rebuilt from the files if missing or corrupt). Serialized atomic writes, untrusted-JSON normalization, id validation (ids are file names), and one-time migration of the legacy single `history.json`. Attachment *text* is intentionally not persisted (it stays in memory only, like the security model assumes); only message text, attachment names, and image names and sizes survive a restart. Image pixels are never written to disk. |
@@ -58,7 +58,7 @@ Handlers accept calls only from the relevant window's main frame and treat every
 | `buddy:captureFrame`, `buddy:captureReady`, `buddy:captureFinish` | overlay → main | Fetches the frozen PNG, signals that the overlay is ready to show, and submits validated crop bounds with PNG bytes or cancels |
 | `buddy:captureImage` | main → renderer | PNG crop bytes for the composer to encode and attach |
 | `buddy:remove` | invoke | attachment name |
-| `buddy:chat` | invoke | `id, Message[], search?` → `ChatResult` (`{ text, error?, sources?, trimmed?, usage? }`) when the reply ends |
+| `buddy:chat` | invoke | `id, ChatRequestMessage[], search?` → `ChatResult` (`{ text, error?, sources?, trimmed?, usage? }`) when the reply ends |
 | `buddy:cancel` | send | aborts the active reply stream or in-flight document extraction |
 | `buddy:conversations` | invoke | — → `ConversationIndex` (summaries newest first, plus the `activeId` open last) |
 | `buddy:loadConversation` | invoke | `id` → `Conversation \| null`, and marks it as open |
@@ -71,6 +71,7 @@ Handlers accept calls only from the relevant window's main frame and treat every
 | `buddy:selection` | main → renderer | `text` when the global shortcut or tray menu pushes selected/clipboard text into the composer |
 | `buddy:clipboardImage` | main → renderer | — when the global shortcut finds an image (no text) on the clipboard; the renderer then invokes `buddy:clipboardImage` to fetch it |
 | `buddy:open` | main → renderer | `open: boolean` when the tray menu or global shortcut expands or collapses the window |
+| `buddy:voiceShortcut` | main → renderer | — toggles push-to-talk; the renderer records audio and sends it through `buddy:chat` |
 
 ## Chat flow
 
@@ -78,14 +79,15 @@ Handlers accept calls only from the relevant window's main frame and treat every
 2. When total attached text fits within 60,000 characters, it is placed on the first user message so follow-up turns share an identical prefix (preserving local Ollama KV caches and hosted prompt caches). When attached documents exceed 60,000 characters (up to 300,000 per document / 600,000 total), `excerptDocument` selects up to 60,000 characters of the most query-relevant pages/sections in document order.
 3. If web search is requested, `buildSearchQuery` constructs a `<= 400`-character Tavily query and adds 1-indexed excerpts (`id: 1..5`) to the latest turn.
 4. Images ride on the user turn they were sent with (`ChatRequestMessage.images`). The renderer sends only the most recent ones within the per-request limits and notes any that were left out in text. Main re-validates every payload (`validateMessageImages`: JPEG magic bytes, dimensions, user turns only, ≤ 10 per message and per request, ≤ 12 MB total) and forwards them as labelled `image_url` parts (OpenAI format), `inlineData` parts (Gemini), or an `images` array (Ollama, whose `num_ctx` estimate budgets each image). A 400/404/415/422 or image-related error on a request with images gets a "choose a vision-capable model" hint.
-5. `streamReply` builds the provider request, streams the reply, and forwards each piece as `buddy:chunk` (batched per animation frame in the renderer).
-6. The handler resolves with the full text, plus an `error` if the reply failed, was cut off, or was blocked. Partial text is kept.
+5. Push-to-talk records WebM in the sandboxed renderer (at most two minutes/15 MiB). The base64 payload is size- and signature-validated in main, sent only with the latest user turn as Gemini `inlineData`, and never persisted; providers without native audio support reject voice requests.
+6. `streamReply` builds the provider request, streams the reply, and forwards each piece as `buddy:chunk` (batched per animation frame in the renderer).
+7. The handler resolves with the full text, plus an `error` if the reply failed, was cut off, or was blocked. Partial text is kept.
 
 ## Security model
 
-- The renderer is sandboxed, context-isolated, and has no Node access. It can't navigate, open windows, or request permissions. The CSP allows only the app's own scripts.
+- The renderer is sandboxed, context-isolated, and has no Node access. It can't navigate or open windows. Electron grants audio-only microphone permission to the trusted main frame; the CSP allows only the app's own scripts.
 - Links in replies (including inline `[1]` web citations) open in the system browser, and only for `http`, `https`, and `mailto` URLs (`isExternalUrl`). Raw HTML in replies is shown as text, and images are shown as links.
-- Untrusted images are decoded only in sandboxed renderers. Eagle Eye validates the crop bounds and PNG header in main before delivering the bytes to the composer. Chat requests accept size-limited JPEGs, and re-encoding strips EXIF metadata before anything reaches a provider. The CSP allows `img-src 'self' blob:` for local thumbnails and the frozen screen frame. Saved conversations store image names and sizes, never pixels.
+- Untrusted images are decoded only in sandboxed renderers. Eagle Eye validates the crop bounds and PNG header in main before delivering the bytes to the composer. Chat requests accept size-limited JPEGs, and re-encoding strips EXIF metadata before anything reaches a provider. The CSP allows `img-src 'self' blob:` for local thumbnails and the frozen screen frame. Saved conversations store image names and sizes, never pixels or raw voice recordings.
 - PDF and Office parsing run outside the main process (`pdfjs-dist` is unpacked from ASAR for utility process execution). Extracted document text is labelled as source material in the message it is attached to. Web search results receive explicit untrusted-source and citation guidance at request time.
 - When the window reloads or the renderer crashes, attachments are cleared and active streams/extractions are aborted. That way the main process never holds documents the UI no longer shows.
 - Provider and Tavily API keys saved in Settings are stored encrypted with `safeStorage`. Packaged builds disable Electron's `RunAsNode`, `NODE_OPTIONS`, and inspector fuses.
