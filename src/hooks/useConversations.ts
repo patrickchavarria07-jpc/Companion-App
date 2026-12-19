@@ -291,6 +291,6 @@ export function useConversations(options: {
     title: conversation.title,
     missing: dismissedMissing ? [] : missing,
     dismissMissing: () => setDismissedMissing(true),
-    newChat, open, rename, remove,
+    flush, newChat, open, rename, remove,
   };
 }

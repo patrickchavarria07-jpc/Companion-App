@@ -8,6 +8,7 @@ import { api, errorText, providerNames } from './api';
 import { Bot } from './Bot';
 import { AgentWorkspace } from './components/AgentWorkspace';
 import { Composer } from './components/Composer';
+import { GitHubPicker } from './components/GitHubPicker';
 import { ConversationList } from './components/ConversationList';
 import { Header } from './components/Header';
 import { MessageList } from './components/MessageList';
@@ -67,6 +68,7 @@ export default function App() {
   const [draft, setDraft] = useState('');
   const [voiceAudio, setVoiceAudio] = useState<AudioPayload | null>(null);
   const [agentMode, setAgentMode] = useState(false);
+  const [githubPickerOpen, setGitHubPickerOpen] = useState(false);
   const [agentRepository, setAgentRepository] = useState<AgentRepository | null>(null);
   const [agentMessages, setAgentMessages] = useState<ChatMessage[]>([]);
   const [agentTranscriptReferenceOnly, setAgentTranscriptReferenceOnly] = useState(false);
@@ -288,29 +290,51 @@ export default function App() {
     }
   }
 
+  async function activateAgentRepository(repository: AgentRepository) {
+    const switched = agentRepository?.path !== repository.path;
+    if (switched) {
+      if (agentMessages.length) await agentConversations.newChat();
+      setAgentResult(null);
+      setAgentMessages([]);
+      setAgentTranscriptReferenceOnly(false);
+      setAgentAnswer('');
+      setAgentError('');
+      setAgentProgress('');
+      setAgentTurnId('');
+      agentTaskId.current = '';
+      agentRunId.current = '';
+    }
+    setAgentRepository(repository);
+    setAgentMode(true);
+    setView('chat');
+  }
+
   function chooseAgentRepository() {
     const workspaceId = agentResult?.id ?? (agentMessages.length ? agentTaskId.current : '');
     void runAgentAction(async () => {
+      if (agentMessages.length) await agentConversations.flush();
       const repository = workspaceId
         ? await api.chooseAgentRepository(workspaceId)
         : await api.chooseAgentRepository();
-      if (!repository) return;
-      const switched = agentRepository?.path !== repository.path;
-      if (switched) {
-        setAgentResult(null);
-        setAgentMessages([]);
-        setAgentTranscriptReferenceOnly(false);
-        setAgentAnswer('');
-        setAgentError('');
-        setAgentProgress('');
-        setAgentTurnId('');
-        agentTaskId.current = '';
-        agentRunId.current = '';
-      }
-      setAgentRepository(repository);
-      setAgentMode(true);
-      setView('chat');
+      if (repository) await activateAgentRepository(repository);
     });
+  }
+
+  async function chooseGitHubRepository(name: string, action: 'link' | 'clone'): Promise<boolean> {
+    if (pending.current) return false;
+    pending.current = true;
+    setBusy(true);
+    try {
+      const workspaceId = agentResult?.id ?? (agentMessages.length ? agentTaskId.current : '');
+      if (agentMessages.length) await agentConversations.flush();
+      const repository = await api.chooseGitHubRepository(name, action, workspaceId || undefined);
+      if (!repository) return false;
+      await activateAgentRepository(repository);
+      return true;
+    } finally {
+      pending.current = false;
+      setBusy(false);
+    }
   }
 
   async function runAgentTask(task: string, runOptions: AgentRunOptions = {}): Promise<AgentTaskResult | undefined> {
@@ -874,6 +898,9 @@ export default function App() {
         <div ref={bottom} />
       </section>
 
+      {view === 'chat' && agentMode && githubPickerOpen && (
+        <GitHubPicker onClose={() => setGitHubPickerOpen(false)} onChoose={chooseGitHubRepository} />
+      )}
       <Composer
         hidden={view !== 'chat'}
         draft={draft}
@@ -906,6 +933,7 @@ export default function App() {
         onSend={send}
         onAgentModeChange={enabled => { setAgentMode(enabled); setView('chat'); setAgentError(''); }}
         onChooseAgentRepository={chooseAgentRepository}
+        onOpenGitHubPicker={() => setGitHubPickerOpen(true)}
         onAgentSend={(task, search) => void runAgentTask(task, { search })}
         onVoiceStart={startVoice}
         onVoiceStop={releaseVoice}

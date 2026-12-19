@@ -99,6 +99,8 @@ const buddyMock: Buddy = {
   remove: vi.fn(async () => {}),
   chat: vi.fn(async () => ({ text: 'Final answer [1]', sources: [{ title: 'Source One', url: 'https://example.com/1' }] })),
   chooseAgentRepository: vi.fn(async () => ({ name: 'Companion-App', path: '/tmp/Companion-App', branch: 'main' })),
+  githubRepositories: vi.fn(async () => ({ login: 'example', repositories: [{ name: 'example/Companion-App', private: false }] })),
+  chooseGitHubRepository: vi.fn(async () => ({ name: 'Companion-App', path: '/tmp/Companion-App', branch: 'main' })),
   agentTask: vi.fn(async (id: string, input: AgentTaskInput, runId: string) => {
     agentChunkListeners.forEach(callback => callback({ runId, text: 'Updated the requested code.' }));
     return {
@@ -1049,6 +1051,48 @@ describe('App and SettingsView', () => {
     expect(payload[0]).toEqual({
       role: 'user', content: 'Describe the attached image(s).\n\n[Image(s) not included in this request: chart.png]',
     });
+  });
+
+  it('connects GitHub and chooses an existing local checkout from the repository picker', async () => {
+    await renderOpenedApp();
+    await act(async () => [...container.querySelectorAll<HTMLButtonElement>('.mode-switch button')]
+      .find(button => button.textContent === 'Agent')!.click());
+    await act(async () => container.querySelector<HTMLButtonElement>('.github-picker-button')!.click());
+    expect(container.querySelector('.github-picker')?.textContent).toContain('gh auth login');
+    await act(async () => [...container.querySelectorAll<HTMLButtonElement>('.github-picker button')]
+      .find(button => button.textContent === 'Connect GitHub')!.click());
+    await flush();
+    expect(container.querySelector('.github-picker')?.textContent).toContain('Connected as example');
+    const select = container.querySelector<HTMLSelectElement>('.github-picker select')!;
+    await act(async () => { select.value = 'example/Companion-App'; select.dispatchEvent(new Event('change', { bubbles: true })); });
+    await act(async () => [...container.querySelectorAll<HTMLButtonElement>('.github-picker button')]
+      .find(button => button.textContent === 'Use existing local folder')!.click());
+    await flush();
+    expect(buddyMock.chooseGitHubRepository).toHaveBeenCalledWith('example/Companion-App', 'link', undefined);
+    expect(container.querySelector('.github-picker')).toBeNull();
+    expect(container.querySelector('.agent-repository')?.textContent).toContain('Companion-App');
+  });
+
+  it('keeps the GitHub picker open if cloning is canceled or fails', async () => {
+    vi.mocked(buddyMock.chooseGitHubRepository).mockResolvedValueOnce(null).mockRejectedValueOnce(new Error('Clone failed'));
+    await renderOpenedApp();
+    await act(async () => [...container.querySelectorAll<HTMLButtonElement>('.mode-switch button')]
+      .find(button => button.textContent === 'Agent')!.click());
+    await act(async () => container.querySelector<HTMLButtonElement>('.github-picker-button')!.click());
+    await act(async () => [...container.querySelectorAll<HTMLButtonElement>('.github-picker button')]
+      .find(button => button.textContent === 'Connect GitHub')!.click());
+    await flush();
+    const select = container.querySelector<HTMLSelectElement>('.github-picker select')!;
+    await act(async () => { select.value = 'example/Companion-App'; select.dispatchEvent(new Event('change', { bubbles: true })); });
+    const clone = () => [...container.querySelectorAll<HTMLButtonElement>('.github-picker button')]
+      .find(button => button.textContent === 'Clone new copy')!;
+    await act(async () => clone().click());
+    await flush();
+    expect(container.querySelector('.github-picker')).toBeTruthy();
+    expect(container.querySelector('.agent-repository')?.textContent).toContain('Choose repository');
+    await act(async () => clone().click());
+    await flush();
+    expect(container.querySelector('.github-picker [role="alert"]')?.textContent).toContain('Clone failed');
   });
 
   it('shows a saved Agent inspection in Agent history', async () => {

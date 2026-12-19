@@ -310,6 +310,7 @@ export type ChatResult = { text: string; error?: string; sources?: WebSource[]; 
 
 /** A local Git repository selected by the user for Agent mode. */
 export type AgentRepository = { name: string; path: string; branch: string };
+export type GitHubRepository = { name: string; private: boolean };
 export type AgentProgress = { id: string; runId: string; status: string };
 export type AgentChunk = { runId: string; text: string };
 export type AgentPullRequest = { number: number; url: string; title: string };
@@ -463,6 +464,10 @@ export interface Buddy {
   chat(id: string, messages: ChatRequestMessage[], search?: boolean): Promise<ChatResult>;
   /** Opens a native folder picker and scopes Agent mode to the selected Git repository. Passing a workspace ID asks before removing it if switching repositories. */
   chooseAgentRepository(workspaceId?: string): Promise<AgentRepository | null>;
+  /** Lists repositories visible to the GitHub CLI account. */
+  githubRepositories(): Promise<{ login: string; repositories: GitHubRepository[] }>;
+  /** Selects an existing matching checkout or clones the selected repository into a chosen parent folder. */
+  chooseGitHubRepository(name: string, action: 'link' | 'clone', workspaceId?: string): Promise<AgentRepository | null>;
   /** Runs one multimodal coding turn in the selected repository's isolated Git worktree; retry replaces the latest turn in model context. */
   agentTask(id: string, input: AgentTaskInput, runId: string, retry?: boolean): Promise<AgentTaskResult>;
   /** Copies reviewed changes to the selected repository checkout as unstaged local edits after a confirmation dialog. */

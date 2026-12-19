@@ -708,3 +708,11 @@ button.msg-image:hover { border-color: var(--accent); }
 .diagram-viewer .app-diagram svg, .diagram-viewer .triangle-diagram svg { width: 800px; max-width: none; }
 .diagram-viewer .flowchart-viewport { overflow: visible; }
 .diagram-viewer .flowchart-viewport svg { width: max(800px, var(--diagram-natural-width, 800px)) !important; }
+
+.github-picker { margin: 6px; padding: 12px; border: 1px solid var(--edge); border-radius: 12px; background: var(--surface); font-size: 12px; }
+.github-picker-heading { display: flex; justify-content: space-between; align-items: center; }
+.github-picker p { margin: 8px 0; color: var(--muted); }
+.github-picker label { display: grid; gap: 4px; margin: 8px 0; }
+.github-picker input, .github-picker select { width: 100%; min-width: 0; padding: 6px; color: var(--text); background: var(--composer-bg); border: 1px solid var(--edge); border-radius: 6px; }
+.github-picker-actions { display: flex; gap: 6px; flex-wrap: wrap; }
+.github-picker-button { font-size: 10px; }
