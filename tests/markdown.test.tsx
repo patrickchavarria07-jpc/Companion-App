@@ -40,8 +40,8 @@ describe('Markdown', () => {
       { title: 'Second Study', url: 'https://example.com/2' },
     ];
     const html = render('Verified in trials [1] and [1, 2], not `arr[1]` or [9].', sources);
-    expect(html).toContain('<a href="https://example.com/1" target="_blank" rel="noreferrer noopener" title="First Study (https://example.com/1)">[1]</a>');
-    expect(html).toContain('<a href="https://example.com/2" target="_blank" rel="noreferrer noopener" title="Second Study (https://example.com/2)">[2]</a>');
+    expect(html).toContain('<a href="https://example.com/1" target="_blank" rel="noreferrer noopener" title="First Study (https://example.com/1)" class="citation">[1]</a>');
+    expect(html).toContain('<a href="https://example.com/2" target="_blank" rel="noreferrer noopener" title="Second Study (https://example.com/2)" class="citation">[2]</a>');
     expect(html).toContain('<code>arr[1]</code>');
     expect(html).toContain('[9].');
   });

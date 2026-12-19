@@ -395,6 +395,12 @@ describe('App and SettingsView', () => {
     expect(buddyMock.chat).toHaveBeenCalledOnce();
     const citationLink = container.querySelector('.message.assistant .markdown a[href="https://example.com/1"]');
     expect(citationLink?.textContent).toBe('[1]');
+    expect(citationLink?.classList.contains('citation')).toBe(true);
+    const sources = container.querySelector<HTMLDetailsElement>('.web-sources')!;
+    expect(sources.open).toBe(false);
+    expect(sources.querySelector('summary')?.textContent).toContain('Web sources (1)');
+    sources.open = true;
+    expect(sources.querySelector('ol a')?.getAttribute('href')).toBe('https://example.com/1');
 
     // Quit asks for confirmation when messages exist, offering Hide to tray.
     const quitBtn = container.querySelector('button[aria-label="Quit"]') as HTMLButtonElement;
