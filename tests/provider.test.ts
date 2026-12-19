@@ -182,6 +182,7 @@ describe('Gemini audio input', () => {
   it('sends audio/webm as native Gemini inlineData without an STT request', () => {
     const request = buildRequest(settings('gemini'), key, spoken);
     expect(request.body).toMatchObject({
+      generationConfig: { maxOutputTokens: 512 },
       contents: [{
         role: 'user',
         parts: [
@@ -190,6 +191,58 @@ describe('Gemini audio input', () => {
         ],
       }],
     });
+  });
+
+  it('keeps production audio replies concise and preserves the calculator tool', async () => {
+    const fetch = mockFetch(streamOf(['data: ' + JSON.stringify({
+      candidates: [{ content: { parts: [{ text: 'I heard you.' }] }, finishReason: 'STOP' }],
+    }) + '\n\n']));
+    let text = '';
+    await streamReply({ ...settings('gemini'), model: 'gemini-3.5-flash-lite' }, key, spoken, {
+      signal: new AbortController().signal,
+      onText: chunk => { text += chunk; },
+    });
+
+    const request = JSON.parse(fetch.mock.calls[0][1].body as string);
+    expect(request.tools).toHaveLength(1);
+    expect(request.generationConfig).toEqual({
+      thinkingConfig: { thinkingLevel: 'LOW' },
+      maxOutputTokens: 512,
+    });
+    expect(text).toBe('I heard you.');
+  });
+
+  it('uses an audio-specific idle timeout error', async () => {
+    mockFetch(init => new Response(new ReadableStream<Uint8Array>({
+      start(controller) {
+        init.signal?.addEventListener('abort', () => controller.error(init.signal?.reason));
+      },
+    }), { headers: { 'content-type': 'text/event-stream' } }));
+
+    await expect(streamReply({ ...settings('gemini'), model: 'gemini-3.5-flash-lite' }, key, spoken, {
+      signal: new AbortController().signal,
+      idleTimeoutMs: 20,
+      onText: () => {},
+    })).rejects.toThrow('Gemini stopped responding while processing this voice message.');
+  });
+
+  it('explains when a voice request returns no text', async () => {
+    const packet = { candidates: [{ content: { parts: [] }, finishReason: 'STOP' }] };
+    mockFetch(streamOf(['data: ' + JSON.stringify(packet) + '\n\n']));
+
+    await expect(streamReply(settings('gemini'), key, spoken, {
+      signal: new AbortController().signal,
+      onText: () => {},
+    })).rejects.toThrow('Gemini returned no text for this voice message.');
+  });
+
+  it('adds a voice-specific hint when Gemini rejects the audio format', async () => {
+    mockFetch(streamOf([JSON.stringify({ error: { message: 'Unsupported MIME type audio/webm' } })], 'application/json', 400));
+
+    await expect(streamReply(settings('gemini'), key, spoken, {
+      signal: new AbortController().signal,
+      onText: () => {},
+    })).rejects.toThrow('Check that the selected model supports audio');
   });
 
   it('rejects voice payloads for providers without native audio support', () => {
