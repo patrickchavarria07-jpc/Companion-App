@@ -35,12 +35,15 @@ async function loadPipeline(cacheDir: string): Promise<WhisperTranscriber> {
       const factory = pipeline as unknown as (
         task: 'automatic-speech-recognition',
         model: string,
-        options: { dtype: 'q8'; device: 'cpu' },
+        options: { dtype: 'q8'; device: 'cpu'; cache_dir: string },
       ) => Promise<WhisperTranscriber>;
-      return factory('automatic-speech-recognition', whisperModel, { dtype: 'q8', device: 'cpu' });
+      return factory('automatic-speech-recognition', whisperModel, {
+        dtype: 'q8', device: 'cpu', cache_dir: cacheDir,
+      });
     })();
     pipelinePromise = loading;
-    loading.catch(() => {
+    loading.catch(error => {
+      console.error('Agila: could not initialize local Whisper.', error);
       if (pipelinePromise === loading) pipelinePromise = undefined;
     });
   }
@@ -106,6 +109,38 @@ export function normalizeWhisperSamples(input: unknown): Float32Array {
   return samples;
 }
 
+function errorDetail(error: unknown): string {
+  const details: string[] = [];
+  let current = error;
+  for (let depth = 0; depth < 4 && current instanceof Error; depth++) {
+    const code = (current as NodeJS.ErrnoException).code;
+    const message = current.message || current.name;
+    const detail = `${message}${code && !message.includes(code) ? ` (${code})` : ''}`;
+    if (!details.includes(detail)) details.push(detail);
+    current = current.cause;
+  }
+  if (details.length) return details.join('; ');
+  return typeof error === 'string' ? error : 'Unknown error';
+}
+
+function isNetworkError(error: unknown): boolean {
+  let current = error;
+  for (let depth = 0; depth < 4 && current instanceof Error; depth++) {
+    const code = (current as NodeJS.ErrnoException).code ?? '';
+    if (/^(ECONNRESET|ENOTFOUND|ETIMEDOUT|EAI_AGAIN|ECONNREFUSED|CERT_|UNABLE_TO_VERIFY)/.test(code)) return true;
+    if (/fetch failed|network|socket|TLS|certificate|ECONNRESET|ENOTFOUND|ETIMEDOUT/i.test(current.message)) return true;
+    current = current.cause;
+  }
+  return false;
+}
+
+function whisperLoadError(error: unknown): Error {
+  const message = isNetworkError(error)
+    ? 'Could not download the Whisper model. Check your internet connection and try again. The model is cached after a successful download.'
+    : 'Could not load the local Whisper runtime. Reinstall Agila and try again.';
+  return new Error(`${message} Details: ${errorDetail(error)}`, { cause: error });
+}
+
 /** Transcribes PCM samples with the cached local Whisper pipeline. */
 export async function transcribeWithWhisper(
   input: unknown,
@@ -123,10 +158,7 @@ export async function transcribeWithWhisper(
       transcriber = await load(cacheDir);
     } catch (error) {
       if (signal?.aborted) throw abortError(signal);
-      throw new Error(
-        'Could not load local Whisper. The first run needs internet to download the model; please try again.',
-        { cause: error },
-      );
+      throw whisperLoadError(error);
     }
     const result = await transcriber(samples, {
       chunk_length_s: 30,
