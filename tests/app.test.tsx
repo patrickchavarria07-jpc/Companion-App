@@ -1147,11 +1147,16 @@ describe('App and SettingsView', () => {
     expect(container.querySelector('.agent-applied-note')?.textContent).toContain('Nothing was committed or pushed');
     expect(container.querySelector('.agent-worktree-note')?.textContent).toContain('applied to your selected checkout');
     expect(container.querySelector('.agent-actions button')?.textContent).toBe('Discard local workspace');
-    expect(textarea.readOnly).toBe(true);
-    expect(container.querySelector('.agent-conversation .message.assistant')?.textContent).toContain('applied to your selected repository as unstaged local edits');
-    expect(container.querySelector('.agent-conversation .message.assistant')?.textContent).toContain('Creating a PR is a separate GitHub workflow');
-    expect(container.querySelector('.agent-conversation .message.assistant')?.textContent).not.toContain('original repository remains unchanged');
+    expect(textarea.readOnly).toBe(false);
+    expect(container.querySelector('.agent-review-details')).toBeTruthy();
+    expect([...container.querySelectorAll<HTMLButtonElement>('.mode-switch button')]
+      .find(button => button.textContent === 'Chat')?.getAttribute('aria-pressed')).toBe('true');
     expect(buddyMock.agentCreatePullRequest).not.toHaveBeenCalled();
+
+    await act(async () => { setInputValue(textarea, 'Can you explain what changed?'); });
+    await act(async () => { container.querySelector<HTMLButtonElement>('.composer button[type="submit"]')!.click(); });
+    await flush();
+    expect(buddyMock.chat).toHaveBeenCalledOnce();
   });
 
   it('does not label unverified Agent edits as verified in the workspace review', async () => {
