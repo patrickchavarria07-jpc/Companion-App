@@ -69,6 +69,7 @@ export default function App() {
   const [agentMode, setAgentMode] = useState(false);
   const [agentRepository, setAgentRepository] = useState<AgentRepository | null>(null);
   const [agentMessages, setAgentMessages] = useState<ChatMessage[]>([]);
+  const [agentTranscriptReferenceOnly, setAgentTranscriptReferenceOnly] = useState(false);
   const [agentAnswer, setAgentAnswer] = useState('');
   const [agentTurnId, setAgentTurnId] = useState('');
   const [agentResult, setAgentResult] = useState<AgentTaskResult | null>(null);
@@ -288,6 +289,7 @@ export default function App() {
       if (switched) {
         setAgentResult(null);
         setAgentMessages([]);
+        setAgentTranscriptReferenceOnly(false);
         setAgentAnswer('');
         setAgentError('');
         setAgentProgress('');
@@ -494,10 +496,16 @@ export default function App() {
   function discardAgentWorkspace() {
     if (!agentResult) return;
     const id = agentResult.id;
+    const preserveTranscript = agentResult.readOnlySnapshot === true;
     void runAgentAction(async () => {
       await api.agentDiscard(id);
       setAgentResult(current => current?.id === id ? null : current);
-      setAgentMessages([]);
+      if (preserveTranscript) {
+        setAgentTranscriptReferenceOnly(true);
+      } else {
+        setAgentMessages([]);
+        setAgentTranscriptReferenceOnly(false);
+      }
       setAgentAnswer('');
       setAgentError('');
       setAgentProgress('');
@@ -779,6 +787,11 @@ export default function App() {
         onScroll={onScroll}
         hidden={view !== 'chat'}
       >
+        {agentTranscriptReferenceOnly && agentMode && (
+          <div className="notice agent-context-note" role="status">
+            Messages from the closed read-only inspection stay visible for reference but are not included in Agent context. Restate any details a new task needs.
+          </div>
+        )}
         {agentError && agentMode && <div role="alert" className="error agent-error">{agentError}</div>}
         <MessageList
           key={agentMode ? (agentTurnId || 'agent') : conversations.currentId}
@@ -834,7 +847,7 @@ export default function App() {
             <summary>
               <span>{agentResult?.readOnlySnapshot ? 'Read-only inspection' : agentResult ? 'Workspace review' : 'Repository scope'}</span>
               <small>{agentResult?.readOnlySnapshot
-                ? 'Current checkout · no changes'
+                ? 'Read-only · no Agent changes'
                 : agentResult
                   ? `${agentResult.changedFiles.length} files · ${agentResult.checks.length} checks${agentResult.pullRequest ? ` · PR #${agentResult.pullRequest.number}` : ''}`
                   : 'Isolated worktree'}</small>

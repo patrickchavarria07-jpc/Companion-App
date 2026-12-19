@@ -731,7 +731,7 @@ handle('buddy:agentDiscard', async id => {
       ? `Close the read-only inspection of ${task.repositoryName}?`
       : `Remove branch ${task.branch} and its isolated worktree?`,
     detail: task.readOnlySnapshot
-      ? 'This only clears the inspection transcript. Your checkout and uncommitted local edits remain untouched.'
+      ? 'This closes the read-only inspection but keeps the conversation visible for reference. Your checkout and uncommitted local edits remain untouched.'
       : task.appliedLocally
         ? 'This removes only the isolated Agent worktree and branch. Changes already applied to your selected repository remain as local edits.'
         : task.pullRequest && !task.merged

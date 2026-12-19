@@ -1155,10 +1155,27 @@ describe('App and SettingsView', () => {
     expect(vi.mocked(buddyMock.agentTask).mock.calls[0][0]).not.toBe(vi.mocked(buddyMock.agentTask).mock.calls[1][0]);
     expect(container.querySelector('.agent-branch')?.textContent).toContain('Read-only checkout');
     expect(container.querySelector('.agent-worktree-note')?.textContent).toContain('including uncommitted local edits');
+    expect(container.querySelector('.agent-review-details summary small')?.textContent).toContain('no Agent changes');
     expect(container.querySelector('.agent-actions button')?.textContent).toBe('Close inspection');
     expect([...container.querySelectorAll<HTMLButtonElement>('.agent-actions button')]
       .some(button => button.textContent === 'Apply changes locally' || button.textContent === 'Create PR')).toBe(false);
     expect(textarea.placeholder).toContain('read-only follow-up');
+
+    await act(async () => { container.querySelector<HTMLButtonElement>('.agent-actions button')!.click(); });
+    await flush();
+    expect(buddyMock.agentDiscard).toHaveBeenCalledWith('read-only-inspection');
+    expect(container.querySelector('.agent-result')).toBeNull();
+    expect(container.querySelectorAll('.agent-conversation .message.user')).toHaveLength(2);
+    expect(container.querySelectorAll('.agent-conversation .message.assistant')).toHaveLength(2);
+    expect(container.querySelector('.agent-context-note')?.textContent).toContain('stay visible for reference');
+    expect(container.querySelector('.composer button[type="submit"]')?.textContent).toContain('Run task');
+
+    await act(async () => { setInputValue(textarea, 'Now edit the README'); });
+    await act(async () => { container.querySelector<HTMLButtonElement>('.composer button[type="submit"]')!.click(); });
+    await flush();
+    expect(buddyMock.agentTask).toHaveBeenCalledTimes(3);
+    expect(vi.mocked(buddyMock.agentTask).mock.calls[2][0]).not.toBe(vi.mocked(buddyMock.agentTask).mock.calls[1][0]);
+    expect(container.querySelector('.agent-context-note')).toBeTruthy();
   });
 
   it('applies a reviewed Agent diff to the selected local checkout without creating a PR', async () => {
