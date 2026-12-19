@@ -18,7 +18,8 @@ beforeEach(() => {
     sending: false, copyingCapture: false, attaching: false, error: '', status: '', showJump: false,
     searchKeySource: 'saved', voiceEnabled: true, voiceAudio: null, voiceRecording: false, voiceStarting: false,
     voiceProcessing: false, agentMode: false, agentBusy: false, agentRepository: null,
-    canStartAgentTask: true, agentWorkspaceActive: false, agentWorkspaceAppliedLocally: false, hasMessages: false,
+    canStartAgentTask: true, agentWorkspaceActive: false, agentWorkspaceAppliedLocally: false,
+    agentWorkspaceReadOnlySnapshot: false, hasMessages: false,
     onDraft: vi.fn(), onJump: vi.fn(), onSend: vi.fn(), onAgentModeChange: vi.fn(),
     onChooseAgentRepository: vi.fn(), onAgentSend: vi.fn(), onVoiceStart: vi.fn(), onVoiceStop: vi.fn(),
     onVoiceCancel: vi.fn(), onRemoveVoice: vi.fn(), onStop: vi.fn(), onAttach: vi.fn(),
@@ -103,6 +104,16 @@ describe('unified composer', () => {
     expect(send().textContent).toContain('Applied locally');
     expect(input().placeholder).toContain('Commit or stash');
     expect(container.querySelector('.agent-scope-note')?.textContent).toContain('remain unstaged');
+
+    await render({
+      agentMode: true, agentWorkspaceActive: true, canStartAgentTask: true,
+      agentWorkspaceAppliedLocally: false, agentWorkspaceReadOnlySnapshot: true,
+      agentRepository: { name: 'Companion-App', path: '/work/Companion-App', branch: 'main' },
+    });
+    expect(input().readOnly).toBe(false);
+    expect(input().placeholder).toContain('read-only follow-up');
+    expect(container.querySelector('.agent-scope-note')?.textContent).toContain('including local edits');
+    expect(send().textContent).toContain('Continue task');
   });
 
   it('keeps normal chat inputs available in Agent mode and forwards web search with the task', async () => {

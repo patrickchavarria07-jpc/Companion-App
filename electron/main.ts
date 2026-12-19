@@ -557,14 +557,16 @@ handle('buddy:chooseAgentRepository', async workspaceId => {
       type: 'warning',
       title: 'Switch Agent repository?',
       message: `Switch to ${repository.name}?`,
-      detail: workspace.appliedLocally
-        ? `This removes the isolated worktree and branch ${workspace.branch} and clears this workspace's transcript. Changes already applied to the original repository remain in your checkout.`
-        : workspace.pullRequest
+      detail: workspace.readOnlySnapshot
+        ? 'This closes the read-only repository inspection and clears its transcript. The selected checkout and all local edits remain untouched.'
+        : workspace.appliedLocally
+          ? `This removes the isolated worktree and branch ${workspace.branch} and clears this workspace's transcript. Changes already applied to the original repository remain in your checkout.`
+          : workspace.pullRequest
           ? `This removes the local worktree and branch ${workspace.branch}, including uncommitted changes there, and clears this workspace's transcript from the panel. The original repository is untouched, and PR #${workspace.pullRequest.number} remains on GitHub.`
           : workspace.changedFiles.length > 0
             ? `Switching removes the local worktree and branch ${workspace.branch}, including any uncommitted changes there, and clears this workspace's transcript from the panel. To keep the changes in this checkout, cancel and apply them locally. Or create a pull request to publish them separately to GitHub.`
             : `Switching removes the local worktree and branch ${workspace.branch} and clears this workspace's transcript from the panel. The original repository is untouched.`,
-      buttons: ['Discard local workspace and switch', 'Cancel'],
+      buttons: [workspace.readOnlySnapshot ? 'Close inspection and switch' : 'Discard local workspace and switch', 'Cancel'],
       defaultId: 1,
       cancelId: 1,
       noLink: true,
@@ -656,6 +658,7 @@ handle('buddy:agentApplyLocally', async id => {
   if (!isRequestId(id)) throw new Error('Invalid Agent task ID.');
   const task = agentWorkspaces.getResult(id);
   if (!task) throw new Error('This Agent workspace is no longer available.');
+  if (task.readOnlySnapshot) throw new Error('This read-only inspection has no changes to apply.');
   if (task.appliedLocally) return task;
   if (task.pullRequest) throw new Error('This workspace already has a pull request. Merge it and update your checkout instead of applying the same changes twice.');
   if (!task.changedFiles.length) throw new Error('There are no verified worktree changes to apply.');
@@ -679,6 +682,7 @@ handle('buddy:agentCreatePullRequest', async id => {
   if (!isRequestId(id)) throw new Error('Invalid Agent task ID.');
   const task = agentWorkspaces.getResult(id);
   if (!task) throw new Error('This Agent workspace is no longer available.');
+  if (task.readOnlySnapshot) throw new Error('This read-only inspection has no changes to publish.');
   if (task.pullRequest) return task.pullRequest;
   const options: Electron.MessageBoxOptions = {
     type: 'warning',
@@ -722,14 +726,18 @@ handle('buddy:agentDiscard', async id => {
   if (!task) throw new Error('This Agent workspace is no longer available.');
   const options: Electron.MessageBoxOptions = {
     type: 'warning',
-    title: 'Discard this Agent workspace?',
-    message: `Remove branch ${task.branch} and its isolated worktree?`,
-    detail: task.appliedLocally
-      ? 'This removes only the isolated Agent worktree and branch. Changes already applied to your selected repository remain as local edits.'
-      : task.pullRequest && !task.merged
-        ? 'This removes the local worktree and branch, deleting any uncommitted local changes. The pull request and remote branch will remain on GitHub.'
-        : 'Any uncommitted changes in the Agent worktree will be deleted.',
-    buttons: ['Discard workspace', 'Cancel'],
+    title: task.readOnlySnapshot ? 'Close this repository inspection?' : 'Discard this Agent workspace?',
+    message: task.readOnlySnapshot
+      ? `Close the read-only inspection of ${task.repositoryName}?`
+      : `Remove branch ${task.branch} and its isolated worktree?`,
+    detail: task.readOnlySnapshot
+      ? 'This only clears the inspection transcript. Your checkout and uncommitted local edits remain untouched.'
+      : task.appliedLocally
+        ? 'This removes only the isolated Agent worktree and branch. Changes already applied to your selected repository remain as local edits.'
+        : task.pullRequest && !task.merged
+          ? 'This removes the local worktree and branch, deleting any uncommitted local changes. The pull request and remote branch will remain on GitHub.'
+          : 'Any uncommitted changes in the Agent worktree will be deleted.',
+    buttons: [task.readOnlySnapshot ? 'Close inspection' : 'Discard workspace', 'Cancel'],
     defaultId: 1,
     cancelId: 1,
     noLink: true,

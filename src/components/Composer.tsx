@@ -52,6 +52,7 @@ export function Composer(props: {
   canStartAgentTask: boolean;
   agentWorkspaceActive: boolean;
   agentWorkspaceAppliedLocally: boolean;
+  agentWorkspaceReadOnlySnapshot: boolean;
   hasMessages: boolean;
   onJump: () => void;
   onSend: (text: string, search: boolean, audio?: AudioPayload) => void;
@@ -75,7 +76,7 @@ export function Composer(props: {
   const {
     hidden, draft, onDraft, files, images, busy, sending, copyingCapture, attaching, error, status, showJump, searchKeySource,
     voiceEnabled, voiceAudio, voiceRecording, voiceStarting, voiceProcessing,
-    agentMode, agentBusy, agentRepository, canStartAgentTask, agentWorkspaceActive, agentWorkspaceAppliedLocally, hasMessages,
+    agentMode, agentBusy, agentRepository, canStartAgentTask, agentWorkspaceActive, agentWorkspaceAppliedLocally, agentWorkspaceReadOnlySnapshot, hasMessages,
     onJump, onSend, onAgentModeChange, onChooseAgentRepository, onAgentSend,
     onVoiceStart, onVoiceStop, onVoiceCancel, onRemoveVoice, onStop, onAttach, onRemoveFile, onRemoveImage,
     onClipboard, onCapture, onCaptureAction, onExport, onNewChat,
@@ -92,7 +93,7 @@ export function Composer(props: {
   const agentSubmitTitle = !agentWorkspaceActive
     ? 'Run task in the selected repository'
     : canStartAgentTask
-      ? 'Continue in the current isolated workspace'
+      ? agentWorkspaceReadOnlySnapshot ? 'Continue the read-only inspection of the current checkout' : 'Continue in the current isolated workspace'
       : agentWorkspaceAppliedLocally
         ? 'Changes are in your selected checkout as unstaged local edits'
         : 'Discard the local workspace before starting a new task';
@@ -229,9 +230,11 @@ export function Composer(props: {
           <div className="agent-scope-note">
             {!agentWorkspaceActive
               ? 'Only this repository is in scope. Relevant code and approved check output may be sent to your selected model; running checks requires approval.'
-              : canStartAgentTask
-                ? 'Follow-ups stay in this isolated workspace. Switch repository to choose another; Agila will ask before removing this local workspace.'
-                : agentWorkspaceAppliedLocally
+              : agentWorkspaceReadOnlySnapshot
+                ? 'Read-only follow-ups inspect the current checkout, including local edits. Close this inspection, then commit or stash before starting an Agent edit.'
+                : canStartAgentTask
+                  ? 'Follow-ups stay in this isolated workspace. Switch repository to choose another; Agila will ask before removing this local workspace.'
+                  : agentWorkspaceAppliedLocally
                   ? 'Changes are applied locally and remain unstaged. Commit or stash them before starting another Agent workspace.'
                   : 'A pull request already exists. Switching removes only this local worktree; the pull request stays on GitHub.'}
           </div>
@@ -243,7 +246,8 @@ export function Composer(props: {
           rows={2}
           placeholder={agentWorkspaceLocked
             ? agentWorkspaceAppliedLocally ? 'Commit or stash local changes, then discard this workspace…' : 'Discard the local workspace to start a new task…'
-            : agentMode && agentWorkspaceActive ? 'Describe a follow-up task for this workspace…'
+            : agentMode && agentWorkspaceActive
+              ? agentWorkspaceReadOnlySnapshot ? 'Ask a read-only follow-up about this checkout…' : 'Describe a follow-up task for this workspace…'
               : agentMode ? 'Describe a task for this repository…'
                 : voiceAudio ? 'Add a note to your voice message…'
                   : images.length ? 'Ask about the image… (or just press Send)' : 'Message Agila…'}

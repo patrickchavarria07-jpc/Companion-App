@@ -1104,6 +1104,7 @@ describe('App and SettingsView', () => {
       message: { role: 'user', content: 'Add a regression test for the helper' },
       search: false,
     }), expect.any(String));
+    await act(async () => { await new Promise(resolve => setTimeout(resolve, 500)); });
     expect(container.querySelector('.agent-task')?.textContent).toContain('Add a regression test');
     expect(container.querySelectorAll('.agent-conversation .message.user')).toHaveLength(2);
     expect(container.querySelectorAll('.agent-conversation .message.assistant')).toHaveLength(2);
@@ -1121,6 +1122,43 @@ describe('App and SettingsView', () => {
     expect(container.querySelector('.agent-pr-card')?.textContent).toContain('PR #101 merged');
     await act(async () => container.querySelector<HTMLButtonElement>('button[aria-label="Quit"]')!.click());
     expect(container.querySelector('.confirm-bar')?.textContent).toContain('Agent PR #101 remains on GitHub');
+  });
+
+  it('recovers from a dirty-checkout edit refusal with a fresh read-only inspection', async () => {
+    vi.mocked(buddyMock.agentTask).mockRejectedValueOnce(new Error('The selected repository has uncommitted changes.'));
+    vi.mocked(buddyMock.agentTask).mockResolvedValueOnce({
+      id: 'read-only-inspection', repositoryName: 'Companion-App', task: 'What is in the repo?',
+      reply: 'The repository contains a README and source files.', summary: 'Repository overview.', branch: 'main',
+      changedFiles: [], diff: '', checks: [], readOnlySnapshot: true,
+    });
+    await renderOpenedApp();
+    await act(async () => {
+      [...container.querySelectorAll<HTMLButtonElement>('.mode-switch button')]
+        .find(button => button.textContent === 'Agent')!.click();
+    });
+    await act(async () => container.querySelector<HTMLButtonElement>('.agent-repository')!.click());
+    await flush();
+    const textarea = container.querySelector<HTMLTextAreaElement>('textarea[aria-label="Your message"]')!;
+    await act(async () => { setInputValue(textarea, 'Add a README section'); });
+    await act(async () => { container.querySelector<HTMLButtonElement>('.composer button[type="submit"]')!.click(); });
+    await flush();
+
+    expect(container.querySelector('.agent-conversation .message.assistant')?.textContent).toContain('uncommitted changes');
+    expect(container.querySelector('.composer button[type="submit"]')?.textContent).toContain('Run task');
+    expect(container.querySelector('button[aria-label="Retry Agent task"]')).toBeNull();
+
+    await act(async () => { setInputValue(textarea, 'What is in the repo?'); });
+    await act(async () => { container.querySelector<HTMLButtonElement>('.composer button[type="submit"]')!.click(); });
+    await flush();
+
+    expect(buddyMock.agentTask).toHaveBeenCalledTimes(2);
+    expect(vi.mocked(buddyMock.agentTask).mock.calls[0][0]).not.toBe(vi.mocked(buddyMock.agentTask).mock.calls[1][0]);
+    expect(container.querySelector('.agent-branch')?.textContent).toContain('Read-only checkout');
+    expect(container.querySelector('.agent-worktree-note')?.textContent).toContain('including uncommitted local edits');
+    expect(container.querySelector('.agent-actions button')?.textContent).toBe('Close inspection');
+    expect([...container.querySelectorAll<HTMLButtonElement>('.agent-actions button')]
+      .some(button => button.textContent === 'Apply changes locally' || button.textContent === 'Create PR')).toBe(false);
+    expect(textarea.placeholder).toContain('read-only follow-up');
   });
 
   it('applies a reviewed Agent diff to the selected local checkout without creating a PR', async () => {

@@ -384,9 +384,11 @@ export default function App() {
       const result = retry
         ? await api.agentTask(id, input, runId, true)
         : await api.agentTask(id, input, runId);
-      const changesNote = result.appliedLocally
-        ? 'The verified changes are now applied to your selected repository as unstaged local edits.'
-        : result.verificationWarning
+      const changesNote = result.readOnlySnapshot
+        ? 'Read-only inspection of your selected checkout, including its uncommitted local edits. No files were changed.'
+        : result.appliedLocally
+          ? 'The verified changes are now applied to your selected repository as unstaged local edits.'
+          : result.verificationWarning
           ? result.verificationWarning
           : result.changedFiles.length
             ? `Verified in the isolated Agent worktree: ${result.changedFiles.slice(0, 5).join(', ')}${result.changedFiles.length > 5 ? ', and more' : ''}. The selected checkout stays unchanged until you apply locally. Creating a PR is a separate GitHub workflow and does not update this checkout.`
@@ -407,6 +409,11 @@ export default function App() {
       setStatus('');
       return result;
     } catch (err) {
+      if (!agentResult && /selected repository has uncommitted changes/i.test(errorText(err))) {
+        agentTaskId.current = '';
+        agentRunId.current = '';
+        setAgentTurnId('');
+      }
       setAgentMessages(current => [...current, {
         id: crypto.randomUUID(), role: 'assistant', content: `The Agent request failed. ${errorText(err)}`,
       }]);
@@ -707,9 +714,11 @@ export default function App() {
       {confirmQuit && (
         <div className="confirm-bar" role="alert">
           <span>{agentResult
-            ? `Quit ${appName}? Chats are saved. ${agentResult.pullRequest
-              ? `Agent PR #${agentResult.pullRequest.number} remains on GitHub, but its local review will not be restored after restart.`
-              : `The Agent workspace on ${agentResult.branch} is unpublished; its local review will not be restored after restart.`}`
+            ? `Quit ${appName}? Chats are saved. ${agentResult.readOnlySnapshot
+              ? 'This read-only inspection will not be restored after restart; your checkout and local edits remain untouched.'
+              : agentResult.pullRequest
+                ? `Agent PR #${agentResult.pullRequest.number} remains on GitHub, but its local review will not be restored after restart.`
+                : `The Agent workspace on ${agentResult.branch} is unpublished; its local review will not be restored after restart.`}`
             : `Quit ${appName}? Your chats are saved; attached documents will need re-attaching.`}</span>
           <div className="confirm-actions">
             <button type="button" className="secondary" onClick={() => { cancelVoice(); setConfirmQuit(false); api.hide(); }}>Hide to tray</button>
@@ -816,16 +825,19 @@ export default function App() {
           onCopyError={() => setError('Could not copy to the clipboard.')}
           assistantLabel={agentMode ? 'Agila Agent' : appName}
           showActions={!agentMode}
-          showAgentRetry={agentMode && !agentResult?.pullRequest && !agentResult?.appliedLocally}
+          showAgentRetry={agentMode && !agentResult?.pullRequest && !agentResult?.appliedLocally
+            && !/^The Agent request failed\.\s+(?:The selected repository has uncommitted changes|This workspace is a read-only inspection)/i.test(agentMessages.at(-1)?.content ?? '')}
           showCopy={agentMode}
         />
         {(agentMode || agentResult?.appliedLocally) && agentRepository && (
           <details className="agent-review-details">
             <summary>
-              <span>{agentResult ? 'Workspace review' : 'Repository scope'}</span>
-              <small>{agentResult
-                ? `${agentResult.changedFiles.length} files · ${agentResult.checks.length} checks${agentResult.pullRequest ? ` · PR #${agentResult.pullRequest.number}` : ''}`
-                : 'Isolated worktree'}</small>
+              <span>{agentResult?.readOnlySnapshot ? 'Read-only inspection' : agentResult ? 'Workspace review' : 'Repository scope'}</span>
+              <small>{agentResult?.readOnlySnapshot
+                ? 'Current checkout · no changes'
+                : agentResult
+                  ? `${agentResult.changedFiles.length} files · ${agentResult.checks.length} checks${agentResult.pullRequest ? ` · PR #${agentResult.pullRequest.number}` : ''}`
+                  : 'Isolated worktree'}</small>
             </summary>
             <AgentWorkspace
               repository={agentRepository}
@@ -869,6 +881,7 @@ export default function App() {
         canStartAgentTask={!agentResult?.pullRequest && !agentResult?.appliedLocally}
         agentWorkspaceActive={Boolean(agentResult || (agentTaskId.current && agentMessages.length))}
         agentWorkspaceAppliedLocally={Boolean(agentResult?.appliedLocally)}
+        agentWorkspaceReadOnlySnapshot={Boolean(agentResult?.readOnlySnapshot)}
         hasMessages={!agentMode && chat.messages.length > 0}
         onJump={jumpToLatest}
         onSend={send}
