@@ -96,12 +96,22 @@ export default function App() {
     setView('chat');
   });
   const conversations = useConversations({
+    mode: 'chat',
     messages: chat.messages,
     sending: chat.sending,
     files: attachments.files,
     replaceMessages: chat.replace,
     onError: setError,
   });
+  const agentConversations = useConversations({
+    mode: 'agent',
+    messages: agentMessages,
+    sending: agentBusy,
+    files: attachments.files,
+    replaceMessages: setAgentMessages,
+    onError: setAgentError,
+  });
+  const activeConversations = agentMode ? agentConversations : conversations;
   const busy = activity.busy || !conversations.ready;
   const {
     recording: voiceRecording,
@@ -625,18 +635,18 @@ export default function App() {
   }
 
   async function newChat() {
-    if (!conversations.ready) return;
+    if (!activeConversations.ready) return;
     await runExclusive(async () => {
-      await conversations.newChat();
+      await activeConversations.newChat();
       resetTurnState();
       setView('chat');
     });
   }
 
   async function openConversation(id: string) {
-    if (!conversations.ready) return;
+    if (!activeConversations.ready) return;
     await runExclusive(async () => {
-      if (await conversations.open(id)) {
+      if (await activeConversations.open(id)) {
         resetTurnState();
         jumpToLatest();
         setView('chat');
@@ -757,13 +767,13 @@ export default function App() {
 
       {view === 'chats' && (
         <ConversationList
-          conversations={conversations.list}
-          currentId={conversations.currentId}
+          conversations={activeConversations.list}
+          currentId={activeConversations.currentId}
           busy={busy}
           onOpen={id => void openConversation(id)}
           onNew={() => void newChat()}
-          onRename={(id, title) => void runExclusive(() => conversations.rename(id, title))}
-          onDelete={id => void runExclusive(() => conversations.remove(id))}
+          onRename={(id, title) => void runExclusive(() => activeConversations.rename(id, title))}
+          onDelete={id => void runExclusive(() => activeConversations.remove(id))}
         />
       )}
       {view === 'chats' && error && <div role="alert" className="error">{error}</div>}

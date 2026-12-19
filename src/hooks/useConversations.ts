@@ -16,10 +16,11 @@ const fresh = (): Current => ({ id: crypto.randomUUID(), createdAt: Date.now(), 
 const signatureOf = (conversation: Conversation) =>
   JSON.stringify([conversation.id, conversation.title, conversation.messages, conversation.attachments]);
 
-function build(current: Current, messages: ChatMessage[], restored: HistoryAttachment[] = []): Conversation {
+function build(current: Current, messages: ChatMessage[], restored: HistoryAttachment[] = [], mode: 'chat' | 'agent' = 'chat'): Conversation {
   return {
     version: 2,
     id: current.id,
+    mode,
     title: current.title || conversationTitle(messages),
     createdAt: current.createdAt,
     savedAt: Date.now(),
@@ -39,20 +40,21 @@ function upsert(list: ConversationSummary[], summary: ConversationSummary) {
  * Older conversations can also have document reminders without a message association.
  */
 export function useConversations(options: {
+  mode?: 'chat' | 'agent';
   messages: ChatMessage[];
   sending: boolean;
   files: Attachment[];
   replaceMessages: (messages: ChatMessage[]) => void;
   onError: (message: string) => void;
 }) {
-  const { messages, sending, files, replaceMessages, onError } = options;
+  const { mode = 'chat', messages, sending, files, replaceMessages, onError } = options;
   const [list, setList] = useState<ConversationSummary[]>([]);
   const [current, setCurrent] = useState<Current>(fresh);
   const [hydrated, setHydrated] = useState(false);
   const [restored, setRestored] = useState<HistoryAttachment[]>([]);
   const [dismissedMissing, setDismissedMissing] = useState(false);
 
-  const conversation = useMemo(() => build(current, messages, restored), [current, messages, restored]);
+  const conversation = useMemo(() => build(current, messages, restored, mode), [current, messages, restored, mode]);
   const latest = useRef(conversation);
   const savedSignature = useRef('');
   const writes = useRef(Promise.resolve());
@@ -257,9 +259,14 @@ export function useConversations(options: {
   messages.forEach(message => message.documents?.forEach(file => attachedNames.add(file.name)));
   const missing = restored.filter(item => !attachedNames.has(item.name));
 
+  const filteredList = useMemo(
+    () => list.filter(item => (item.mode ?? 'chat') === mode),
+    [list, mode],
+  );
+
   return {
     ready: hydrated,
-    list,
+    list: filteredList,
     currentId: current.id,
     title: conversation.title,
     missing: dismissedMissing ? [] : missing,
