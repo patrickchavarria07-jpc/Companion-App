@@ -848,7 +848,7 @@ export default function App() {
             && !/^The Agent request failed\.\s+(?:The selected repository has uncommitted changes|This workspace is a read-only inspection)/i.test(agentMessages.at(-1)?.content ?? '')}
           showCopy={agentMode}
         />
-        {(agentMode || agentResult?.appliedLocally) && agentRepository && (
+        {agentMode && agentRepository && (
           <details className="agent-review-details">
             <summary>
               <span>{agentResult?.readOnlySnapshot ? 'Read-only inspection' : agentResult ? 'Workspace review' : 'Repository scope'}</span>
