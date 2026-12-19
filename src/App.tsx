@@ -311,6 +311,10 @@ export default function App() {
       setAgentError('This Agent workspace already has a pull request. Switch repositories or discard the local workspace before starting another task; the pull request remains on GitHub.');
       return undefined;
     }
+    if (agentResult?.appliedLocally) {
+      setAgentError('These changes are already in your selected repository as local edits. Commit or stash them, then discard this workspace before starting another Agent task.');
+      return undefined;
+    }
     if (pending.current) return undefined;
 
     const audio = runOptions.media && 'audio' in runOptions.media
@@ -380,11 +384,13 @@ export default function App() {
       const result = retry
         ? await api.agentTask(id, input, runId, true)
         : await api.agentTask(id, input, runId);
-      const changesNote = result.verificationWarning
-        ? result.verificationWarning
-        : result.changedFiles.length
-          ? `Verified in the isolated Agent worktree: ${result.changedFiles.slice(0, 5).join(', ')}${result.changedFiles.length > 5 ? ', and more' : ''}. The original repository remains unchanged until you publish and merge the reviewed work.`
-          : '';
+      const changesNote = result.appliedLocally
+        ? 'The verified changes are now applied to your selected repository as unstaged local edits.'
+        : result.verificationWarning
+          ? result.verificationWarning
+          : result.changedFiles.length
+            ? `Verified in the isolated Agent worktree: ${result.changedFiles.slice(0, 5).join(', ')}${result.changedFiles.length > 5 ? ', and more' : ''}. The selected checkout stays unchanged until you apply locally. Creating a PR is a separate GitHub workflow and does not update this checkout.`
+            : '';
       const reply = [result.reply.trim(), result.error, changesNote].filter(Boolean).join('\n\n')
         || 'The coding task finished. Review the workspace panel for changes and checks.';
       setAgentMessages(current => [...current, {
@@ -434,8 +440,32 @@ export default function App() {
     });
   }
 
+  function applyAgentChangesLocally() {
+    if (!agentResult || agentResult.appliedLocally || agentResult.pullRequest) return;
+    const id = agentResult.id;
+    void runAgentAction(async () => {
+      const result = await api.agentApplyLocally(id);
+      if (!result) return;
+      setAgentResult(current => current?.id === id ? result : current);
+      setAgentMessages(current => {
+        let lastAssistant = -1;
+        current.forEach((message, index) => { if (message.role === 'assistant') lastAssistant = index; });
+        if (lastAssistant < 0) return current;
+        return current.map((message, index) => index === lastAssistant
+          ? {
+            ...message,
+            content: message.content.replace(
+              'The selected checkout stays unchanged until you apply locally. Creating a PR is a separate GitHub workflow and does not update this checkout.',
+              'The verified changes are now applied to your selected repository as unstaged local edits. Creating a PR is a separate GitHub workflow and does not update this checkout.',
+            ),
+          }
+          : message);
+      });
+    });
+  }
+
   function createAgentPullRequest() {
-    if (!agentResult) return;
+    if (!agentResult || agentResult.appliedLocally) return;
     const id = agentResult.id;
     void runAgentAction(async () => {
       const pullRequest = await api.agentCreatePullRequest(id);
@@ -472,8 +502,8 @@ export default function App() {
     const { payload } = image;
     if (!conversations.ready || !payload || pending.current) return;
     if (agentMode) {
-      if (!agentRepository || agentResult?.pullRequest) {
-        setAgentError('Choose a repository and clear any existing pull request before using Eagle Eye actions in Agent mode.');
+      if (!agentRepository || agentResult?.pullRequest || agentResult?.appliedLocally) {
+        setAgentError('Choose a repository and clear any existing pull request or applied workspace before using Eagle Eye actions in Agent mode.');
         return;
       }
       const selected = action === 'copy' ? image : attachments.detachImage(image.id);
@@ -784,7 +814,7 @@ export default function App() {
           onCopyError={() => setError('Could not copy to the clipboard.')}
           assistantLabel={agentMode ? 'Agila Agent' : appName}
           showActions={!agentMode}
-          showAgentRetry={agentMode && !agentResult?.pullRequest}
+          showAgentRetry={agentMode && !agentResult?.pullRequest && !agentResult?.appliedLocally}
           showCopy={agentMode}
         />
         {agentMode && agentRepository && (
@@ -801,6 +831,7 @@ export default function App() {
               busy={busy || agentBusy}
               status={agentProgress}
               error=""
+              onApplyLocally={applyAgentChangesLocally}
               onCreatePullRequest={createAgentPullRequest}
               onMergePullRequest={mergeAgentPullRequest}
               onDiscard={discardAgentWorkspace}
@@ -833,8 +864,9 @@ export default function App() {
         agentMode={agentMode}
         agentBusy={agentBusy}
         agentRepository={agentRepository}
-        canStartAgentTask={!agentResult?.pullRequest}
+        canStartAgentTask={!agentResult?.pullRequest && !agentResult?.appliedLocally}
         agentWorkspaceActive={Boolean(agentResult || (agentTaskId.current && agentMessages.length))}
+        agentWorkspaceAppliedLocally={Boolean(agentResult?.appliedLocally)}
         hasMessages={!agentMode && chat.messages.length > 0}
         onJump={jumpToLatest}
         onSend={send}

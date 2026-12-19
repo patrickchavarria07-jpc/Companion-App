@@ -106,6 +106,11 @@ const buddyMock: Buddy = {
       checks: [{ script: 'typecheck', status: 'passed' as const, output: 'Found no type errors.' }],
     };
   }),
+  agentApplyLocally: vi.fn(async (id: string) => ({
+    id, repositoryName: 'Companion-App', task: 'Add 2 at the beginning of README.md', reply: 'Updated the requested code.',
+    summary: 'Updated the requested code.', branch: 'agila/agent-test', changedFiles: ['src/example.ts'],
+    diff: 'diff --git a/src/example.ts b/src/example.ts', checks: [], appliedLocally: true,
+  })),
   agentCreatePullRequest: vi.fn(async () => ({ number: 101, url: 'https://github.com/example/repo/pull/101', title: 'Agent task' })),
   agentMergePullRequest: vi.fn(async () => {}),
   agentDiscard: vi.fn(async () => {}),
@@ -1116,6 +1121,37 @@ describe('App and SettingsView', () => {
     expect(container.querySelector('.agent-pr-card')?.textContent).toContain('PR #101 merged');
     await act(async () => container.querySelector<HTMLButtonElement>('button[aria-label="Quit"]')!.click());
     expect(container.querySelector('.confirm-bar')?.textContent).toContain('Agent PR #101 remains on GitHub');
+  });
+
+  it('applies a reviewed Agent diff to the selected local checkout without creating a PR', async () => {
+    await renderOpenedApp();
+    await act(async () => {
+      [...container.querySelectorAll<HTMLButtonElement>('.mode-switch button')]
+        .find(button => button.textContent === 'Agent')!.click();
+    });
+    await act(async () => container.querySelector<HTMLButtonElement>('.agent-repository')!.click());
+    await flush();
+    const textarea = container.querySelector<HTMLTextAreaElement>('textarea[aria-label="Your message"]')!;
+    await act(async () => { setInputValue(textarea, 'Add 2 at the beginning of README.md'); });
+    await act(async () => { container.querySelector<HTMLButtonElement>('.composer button[type="submit"]')!.click(); });
+    await flush();
+
+    const applyButton = [...container.querySelectorAll<HTMLButtonElement>('.agent-actions button')]
+      .find(button => button.textContent === 'Apply changes locally')!;
+    expect(applyButton).toBeTruthy();
+    await act(async () => applyButton.click());
+    await flush();
+
+    expect(buddyMock.agentApplyLocally).toHaveBeenCalledOnce();
+    expect(buddyMock.agentApplyLocally).toHaveBeenCalledWith(vi.mocked(buddyMock.agentTask).mock.calls[0][0]);
+    expect(container.querySelector('.agent-applied-note')?.textContent).toContain('Nothing was committed or pushed');
+    expect(container.querySelector('.agent-worktree-note')?.textContent).toContain('applied to your selected checkout');
+    expect(container.querySelector('.agent-actions button')?.textContent).toBe('Discard local workspace');
+    expect(textarea.readOnly).toBe(true);
+    expect(container.querySelector('.agent-conversation .message.assistant')?.textContent).toContain('applied to your selected repository as unstaged local edits');
+    expect(container.querySelector('.agent-conversation .message.assistant')?.textContent).toContain('Creating a PR is a separate GitHub workflow');
+    expect(container.querySelector('.agent-conversation .message.assistant')?.textContent).not.toContain('original repository remains unchanged');
+    expect(buddyMock.agentCreatePullRequest).not.toHaveBeenCalled();
   });
 
   it('does not label unverified Agent edits as verified in the workspace review', async () => {

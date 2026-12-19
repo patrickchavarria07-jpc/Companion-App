@@ -131,6 +131,8 @@ type AgentWorkspace = {
   repository: AgentRepository;
   path: string;
   branch: string;
+  baseCommit: string;
+  appliedLocally?: boolean;
   task: string;
   reply: string;
   summary: string;
@@ -419,6 +421,7 @@ export class AgentWorkspaceManager {
     if (message.role !== 'user' || !message.content.trim()) throw new Error('Provide a user message to the coding Agent.');
     const existing = this.workspaces.get(id);
     if (existing?.pullRequest) throw new Error('This Agent workspace already has a pull request. Discard the local workspace before starting another task.');
+    if (existing?.appliedLocally) throw new Error('These changes are already applied to the selected repository. Commit or stash them, then discard this Agent workspace before starting another task.');
     if (!existing && this.workspaces.size >= 4) throw new Error('Clean up an older agent workspace before starting another task.');
 
     onProgress(id, 'Checking the selected Git repository…');
@@ -449,7 +452,8 @@ export class AgentWorkspaceManager {
     }
 
     const workspace: AgentWorkspace = {
-      id, turnId, repository: { ...repository, path: repoRoot }, path: worktreePath, branch, task: task.trim(), reply: '',
+      id, turnId, repository: { ...repository, path: repoRoot }, path: worktreePath, branch,
+      baseCommit: base.trim(), task: task.trim(), reply: '',
       summary: '', history: [], changedFiles: [], diff: '', diffFingerprint: '', checks: [],
     };
     this.workspaces.set(id, workspace);
@@ -558,9 +562,49 @@ export class AgentWorkspaceManager {
     return workspace ? this.toResult(workspace) : undefined;
   }
 
+  async applyChangesLocally(id: string): Promise<AgentTaskResult> {
+    const workspace = this.requireWorkspace(id);
+    if (workspace.appliedLocally) return this.toResult(workspace);
+    if (workspace.pullRequest) throw new Error('This workspace already has a pull request. Merge it and update your checkout instead of applying the same changes twice.');
+
+    await this.refreshReview(workspace);
+    if (!workspace.changedFiles.length) throw new Error('There are no verified worktree changes to apply.');
+    const sensitive = workspace.changedFiles.find(sensitivePath);
+    if (sensitive) throw new Error('Applying is blocked because the change includes a sensitive file path.');
+
+    const repositoryPath = await realpath(workspace.repository.path);
+    const { stdout: currentHead } = await this.git(['rev-parse', 'HEAD'], repositoryPath);
+    if (currentHead.trim() !== workspace.baseCommit) {
+      throw new Error('The selected repository has moved on since this Agent workspace started. Review the diff and start a fresh workspace before applying.');
+    }
+    const { stdout: originalStatus } = await this.git(['status', '--porcelain=v1', '--untracked-files=all'], repositoryPath);
+    if (originalStatus.trim()) {
+      throw new Error('The selected repository has uncommitted changes. Commit or stash them before applying; no Agent changes were copied.');
+    }
+
+    const { stdout: patch } = await this.git(
+      ['diff', '--binary', '--no-ext-diff', '--no-textconv', workspace.baseCommit, '--'],
+      workspace.path,
+      { maxBuffer: 50_000_000 },
+    );
+    if (!patch.trim()) throw new Error('There is no patch to apply from this Agent worktree.');
+
+    const patchPath = join(this.workspacesDirectory, `apply-${randomUUID()}.patch`);
+    await writeFile(patchPath, patch, { encoding: 'utf8', mode: 0o600, flag: 'wx' });
+    try {
+      await this.git(['apply', '--binary', '--check', patchPath], repositoryPath);
+      await this.git(['apply', '--binary', patchPath], repositoryPath);
+    } finally {
+      await rm(patchPath, { force: true }).catch(() => {});
+    }
+    workspace.appliedLocally = true;
+    return this.toResult(workspace);
+  }
+
   async createPullRequest(id: string): Promise<AgentPullRequest> {
     const workspace = this.requireWorkspace(id);
     if (workspace.pullRequest) return workspace.pullRequest;
+    if (workspace.appliedLocally) throw new Error('These changes are already in your selected repository. Commit them locally instead of publishing the same diff as a pull request.');
     await this.refreshReview(workspace);
     if (!workspace.changedFiles.length) throw new Error('There are no changes to publish. Ask the agent to make a change first.');
     const sensitive = workspace.changedFiles.find(sensitivePath);
@@ -734,6 +778,7 @@ export class AgentWorkspaceManager {
       checks: workspace.checks.map(check => ({ ...check })),
       ...(workspace.sources?.length ? { sources: workspace.sources.map(source => ({ ...source })) } : {}),
       ...(workspace.verificationWarning ? { verificationWarning: workspace.verificationWarning } : {}),
+      ...(workspace.appliedLocally ? { appliedLocally: true } : {}),
       ...(workspace.error ? { error: workspace.error } : {}),
       ...(workspace.pullRequest ? { pullRequest: workspace.pullRequest } : {}),
       ...(workspace.merged ? { merged: true } : {}),

@@ -6,11 +6,12 @@ export function AgentWorkspace(props: {
   busy: boolean;
   status: string;
   error: string;
+  onApplyLocally: () => void;
   onCreatePullRequest: () => void;
   onMergePullRequest: () => void;
   onDiscard: () => void;
 }) {
-  const { repository, result, busy, status, error, onCreatePullRequest, onMergePullRequest, onDiscard } = props;
+  const { repository, result, busy, status, error, onApplyLocally, onCreatePullRequest, onMergePullRequest, onDiscard } = props;
   const checkLabels = { passed: 'Passed', failed: 'Failed', blocked: 'Not run', declined: 'Declined', cancelled: 'Cancelled' } as const;
 
   return (
@@ -27,7 +28,7 @@ export function AgentWorkspace(props: {
         <div className="agent-empty">
           <h2>Start with a repository</h2>
           <p>Choose a local Git repository above. Agila works in an isolated branch and only reads files from that repository.</p>
-          <p>Relevant code and approved check output may be sent to your configured model provider. Project checks require your approval; publishing and merging are separate actions.</p>
+          <p>Relevant code and approved check output may be sent to your configured model provider. Project checks require your approval. Applying locally is separate from publishing or merging on GitHub.</p>
         </div>
       ) : null}
 
@@ -35,7 +36,7 @@ export function AgentWorkspace(props: {
         <div className="agent-repo-card">
           <strong>{repository.name}</strong>
           <code title={repository.path}>{repository.path}</code>
-          <p>Agent changes stay in a separate Git worktree until you review and publish them.</p>
+          <p>Agent changes stay in a separate Git worktree until you review them and choose whether to apply locally or publish them to GitHub.</p>
         </div>
       )}
 
@@ -53,10 +54,13 @@ export function AgentWorkspace(props: {
           <p className="agent-task">{result.task}</p>
           <div className="agent-branch">Branch <code>{result.branch}</code> · {result.repositoryName}</div>
           <p className="agent-worktree-note">
-            {result.changedFiles.length
-              ? 'The files listed below are present in this isolated worktree; the original repository stays unchanged until you publish and merge the reviewed work.'
-              : 'No file changes are verified in this isolated worktree; the original repository stays unchanged.'}
+            {result.appliedLocally
+              ? 'Changes are now applied to your selected checkout as unstaged local edits; this isolated worktree remains separate.'
+              : result.changedFiles.length
+                ? 'The files listed below are present in this isolated worktree; the selected checkout stays unchanged until you apply them locally. A PR is a separate GitHub workflow and does not update this checkout.'
+                : 'No file changes are verified in this isolated worktree; the original repository stays unchanged.'}
           </p>
+          {result.appliedLocally && <p className="agent-applied-note" role="status">Applied locally. Nothing was committed or pushed.</p>}
           {result.error && <div className="error agent-error" role="alert">{result.error}</div>}
           {result.verificationWarning && <p className="agent-verification-warning" role="status">{result.verificationWarning}</p>}
           <div className="agent-changes">
@@ -92,8 +96,11 @@ export function AgentWorkspace(props: {
             </div>
           )}
           <div className="agent-actions">
-            {!result.pullRequest && result.changedFiles.length > 0 && (
-              <button type="button" className="primary" disabled={busy} onClick={onCreatePullRequest}>Create PR</button>
+            {!result.pullRequest && !result.appliedLocally && result.changedFiles.length > 0 && (
+              <button type="button" className="primary" disabled={busy} onClick={onApplyLocally}>Apply changes locally</button>
+            )}
+            {!result.pullRequest && !result.appliedLocally && result.changedFiles.length > 0 && (
+              <button type="button" className="secondary" disabled={busy} onClick={onCreatePullRequest}>Create PR</button>
             )}
             {result.pullRequest && !result.merged && (
               <button type="button" className="primary" disabled={busy} onClick={onMergePullRequest}>Merge PR #{result.pullRequest.number}</button>
@@ -102,7 +109,7 @@ export function AgentWorkspace(props: {
               Discard local workspace
             </button>
           </div>
-          <p className="agent-discard-help">Discarding removes only this isolated worktree and its local branch, not your original repository. An open pull request stays on GitHub. Use Switch in the composer to choose another repository.</p>
+          <p className="agent-discard-help">Discarding removes only this isolated worktree and its local branch; applied changes in your selected checkout are kept. An open pull request stays on GitHub. Use Switch in the composer to choose another repository.</p>
           {result.pullRequest && !result.merged && <p className="agent-caution">Review the pull request and its checks before merging. Discarding here only removes the local workspace; the open PR stays on GitHub.</p>}
         </div>
       )}

@@ -18,7 +18,7 @@ beforeEach(() => {
     sending: false, copyingCapture: false, attaching: false, error: '', status: '', showJump: false,
     searchKeySource: 'saved', voiceEnabled: true, voiceAudio: null, voiceRecording: false, voiceStarting: false,
     voiceProcessing: false, agentMode: false, agentBusy: false, agentRepository: null,
-    canStartAgentTask: true, agentWorkspaceActive: false, hasMessages: false,
+    canStartAgentTask: true, agentWorkspaceActive: false, agentWorkspaceAppliedLocally: false, hasMessages: false,
     onDraft: vi.fn(), onJump: vi.fn(), onSend: vi.fn(), onAgentModeChange: vi.fn(),
     onChooseAgentRepository: vi.fn(), onAgentSend: vi.fn(), onVoiceStart: vi.fn(), onVoiceStop: vi.fn(),
     onVoiceCancel: vi.fn(), onRemoveVoice: vi.fn(), onStop: vi.fn(), onAttach: vi.fn(),
@@ -98,6 +98,11 @@ describe('unified composer', () => {
     expect(send().textContent).toContain('PR created');
     expect(input().readOnly).toBe(true);
     expect(container.querySelector('.agent-scope-note')?.textContent).toContain('the pull request stays on GitHub');
+
+    await render({ agentWorkspaceAppliedLocally: true });
+    expect(send().textContent).toContain('Applied locally');
+    expect(input().placeholder).toContain('Commit or stash');
+    expect(container.querySelector('.agent-scope-note')?.textContent).toContain('remain unstaged');
   });
 
   it('keeps normal chat inputs available in Agent mode and forwards web search with the task', async () => {
