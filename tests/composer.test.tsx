@@ -61,16 +61,21 @@ describe('unified composer', () => {
     expect(form.contains(send())).toBe(true);
   });
 
-  it('starts on pointer down, sends on release or leaving, and explains when Gemini is required', async () => {
+  it('keeps recording when the pointer leaves the button and sends on pointer release', async () => {
     await render();
+    const capturePointer = vi.fn();
+    Object.defineProperty(voice(), 'setPointerCapture', { configurable: true, value: capturePointer });
     const down = new MouseEvent('pointerdown', { button: 0, bubbles: true, cancelable: true });
+    Object.defineProperty(down, 'pointerId', { value: 7 });
     await act(async () => { voice().dispatchEvent(down); });
     expect(down.defaultPrevented).toBe(true);
+    expect(capturePointer).toHaveBeenCalledWith(7);
     expect(props.onVoiceStart).toHaveBeenCalledOnce();
 
-    await act(async () => { voice().dispatchEvent(new MouseEvent('pointerup', { button: 0, bubbles: true })); });
     await act(async () => { voice().dispatchEvent(new MouseEvent('pointerout', { bubbles: true, relatedTarget: document.body })); });
-    expect(props.onVoiceStop).toHaveBeenCalledTimes(2);
+    expect(props.onVoiceStop).not.toHaveBeenCalled();
+    await act(async () => { voice().dispatchEvent(new MouseEvent('pointerup', { button: 0, bubbles: true })); });
+    expect(props.onVoiceStop).toHaveBeenCalledOnce();
     expect(voice().title).toContain('Hold to talk');
 
     await render({ voiceEnabled: false });
