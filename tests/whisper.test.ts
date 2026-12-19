@@ -60,11 +60,19 @@ describe('local Whisper transcription', () => {
       .rejects.toThrow('did not hear anything');
   });
 
-  it('explains first-run model loading failures', async () => {
+  it('explains runtime loading failures and preserves the underlying error', async () => {
     const directory = await cacheDir();
-    const load: WhisperLoader = async () => { throw new Error('offline'); };
+    const load: WhisperLoader = async () => { throw new Error("Cannot find module '@huggingface/transformers'"); };
     await expect(transcribeWithWhisper(new Float32Array([0]), directory, undefined, load))
-      .rejects.toThrow('first run needs internet');
+      .rejects.toThrow(/local Whisper runtime.*Cannot find module/);
+  });
+
+  it('identifies model download network failures and includes the cause', async () => {
+    const directory = await cacheDir();
+    const cause = Object.assign(new Error('Client network socket disconnected'), { code: 'ECONNRESET' });
+    const load: WhisperLoader = async () => { throw new Error('fetch failed', { cause }); };
+    await expect(transcribeWithWhisper(new Float32Array([0]), directory, undefined, load))
+      .rejects.toThrow(/Check your internet connection.*ECONNRESET/);
   });
 
   it('cancels an in-flight transcription', async () => {
