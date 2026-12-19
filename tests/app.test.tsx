@@ -1232,6 +1232,18 @@ describe('App and SettingsView', () => {
       .find(button => button.textContent === 'Agent')?.getAttribute('aria-pressed')).toBe('true');
     expect(textarea.placeholder).toContain('read-only question');
     expect(container.querySelector('.agent-scope-note')?.textContent).toContain('Read-only Agent questions remain available');
+
+    // Applying locally must not leak the review into ordinary chat. Switching back retains it.
+    const modeButton = (label: string) => [...container.querySelectorAll<HTMLButtonElement>('.mode-switch button')]
+      .find(button => button.textContent === label)!;
+    await act(async () => modeButton('Chat').click());
+    expect(container.querySelector('.agent-review-details')).toBeNull();
+    expect(container.querySelector('[aria-label="Agent workspace"]')).toBeNull();
+    await act(async () => modeButton('Agent').click());
+    expect(container.querySelector('.agent-review-details')).toBeTruthy();
+    expect(container.querySelector('.agent-applied-note')?.textContent).toContain('Nothing was committed or pushed');
+    expect(buddyMock.agentDiscard).not.toHaveBeenCalled();
+
     const taskId = vi.mocked(buddyMock.agentTask).mock.calls[0][0];
     vi.mocked(buddyMock.agentTask).mockResolvedValueOnce({
       id: taskId, repositoryName: 'Companion-App', task: 'Can you explain what changed?',
