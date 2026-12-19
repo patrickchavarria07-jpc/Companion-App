@@ -90,6 +90,47 @@ describe('Agent repository scope', () => {
     expect(git(repositoryPath, 'status', '--porcelain')).toBe('');
   });
 
+  it('continues follow-up tasks in the same isolated worktree and keeps earlier edits in the review', async () => {
+    const manager = new AgentWorkspaceManager(userDataPath);
+    streamMock.mockImplementation(async (
+      _settings: ProviderSettings,
+      _key: string,
+      messages: RequestMessage[],
+      options: StreamOptions,
+      _tools: readonly FunctionDeclaration[],
+      executeTool: AgentToolExecutor,
+    ) => {
+      if (messages[0]?.content === 'Add a small greeting helper') {
+        await executeTool('write_file', { path: 'src/greeting.ts', content: 'export const greeting = "Hello";\n' }, options.signal);
+        options.onText('Added the greeting helper.');
+      } else {
+        const existing = await executeTool('read_file', { path: 'src/greeting.ts' }, options.signal);
+        expect(existing).toContain('export const greeting');
+        await executeTool('write_file', { path: 'src/greeting.test.ts', content: 'import { greeting } from "./greeting";\n' }, options.signal);
+        options.onText('Added a follow-up test.');
+      }
+      return undefined;
+    });
+
+    const firstTask = await createTaskOptions();
+    const firstResult = await manager.runTask(firstTask);
+    const followUp = await manager.runTask({ ...firstTask, task: 'Add a test for the greeting helper' });
+
+    expect(followUp.id).toBe(firstResult.id);
+    expect(followUp.branch).toBe(firstResult.branch);
+    expect(followUp.task).toBe('Add a test for the greeting helper');
+    expect(followUp.summary).toContain('Added the greeting helper.');
+    expect(followUp.summary).toContain('Added a follow-up test.');
+    expect(followUp.changedFiles).toEqual(expect.arrayContaining(['src/greeting.ts', 'src/greeting.test.ts']));
+    expect(followUp.diff).toContain('src/greeting.ts');
+    expect(followUp.diff).toContain('src/greeting.test.ts');
+    expect(git(repositoryPath, 'status', '--porcelain')).toBe('');
+    const worktrees = (await readdir(join(userDataPath, 'agent-workspaces')))
+      .filter(entry => !entry.startsWith('disabled-hooks-'));
+    expect(worktrees).toHaveLength(1);
+    expect(streamMock).toHaveBeenCalledTimes(2);
+  });
+
   it('blocks sensitive files, path traversal, and symlinks that point outside the repository', async () => {
     const outsidePath = join(tempRoot, 'private.txt');
     await writeFile(outsidePath, 'OUTSIDE SECRET: never send this');

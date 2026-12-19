@@ -1059,12 +1059,27 @@ describe('App and SettingsView', () => {
     expect(container.querySelector('.agent-check')?.textContent).toContain('npm run typecheck');
     expect(container.querySelector('.agent-check pre')?.textContent).toContain('Found no type errors.');
     expect(container.querySelector<HTMLButtonElement>('.agent-repository')?.disabled).toBe(true);
-    expect([...container.querySelectorAll<HTMLButtonElement>('button')].find(button => button.textContent === 'Run task')?.disabled).toBe(true);
+    expect(textarea.readOnly).toBe(false);
+    const continueButton = () => [...container.querySelectorAll<HTMLButtonElement>('button')]
+      .find(button => button.textContent === 'Continue task')!;
+    expect(continueButton().disabled).toBe(true);
+    expect(container.querySelector('.agent-scope-note')?.textContent).toContain('same isolated workspace');
+
+    const firstTaskId = vi.mocked(buddyMock.agentTask).mock.calls[0][0];
+    await act(async () => { setInputValue(textarea, 'Add a regression test for the helper'); });
+    expect(continueButton().disabled).toBe(false);
+    await act(async () => { continueButton().click(); });
+    await flush();
+    expect(buddyMock.agentTask).toHaveBeenCalledTimes(2);
+    expect(buddyMock.agentTask).toHaveBeenNthCalledWith(2, firstTaskId, 'Add a regression test for the helper');
+    expect(container.querySelector('.agent-task')?.textContent).toContain('Add a regression test');
 
     await act(async () => { [...container.querySelectorAll<HTMLButtonElement>('button')].find(button => button.textContent === 'Create PR')!.click(); });
     await flush();
     expect(buddyMock.agentCreatePullRequest).toHaveBeenCalledOnce();
     expect(container.querySelector('.agent-pr-card')?.textContent).toContain('PR #101 is open');
+    expect(textarea.readOnly).toBe(true);
+    expect([...container.querySelectorAll<HTMLButtonElement>('button')].find(button => button.textContent === 'PR created')?.disabled).toBe(true);
 
     await act(async () => { [...container.querySelectorAll<HTMLButtonElement>('button')].find(button => button.textContent === 'Merge PR #101')!.click(); });
     await flush();

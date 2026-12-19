@@ -355,8 +355,9 @@ export class AgentWorkspaceManager {
     if (typeof task !== 'string' || !task.trim() || task.length > maxTaskCharacters) {
       throw new Error('Describe a task in 1 to 6,000 characters.');
     }
-    if (this.workspaces.has(id)) throw new Error('That agent task already exists.');
-    if (this.workspaces.size >= 4) throw new Error('Clean up an older agent workspace before starting another task.');
+    const existing = this.workspaces.get(id);
+    if (existing?.pullRequest) throw new Error('This Agent workspace already has a pull request. Discard the local workspace before starting another task.');
+    if (!existing && this.workspaces.size >= 4) throw new Error('Clean up an older agent workspace before starting another task.');
 
     onProgress(id, 'Checking the selected Git repository…');
     await mkdir(this.workspacesDirectory, { recursive: true });
@@ -364,6 +365,10 @@ export class AgentWorkspaceManager {
     const root = await realpath(repository.path);
     const { stdout: repoRootOutput } = await this.git(['rev-parse', '--show-toplevel'], root);
     const repoRoot = await realpath(repoRootOutput.trim());
+    if (existing) {
+      if (existing.repository.path !== repoRoot) throw new Error('Choose the repository that owns this Agent workspace.');
+      return this.runWorkspaceTask(existing, task.trim(), settings, key, signal, onProgress, approveCommand);
+    }
     const { stdout: status } = await this.git(['status', '--porcelain=v1', '--untracked-files=all'], repoRoot);
     if (status.trim()) throw new Error('The selected repository has uncommitted changes. Commit or stash them before starting Agent mode so your edits stay separate.');
 
@@ -403,24 +408,38 @@ export class AgentWorkspaceManager {
       // The selected project may not have installed dependencies; the agent can still edit its source.
     }
 
+    return this.runWorkspaceTask(workspace, task.trim(), settings, key, signal, onProgress, approveCommand);
+  }
+
+  private async runWorkspaceTask(
+    workspace: AgentWorkspace,
+    task: string,
+    settings: ProviderSettings,
+    key: string,
+    signal: AbortSignal,
+    onProgress: AgentProgressHandler,
+    approveCommand: AgentCommandApproval,
+  ): Promise<AgentTaskResult> {
+    workspace.task = task;
+    workspace.error = undefined;
     let generatedText = '';
-    onProgress(id, 'Starting the coding agent…');
+    onProgress(workspace.id, 'Starting the coding agent…');
     try {
       await streamWithTools(
         { ...settings, systemPrompt: agentSystemPrompt }, key,
-        [{ role: 'user', content: task.trim() } as RequestMessage],
+        [{ role: 'user', content: task } as RequestMessage],
         { signal, maxOutputCharacters: 80_000, onText: text => { generatedText += text; } },
         agentTools,
         async (name, args, toolSignal) => this.executeTool(workspace, name, args, toolSignal, approveCommand),
-        name => onProgress(id, toolStatus(name)),
+        name => onProgress(workspace.id, toolStatus(name)),
       );
     } catch (error) {
       workspace.error = signal.aborted
         ? 'Agent task cancelled. Any changes already made are still available in the isolated branch.'
         : error instanceof Error ? error.message : 'Agent task failed.';
     }
-    workspace.summary = generatedText.trim().slice(-12_000);
-    onProgress(id, 'Preparing the change review…');
+    workspace.summary = [workspace.summary, generatedText.trim()].filter(Boolean).join('\n\n').slice(-12_000);
+    onProgress(workspace.id, 'Preparing the change review…');
     try {
       await this.refreshReview(workspace);
     } catch {
