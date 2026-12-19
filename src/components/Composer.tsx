@@ -1,5 +1,5 @@
 import { useRef, useState } from 'react';
-import { documentSummaryPrompt, supportedExtensions, type Attachment, type KeySource } from '../../shared/protocol';
+import { documentSummaryPrompt, supportedExtensions, type Attachment, type AudioPayload, type KeySource } from '../../shared/protocol';
 import type { AttachedImage, CaptureAction } from '../types';
 
 const acceptTypes = supportedExtensions.join(',');
@@ -9,7 +9,7 @@ const captureActions = [
   { id: 'translate', label: 'Translate', title: 'Translate the text in this screenshot into English' },
 ] satisfies { id: CaptureAction; label: string; title: string }[];
 
-function ToolIcon({ name }: { name: 'attach' | 'clipboard' | 'capture' | 'search' | 'send' }) {
+function ToolIcon({ name }: { name: 'attach' | 'clipboard' | 'capture' | 'search' | 'send' | 'microphone' }) {
   return (
     <svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="1.7" strokeLinecap="round" strokeLinejoin="round" aria-hidden="true">
       {name === 'attach' && <path d="M12 5v14M5 12h14" />}
@@ -17,6 +17,7 @@ function ToolIcon({ name }: { name: 'attach' | 'clipboard' | 'capture' | 'search
       {name === 'capture' && <><circle cx="12" cy="12" r="6" /><path d="M12 3v6m0 6v6M3 12h6m6 0h6" /></>}
       {name === 'search' && <><circle cx="12" cy="12" r="9" /><ellipse cx="12" cy="12" rx="4" ry="9" /><path d="M3 12h18" /></>}
       {name === 'send' && <path d="M12 19V5m-6 6 6-6 6 6" />}
+      {name === 'microphone' && <><rect x="9" y="2" width="6" height="12" rx="3" /><path d="M5 10v2a7 7 0 0 0 14 0v-2M12 19v3m-4 0h8" /></>}
     </svg>
   );
 }
@@ -40,9 +41,18 @@ export function Composer(props: {
   status: string;
   showJump: boolean;
   searchKeySource?: KeySource;
+  voiceEnabled: boolean;
+  voiceAudio: AudioPayload | null;
+  voiceRecording: boolean;
+  voiceStarting: boolean;
+  voiceProcessing: boolean;
   hasMessages: boolean;
   onJump: () => void;
-  onSend: (text: string, search: boolean) => void;
+  onSend: (text: string, search: boolean, audio?: AudioPayload) => void;
+  onVoiceStart: () => void;
+  onVoiceStop: () => void;
+  onVoiceCancel: () => void;
+  onRemoveVoice: () => void;
   onStop: () => void;
   onAttach: (files: File[]) => void;
   onRemoveFile: (id: string) => void;
@@ -54,19 +64,35 @@ export function Composer(props: {
   onNewChat: () => void;
 }) {
   const {
-    hidden, draft, onDraft, files, images, busy, sending, copyingCapture, attaching, error, status, showJump, searchKeySource, hasMessages,
-    onJump, onSend, onStop, onAttach, onRemoveFile, onRemoveImage, onClipboard, onCapture, onCaptureAction, onExport, onNewChat,
+    hidden, draft, onDraft, files, images, busy, sending, copyingCapture, attaching, error, status, showJump, searchKeySource,
+    voiceEnabled, voiceAudio, voiceRecording, voiceStarting, voiceProcessing, hasMessages,
+    onJump, onSend, onVoiceStart, onVoiceStop, onVoiceCancel, onRemoveVoice, onStop, onAttach, onRemoveFile, onRemoveImage,
+    onClipboard, onCapture, onCaptureAction, onExport, onNewChat,
   } = props;
   const hasAttachments = files.length > 0 || images.length > 0;
-  const canSend = Boolean(draft.trim()) || hasAttachments;
+  const voiceBusy = voiceRecording || voiceStarting || voiceProcessing;
+  const composerBusy = busy || voiceBusy;
+  const canSend = Boolean(draft.trim()) || hasAttachments || Boolean(voiceAudio);
   const picker = useRef<HTMLInputElement>(null);
   const noSearchKey = searchKeySource === 'none';
   const [searchEnabled, setSearchEnabled] = useState(false);
   const useSearch = searchEnabled && !noSearchKey;
 
   function submit() {
-    if (!busy && canSend) onSend(draft, useSearch);
+    if (composerBusy || !canSend) return;
+    if (voiceAudio) onSend(draft, useSearch, voiceAudio);
+    else onSend(draft, useSearch);
   }
+
+  const voiceTitle = !voiceEnabled
+    ? 'Voice input requires Gemini. Switch to Gemini in Settings.'
+    : voiceAudio
+      ? 'Send or remove the pending voice message before recording another.'
+      : voiceRecording
+        ? 'Release to send · Escape to cancel'
+        : voiceStarting
+          ? 'Requesting microphone access… Escape to cancel'
+          : 'Hold to talk · Release to send · Ctrl/Cmd+Shift+V toggles';
 
   return (
     <footer hidden={hidden}>
@@ -77,7 +103,7 @@ export function Composer(props: {
             const thumbnail = (
               <div className="pending-image" key={image.id} title={`${image.name} · ${image.width}×${image.height} · sent with your next message`}>
                 {image.url ? <img src={image.url} alt={image.name} /> : <span className="pending-name">🖼 {image.name}</span>}
-                <button type="button" disabled={sending || copyingCapture} aria-label={'Remove image ' + image.name} onClick={() => onRemoveImage(image.id)}>×</button>
+                <button type="button" disabled={composerBusy || copyingCapture} aria-label={'Remove image ' + image.name} onClick={() => onRemoveImage(image.id)}>×</button>
               </div>
             );
             if (image.source !== 'capture') return thumbnail;
@@ -86,13 +112,21 @@ export function Composer(props: {
                 {thumbnail}
                 <div className="capture-actions" role="group" aria-label="Eagle Eye quick actions">
                   {captureActions.map(({ id, label, title }) => (
-                    <button type="button" key={id} className="secondary" title={title} disabled={busy}
+                    <button type="button" key={id} className="secondary" title={title} disabled={composerBusy}
                       onClick={() => onCaptureAction(id, image)}>{label}</button>
                   ))}
                 </div>
               </div>
             );
           })}
+        </div>
+      )}
+      {voiceAudio && (
+        <div className="attachments" aria-label="Voice message to send">
+          <div className="attachment voice-attachment">
+            <span>🎙 Voice message · ready to send</span>
+            <button type="button" disabled={busy} aria-label="Remove voice message" onClick={onRemoveVoice}>×</button>
+          </div>
         </div>
       )}
       {!!files.length && (
@@ -105,13 +139,13 @@ export function Composer(props: {
               >
                 📄 {file.name}{file.excerpted ? ' (excerpts)' : ''}
               </span>
-              <button disabled={busy} aria-label={'Remove ' + file.name} onClick={() => onRemoveFile(file.id)}>×</button>
+              <button disabled={composerBusy} aria-label={'Remove ' + file.name} onClick={() => onRemoveFile(file.id)}>×</button>
             </div>
           ))}
         </div>
       )}
       {hasAttachments && (
-        <button type="button" className="secondary summarize-attachments" disabled={busy}
+        <button type="button" className="secondary summarize-attachments" disabled={composerBusy}
           onClick={() => onSend(files.length
             ? documentSummaryPrompt
             : 'Describe the attached images and point out anything notable, including any text, data, or charts.', false)}
@@ -138,9 +172,9 @@ export function Composer(props: {
           aria-label="Your message"
           aria-describedby="composer-help"
           rows={2}
-          placeholder={images.length ? 'Ask about the image… (or just press Send)' : 'Message Agila…'}
+          placeholder={voiceAudio ? 'Add a note to your voice message…' : images.length ? 'Ask about the image… (or just press Send)' : 'Message Agila…'}
           value={draft}
-          readOnly={sending}
+          readOnly={sending || voiceBusy}
           onChange={event => onDraft(event.target.value)}
           onPaste={event => {
             const images = Array.from(event.clipboardData.files).filter(file => file.type.startsWith('image/'));
@@ -159,23 +193,52 @@ export function Composer(props: {
         <div className="composer-toolbar">
           <div className="composer-tools">
             <button
-              type="button" className="icon" disabled={busy}
+              type="button" className="icon" disabled={composerBusy}
               title="Attach a PDF, Office file, image, or text file" aria-label="Attach PDF, Office file, image, or text file"
               onClick={() => picker.current?.click()}
             ><ToolIcon name="attach" /></button>
             <button
-              type="button" className="icon" disabled={busy}
+              type="button" className="icon" disabled={composerBusy}
               title="Ask about copied text or a screenshot (Ctrl/Cmd+Shift+C)" aria-label="Ask about copied text or screenshot"
               onClick={onClipboard}
             ><ToolIcon name="clipboard" /></button>
             <button
-              type="button" className="icon" disabled={busy}
+              type="button" className="icon" disabled={composerBusy}
               title="Eagle Eye: Capture region (Ctrl/Cmd+Shift+E)" aria-label="Eagle Eye: Capture region"
               onClick={onCapture}
             ><ToolIcon name="capture" /></button>
+            <span className="voice-control" title={!voiceEnabled ? 'Voice input requires Gemini' : voiceTitle}>
+              <button
+                type="button"
+                className={'icon voice-button' + (voiceRecording ? ' is-recording' : '')}
+                disabled={busy || !voiceEnabled || voiceProcessing || Boolean(voiceAudio)}
+                aria-label="Push to talk voice input"
+                aria-pressed={voiceRecording || voiceStarting}
+                title={voiceTitle}
+                onKeyDown={event => {
+                  if ((event.key !== ' ' && event.key !== 'Enter') || event.repeat) return;
+                  event.preventDefault();
+                  onVoiceStart();
+                }}
+                onKeyUp={event => {
+                  if (event.key !== ' ' && event.key !== 'Enter') return;
+                  event.preventDefault();
+                  onVoiceStop();
+                }}
+                onBlur={onVoiceStop}
+                onPointerDown={event => {
+                  if (event.button !== 0) return;
+                  event.preventDefault();
+                  onVoiceStart();
+                }}
+                onPointerUp={event => { if (event.button === 0) onVoiceStop(); }}
+                onPointerLeave={onVoiceStop}
+                onPointerCancel={onVoiceCancel}
+              ><ToolIcon name="microphone" /></button>
+            </span>
             <span className="tool-divider" aria-hidden="true" />
             <button
-              type="button" className="search-toggle" disabled={busy || noSearchKey}
+              type="button" className="search-toggle" disabled={composerBusy || noSearchKey}
               aria-pressed={useSearch} aria-describedby="web-search-provider"
               title={noSearchKey ? 'Add a Tavily API key in Settings to use Web search' : useSearch
                 ? 'Web search is on · Powered by Tavily. Click to turn off.'
@@ -183,10 +246,12 @@ export function Composer(props: {
               onClick={() => setSearchEnabled(current => !current)}
             ><ToolIcon name="search" /><span>Web search</span><span className="search-dot" aria-hidden="true" /></button>
           </div>
-          {sending || copyingCapture || attaching ? (
+          {voiceRecording || voiceStarting || voiceProcessing ? (
+            <button type="button" className="primary stop" onClick={onVoiceCancel}>Cancel voice</button>
+          ) : sending || copyingCapture || attaching ? (
             <button type="button" className="primary stop" onClick={onStop}>{attaching ? 'Cancel' : 'Stop'}</button>
           ) : (
-            <button type="submit" className="primary send" disabled={busy || !canSend} title="Send message (Enter)">
+            <button type="submit" className="primary send" disabled={composerBusy || !canSend} title="Send message (Enter)">
               <ToolIcon name="send" />Send
             </button>
           )}
@@ -200,8 +265,8 @@ export function Composer(props: {
         <div className="spacer" />
         {hasMessages && (
           <>
-            <button type="button" className="reset" disabled={busy} onClick={onExport}>Export</button>
-            <button type="button" className="reset" disabled={busy} title="Start a new chat (this one stays in Chats)" onClick={onNewChat}>
+            <button type="button" className="reset" disabled={composerBusy} onClick={onExport}>Export</button>
+            <button type="button" className="reset" disabled={composerBusy} title="Start a new chat (this one stays in Chats)" onClick={onNewChat}>
               New chat
             </button>
           </>

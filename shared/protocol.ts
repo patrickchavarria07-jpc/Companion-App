@@ -117,6 +117,14 @@ export const imageLimits = {
   perMessage: 10,
 } as const;
 
+/** Limits for renderer-recorded WebM voice messages. */
+export const audioLimits = {
+  /** Keep inline Gemini requests within the provider's request-size ceiling. */
+  bytes: 15 * 1024 * 1024,
+  /** Stop recording before a held shortcut or a forgotten button can grow without bound. */
+  durationMs: 2 * 60 * 1000,
+} as const;
+
 /** Whether a file name has a supported image extension. */
 export const isImageName = (name: string) => {
   const lower = name.toLowerCase();
@@ -244,6 +252,9 @@ export type Attachment = HistoryAttachment & { id: string };
 /** A downscaled JPEG produced by the renderer (or from the OS clipboard) for an image in a message. */
 export type ImagePayload = { mime: 'image/jpeg'; data: Uint8Array; width: number; height: number };
 
+/** A renderer-recorded WebM voice message, encoded as base64 for IPC and Gemini inlineData. */
+export type AudioPayload = { mime: 'audio/webm'; data: string };
+
 export type CaptureSize = { width: number; height: number };
 export type CaptureRegion = CaptureSize & { x: number; y: number };
 export type CaptureFrame = { png: Uint8Array; size: CaptureSize; theme: Theme };
@@ -271,8 +282,13 @@ export type DocumentReference = Pick<Attachment, 'id' | 'name'>;
 export const maxDocumentNameLength = 512;
 export const documentSummaryPrompt = 'Summarize the files attached to this message and highlight the main findings.';
 
-/** A chat turn sent to the main process with its images and references to extracted documents. */
-export type ChatRequestMessage = Message & { images?: MessageImage[]; documents?: DocumentReference[] };
+/** A chat turn sent to the main process with images, extracted documents, or a transient voice message. */
+export type ChatRequestMessage = Message & {
+  images?: MessageImage[];
+  documents?: DocumentReference[];
+  /** Audio is used for the current request only and is never persisted in conversation history. */
+  audio?: AudioPayload;
+};
 
 /** What is saved on disk about an image in a message (the picture itself stays in memory only). */
 export type StoredImage = { name: string; width: number; height: number };
@@ -419,6 +435,8 @@ export interface Buddy {
   writeClipboard(text: string): Promise<void>;
   onChunk(callback: (chunk: StreamEvent) => void): () => void;
   onOpen?(callback: (open: boolean) => void): () => void;
+  /** Fired by Ctrl/Cmd+Shift+V to toggle renderer-side push-to-talk recording. */
+  onVoiceShortcut(callback: () => void): () => void;
   /** Fired when the global shortcut or tray menu pushes selected/clipboard text into the composer. */
   onSelection(callback: (text: string) => void): () => void;
   /** Fired when the global shortcut finds an image (not text) on the clipboard, so the renderer can add it. */

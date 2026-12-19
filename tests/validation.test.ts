@@ -3,7 +3,7 @@ import { describe, expect, it } from 'vitest';
 import { AttachmentStore } from '../electron/attachments';
 import {
   excerptDocument, isExternalUrl, isRequestId, validateAttachmentPath, validateConversation, validateImageName,
-  validateImagePayload, validateMessageImages, validateMessages, withAttachments,
+  validateImagePayload, validateMessageAudio, validateMessageImages, validateMessages, withAttachments,
 } from '../electron/validation';
 import { fitConversation } from '../shared/protocol';
 
@@ -239,5 +239,29 @@ describe('image attachments', () => {
     const big = Array.from({ length: 5 }, () => ({ role: 'user', images: [image({ data: jpeg(3 * 1024 * 1024) })] }));
     expect(() => validateMessageImages(big)).toThrow('Too many images');
     expect(validateMessageImages(big.slice(1))).toHaveLength(4);
+  });
+});
+
+describe('audio input', () => {
+  const data = Buffer.from([0x1a, 0x45, 0xdf, 0xa3, 0x01]).toString('base64');
+  const payload = { mime: 'audio/webm', data };
+
+  it('accepts one WebM audio payload on the latest user turn', () => {
+    expect(validateMessageAudio([{ role: 'user', audio: payload }])).toEqual([payload]);
+    expect(validateMessageAudio([{ role: 'user' }])).toEqual([undefined]);
+    expect(validateConversation([{ role: 'user', content: 'Voice message', audio: payload }])).toEqual([
+      { role: 'user', content: 'Voice message', audio: payload },
+    ]);
+  });
+
+  it('rejects audio on assistant or earlier turns, malformed base64, wrong MIME, and oversized payloads', () => {
+    expect(() => validateMessageAudio([{ role: 'assistant', audio: payload }])).toThrow('Invalid chat request');
+    expect(() => validateMessageAudio([{ role: 'user', audio: payload }, { role: 'user' }])).toThrow('Invalid chat request');
+    expect(() => validateMessageAudio([{ role: 'user', audio: { ...payload, mime: 'audio/ogg' } }])).toThrow('could not be prepared');
+    expect(() => validateMessageAudio([{ role: 'user', audio: { ...payload, data: 'not base64' } }])).toThrow('could not be prepared');
+    expect(() => validateMessageAudio([{ role: 'user', audio: { ...payload, data: Buffer.from('not webm').toString('base64') } }]))
+      .toThrow('could not be prepared');
+    expect(() => validateMessageAudio([{ role: 'user', audio: { ...payload, data: 'A'.repeat(21 * 1024 * 1024) } }]))
+      .toThrow('could not be prepared');
   });
 });

@@ -1,4 +1,4 @@
-import type { Attachment, ImagePayload, Message, WebSource } from '../shared/protocol';
+import type { Attachment, AudioPayload, ImagePayload, Message, WebSource } from '../shared/protocol';
 
 /**
  * An image in the composer or in a sent message. `payload` and `url` (an object URL for the
@@ -23,6 +23,8 @@ export type ChatMessage = Message & {
   search?: boolean;
   images?: AttachedImage[];
   documents?: Attachment[];
+  /** Kept in memory for retry/follow-up turns; intentionally omitted from persisted conversations. */
+  audio?: AudioPayload;
 };
 
 /** Which screen fills the panel body. The conversation stays mounted (hidden) behind the others. */

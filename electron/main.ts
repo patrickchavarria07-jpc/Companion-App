@@ -1,5 +1,5 @@
 import {
-  app, autoUpdater as nativeUpdater, BrowserWindow, clipboard, dialog, globalShortcut, ipcMain, Menu, screen, shell, Tray,
+  app, autoUpdater as nativeUpdater, BrowserWindow, clipboard, dialog, globalShortcut, ipcMain, Menu, screen, session as electronSession, shell, Tray,
 } from 'electron';
 import { realpath } from 'node:fs/promises';
 import { join } from 'node:path';
@@ -45,6 +45,7 @@ const panelSize = { width: 460, height: 650 };
 const summonShortcut = 'CommandOrControl+Shift+Space';
 const selectionShortcut = 'CommandOrControl+Shift+C';
 const captureShortcut = 'CommandOrControl+Shift+E';
+const voiceShortcut = 'CommandOrControl+Shift+V';
 
 let window: BrowserWindow | null = null;
 let tray: Tray | null = null;
@@ -53,6 +54,7 @@ let creating: Promise<void> | undefined;
 let quitting = false;
 let quitRequestId = 0;
 let pendingQuit: { id: number; finish: () => void; timeout: ReturnType<typeof setTimeout> } | undefined;
+let voiceShortcutQueue: Promise<void> = Promise.resolve();
 
 function quitAfterFlush(finish: () => void) {
   if (pendingQuit || quitting) return;
@@ -179,6 +181,17 @@ async function summonWindow(forceOpen = false) {
   }
 }
 
+/** Opens the panel and serializes shortcut toggles so the renderer sees them in keypress order. */
+function toggleVoiceShortcut() {
+  voiceShortcutQueue = voiceShortcutQueue.then(async () => {
+    if (capture || quitting) return;
+    await summonWindow(true);
+    if (!capture && !quitting && window && !window.isDestroyed()) window.webContents.send('buddy:voiceShortcut');
+  }).catch(error => {
+    if (development) console.warn('Agila: could not toggle push-to-talk.', error);
+  });
+}
+
 /**
  * The renderer keeps the visible attachment list and conversation in memory. When the page reloads
  * or crashes, drop main-process state too so hidden documents are never sent to a provider.
@@ -242,7 +255,6 @@ async function createWindow() {
   window.webContents.on('render-process-gone', () => {
     if (!created.isDestroyed()) created.destroy();
   });
-  window.webContents.session.setPermissionRequestHandler((_contents, _permission, reply) => reply(false));
   window.once('ready-to-show', () => { if (!quitting && !capture) created.show(); });
   window.on('show', updateTrayMenu);
   window.on('hide', () => {
@@ -286,6 +298,31 @@ function createTray() {
 
 function trusted(event: Electron.IpcMainEvent | Electron.IpcMainInvokeEvent) {
   return event.sender === window?.webContents && event.senderFrame !== null && event.senderFrame === event.sender.mainFrame;
+}
+
+function trustedWidgetFrame(contents: Electron.WebContents | null, isMainFrame: boolean, requestingUrl?: string) {
+  if (!contents || !isMainFrame || !window || window.isDestroyed() || contents !== window.webContents) return false;
+  try {
+    const url = new URL(requestingUrl || contents.getURL());
+    return development
+      ? url.protocol === 'http:' && url.hostname === '127.0.0.1' && url.port === '5173'
+      : url.protocol === 'file:';
+  } catch {
+    return false;
+  }
+}
+
+/** Allows microphone capture only to Agila's trusted main frame; all other permissions stay denied. */
+function registerMicrophonePermissions() {
+  electronSession.defaultSession.setPermissionCheckHandler((contents, permission, _origin, details) =>
+    permission === 'media' && details.mediaType === 'audio'
+      && trustedWidgetFrame(contents, details.isMainFrame, details.requestingUrl),
+  );
+  electronSession.defaultSession.setPermissionRequestHandler((contents, permission, reply, details) => {
+    const mediaTypes = 'mediaTypes' in details ? details.mediaTypes : undefined;
+    const audioOnly = mediaTypes?.includes('audio') === true && !mediaTypes.includes('video');
+    reply(permission === 'media' && audioOnly && trustedWidgetFrame(contents, details.isMainFrame, details.requestingUrl));
+  });
 }
 
 /**
@@ -554,6 +591,7 @@ if (!app.requestSingleInstanceLock()) app.quit();
 else {
   app.on('second-instance', () => summonWindow(true));
   void app.whenReady().then(async () => {
+    registerMicrophonePermissions();
     try { currentTheme = (await getSettings()).theme; } catch {
       // Keep the original icon; the renderer reports unreadable settings to the user.
     }
@@ -568,6 +606,7 @@ else {
     try { globalShortcut.register(summonShortcut, () => summonWindow()); } catch { /* shortcut in use */ }
     try { globalShortcut.register(selectionShortcut, () => askSelection()); } catch { /* shortcut in use */ }
     try { globalShortcut.register(captureShortcut, () => void startCapture()); } catch { /* shortcut in use */ }
+    try { globalShortcut.register(voiceShortcut, toggleVoiceShortcut); } catch { /* shortcut in use */ }
     refreshThemeIcons();
     await ensureWindow();
     startUpdater(() => window);

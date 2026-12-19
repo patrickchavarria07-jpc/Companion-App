@@ -175,6 +175,29 @@ describe('image attachments', () => {
   });
 });
 
+describe('Gemini audio input', () => {
+  const audio = { mime: 'audio/webm' as const, data: Buffer.from([0x1a, 0x45, 0xdf, 0xa3]).toString('base64') };
+  const spoken = [{ role: 'user' as const, content: 'Listen to the attached audio and respond.', audio }];
+
+  it('sends audio/webm as native Gemini inlineData without an STT request', () => {
+    const request = buildRequest(settings('gemini'), key, spoken);
+    expect(request.body).toMatchObject({
+      contents: [{
+        role: 'user',
+        parts: [
+          { inlineData: { mimeType: 'audio/webm', data: audio.data } },
+          { text: 'Listen to the attached audio and respond.' },
+        ],
+      }],
+    });
+  });
+
+  it('rejects voice payloads for providers without native audio support', () => {
+    expect(() => buildRequest(settings('groq'), key, spoken)).toThrow('Voice input requires Gemini');
+    expect(() => buildRequest(settings('ollama'), '', spoken)).toThrow('Voice input requires Gemini');
+  });
+});
+
 describe('OpenAI-compatible (custom) provider', () => {
   it('builds requests against the configured base URL and sends a key only when one is set', () => {
     const custom = { ...settings('custom'), customBaseUrl: 'http://127.0.0.1:1234/v1/' };

@@ -120,6 +120,21 @@ describe('prepareChat', () => {
     expect(single.request[0].content).toContain('notes.txt');
   });
 
+  it('keeps WebM audio on the latest request turn for Gemini inlineData', async () => {
+    const audio = { mime: 'audio/webm' as const, data: Buffer.from([0x1a, 0x45, 0xdf, 0xa3]).toString('base64') };
+    const prepared = await prepareChat({
+      input: [{ role: 'user', content: 'Voice message', audio }],
+      attachments: [],
+      systemPrompt: 'Base prompt.',
+      search: false,
+      signal: new AbortController().signal,
+    });
+
+    expect(prepared.request).toEqual([{
+      role: 'user', content: 'Voice message', audio: { mime: 'audio/webm', data: audio.data },
+    }]);
+  });
+
   it('rejects images on assistant turns', async () => {
     await expect(prepareChat({
       input: [

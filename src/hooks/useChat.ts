@@ -1,7 +1,7 @@
 import { useEffect, useRef, useState } from 'react';
 import { selectRecentImages } from '../../shared/images';
 import {
-  documentSummaryPrompt, fitConversation, type Attachment, type ChatRequestMessage, type ImagePayload, type Settings, type Usage, type WebSource,
+  documentSummaryPrompt, fitConversation, type Attachment, type AudioPayload, type ChatRequestMessage, type ImagePayload, type Settings, type Usage, type WebSource,
 } from '../../shared/protocol';
 import { api, errorText, providerNames } from '../api';
 import type { AttachedImage, ChatMessage } from '../types';
@@ -10,29 +10,35 @@ import type { Activity } from './useActivity';
 type ActiveRequest = { id: string; text: string; stopped: boolean };
 
 /** What to put back in the composer when a turn produced no reply. */
-export type Restore = { text: string; images?: AttachedImage[]; documents?: Attachment[] };
+export type Restore = { text: string; images?: AttachedImage[]; documents?: Attachment[]; audio?: AudioPayload };
 
 /** Sent in place of an empty question when a message is only images. */
 const imageOnlyPrompt = 'Describe the attached image(s).';
+const audioPrompt = 'Listen to the attached audio and respond to the spoken request.';
 
 /**
  * Builds the request payload. Images stay on the user turn they were sent with, so follow-up
  * questions can still refer to them; only the most recent ones within the per-request limits are
  * sent, and turns whose images were left out (or weren't kept after a restart) say so in text.
+ * Raw voice data is sent only with the current user turn, never re-uploaded on later follow-ups.
  */
 function toRequest(messages: ChatMessage[]): ChatRequestMessage[] {
   const payloads = messages.map(message => message.images?.flatMap(image => (image.payload ? [image.payload] : [])));
   const included = selectRecentImages<ImagePayload>(payloads);
-  return messages.map(({ role, content, images = [], documents = [] }) => {
+  return messages.map((message, index) => {
+    const { role, content, images = [], documents = [] } = message;
+    const audio = index === messages.length - 1 && role === 'user' ? message.audio : undefined;
     const sent = images.filter(image => image.payload && included.has(image.payload));
     const left = images.filter(image => !sent.includes(image));
     let text = content || (documents.length ? documentSummaryPrompt : images.length ? imageOnlyPrompt : '');
+    if (audio) text = text && text !== 'Voice message' ? `${text}\n\n${audioPrompt}` : audioPrompt;
     if (left.length) text += `\n\n[Image(s) not included in this request: ${left.map(image => image.name).join(', ')}]`;
     return {
       role,
       content: text,
       ...(sent.length ? { images: sent.map(image => ({ ...image.payload!, name: image.name })) } : {}),
       ...(documents.length ? { documents: documents.map(({ id, name }) => ({ id, name })) } : {}),
+      ...(audio ? { audio } : {}),
     };
   });
 }
@@ -82,7 +88,7 @@ export function useChat(activity: Activity, settings: Settings | undefined, onTu
   async function runTurn(conversation: ChatMessage[], search: boolean, onSend?: () => void): Promise<Restore | undefined> {
     const { pending, setBusy, setError } = activity;
     const last = conversation.at(-1);
-    if (!last || (!last.content.trim() && !last.images?.length && !last.documents?.length) || pending.current) return undefined;
+    if (!last || (!last.content.trim() && !last.images?.length && !last.documents?.length && !last.audio) || pending.current) return undefined;
     if (search && settings?.searchKeySource === 'none') {
       setError('Add a Tavily API key in Settings before using Web search.');
       return undefined;
@@ -137,7 +143,12 @@ export function useChat(activity: Activity, settings: Settings | undefined, onTu
         setMessages([...conversation, { id: crypto.randomUUID(), role: 'assistant', content: active.text, sources }]);
       } else if (failed || active.stopped) {
         setMessages(previous);
-        if (onSend) restore = { text: last.content, images: last.images, documents: last.documents };
+        if (onSend) restore = {
+          text: last.audio && last.content === 'Voice message' ? '' : last.content,
+          images: last.images,
+          documents: last.documents,
+          ...(last.audio ? { audio: last.audio } : {}),
+        };
       }
       request.current = null;
       pending.current = false;
@@ -155,12 +166,16 @@ export function useChat(activity: Activity, settings: Settings | undefined, onTu
   }
 
   /** Sends a new message with the attachments waiting in the composer. */
-  function send(text: string, search: boolean, images: AttachedImage[], documents: Attachment[], onSend: () => void) {
+  function send(
+    text: string, search: boolean, images: AttachedImage[], documents: Attachment[], onSend: () => void, audio?: AudioPayload,
+  ) {
     const trimmed = text.trim();
-    if ((!trimmed && !images.length && !documents.length) || activity.pending.current) return Promise.resolve(undefined);
+    if ((!trimmed && !images.length && !documents.length && !audio) || activity.pending.current) return Promise.resolve(undefined);
     const user: ChatMessage = {
-      id: crypto.randomUUID(), role: 'user', content: trimmed, search, ...(images.length ? { images } : {}),
+      id: crypto.randomUUID(), role: 'user', content: trimmed || (audio ? 'Voice message' : ''), search,
+      ...(images.length ? { images } : {}),
       ...(documents.length ? { documents } : {}),
+      ...(audio ? { audio } : {}),
     };
     return runTurn([...messages, user], search, onSend);
   }

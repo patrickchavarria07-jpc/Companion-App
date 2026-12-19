@@ -1,8 +1,8 @@
 import { extname, isAbsolute } from 'node:path';
 import {
-  conversationLimits, imageExtensions, imageLimits, isConversationId, maxDocumentNameLength,
+  audioLimits, conversationLimits, imageExtensions, imageLimits, isConversationId, maxDocumentNameLength,
   officeExtensions, supportedExtensions, textExtensions,
-  type ChatMessage, type DocumentReference, type ImagePayload, type Message, type OfficeExtension,
+  type AudioPayload, type ChatMessage, type DocumentReference, type ImagePayload, type Message, type OfficeExtension,
 } from '../shared/protocol';
 
 export const limits = {
@@ -105,6 +105,29 @@ export function validateMessageImages(
   });
 }
 
+/**
+ * Validates a renderer-recorded WebM payload. Voice input is accepted only on the latest user turn;
+ * older conversations keep a plain "Voice message" marker instead of retaining raw recordings.
+ */
+export function validateMessageAudio(
+  messages: readonly { role: string; audio?: unknown }[],
+): (AudioPayload | undefined)[] {
+  const maxBase64Length = Math.ceil(audioLimits.bytes / 3) * 4;
+  const base64Pattern = /^(?:[A-Za-z0-9+/]{4})*(?:[A-Za-z0-9+/]{2}==|[A-Za-z0-9+/]{3}=)?$/;
+  return messages.map((message, index) => {
+    if (message.audio === undefined) return undefined;
+    const invalid = () => new Error('That voice message could not be prepared. Try recording it again.');
+    if (index !== messages.length - 1 || message.role !== 'user') throw invalidRequest();
+    if (!isRecord(message.audio) || message.audio.mime !== 'audio/webm' || typeof message.audio.data !== 'string') throw invalid();
+    const { data } = message.audio;
+    if (!data.length || data.length > maxBase64Length || !base64Pattern.test(data)) throw invalid();
+    const bytes = Buffer.from(data, 'base64');
+    if (!bytes.length || bytes.byteLength > audioLimits.bytes || bytes.toString('base64') !== data ||
+        bytes[0] !== 0x1a || bytes[1] !== 0x45 || bytes[2] !== 0xdf || bytes[3] !== 0xa3) throw invalid();
+    return { mime: 'audio/webm', data };
+  });
+}
+
 export function validateMessageDocuments(
   messages: readonly { role: string; documents?: unknown }[],
 ): DocumentReference[][] {
@@ -148,13 +171,18 @@ export function validateMessages(value: unknown): Message[] {
  * Keeps each message's attachment fields through conversation trimming.
  * Attachment payloads are validated after the conversation has been fitted.
  */
-export function validateConversation(value: unknown): (Message & { images?: unknown; documents?: unknown })[] {
+export function validateConversation(value: unknown): (Message & { images?: unknown; documents?: unknown; audio?: unknown })[] {
   if (!Array.isArray(value) || !value.length) throw invalidRequest();
-  const messages = value.map((item): Message & { images?: unknown; documents?: unknown } => {
+  const messages = value.map((item): Message & { images?: unknown; documents?: unknown; audio?: unknown } => {
     if (!isRecord(item)) throw invalidRequest();
-    const { role, content, images, documents } = item;
+    const { role, content, images, documents, audio } = item;
     if ((role !== 'user' && role !== 'assistant') || typeof content !== 'string') throw invalidRequest();
-    return { role, content, ...(images !== undefined ? { images } : {}), ...(documents !== undefined ? { documents } : {}) };
+    return {
+      role, content,
+      ...(images !== undefined ? { images } : {}),
+      ...(documents !== undefined ? { documents } : {}),
+      ...(audio !== undefined ? { audio } : {}),
+    };
   });
   const latest = messages.at(-1)!;
   if (latest.role !== 'user' || !latest.content.trim()) throw invalidRequest();
