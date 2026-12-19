@@ -45,6 +45,7 @@ const buddy: Buddy = {
   agentTask: (id, input, runId, retry) => retry === undefined
     ? ipcRenderer.invoke('buddy:agentTask', id, input, runId)
     : ipcRenderer.invoke('buddy:agentTask', id, input, runId, retry),
+  agentApplyLocally: id => ipcRenderer.invoke('buddy:agentApplyLocally', id),
   agentCreatePullRequest: id => ipcRenderer.invoke('buddy:agentCreatePullRequest', id),
   agentMergePullRequest: id => ipcRenderer.invoke('buddy:agentMergePullRequest', id),
   agentDiscard: id => ipcRenderer.invoke('buddy:agentDiscard', id),

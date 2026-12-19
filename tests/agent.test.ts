@@ -95,6 +95,94 @@ describe('Agent repository scope', () => {
     expect(git(repositoryPath, 'status', '--porcelain')).toBe('');
   });
 
+  it('applies a verified worktree diff to the selected checkout without GitHub', async () => {
+    await writeFile(join(repositoryPath, 'README.md'), '# Original README\n');
+    git(repositoryPath, 'add', '-A');
+    git(repositoryPath, 'commit', '--quiet', '-m', 'Add README');
+    const baseCommit = git(repositoryPath, 'rev-parse', 'HEAD');
+    const manager = new AgentWorkspaceManager(userDataPath);
+    streamMock.mockImplementation(async (
+      _settings: ProviderSettings,
+      _key: string,
+      _messages: RequestMessage[],
+      options: StreamOptions,
+      _tools: readonly FunctionDeclaration[],
+      executeTool: AgentToolExecutor,
+    ) => {
+      await executeTool('write_file', { path: 'README.md', content: '2\n# Original README\n' }, options.signal);
+      await executeTool('write_file', { path: 'src/agent-added.ts', content: 'export const fromAgent = true;\n' }, options.signal);
+      options.onText('Added 2 at the beginning of README.md and created a local source file.');
+      return undefined;
+    });
+    const task = await createTaskOptions();
+    task.task = 'Add 2 at the beginning of README.md';
+    task.message = { role: 'user', content: task.task };
+    const result = await manager.runTask(task);
+
+    expect(await readFile(join(repositoryPath, 'README.md'), 'utf8')).toBe('# Original README\n');
+    const applied = await manager.applyChangesLocally(result.id);
+
+    expect(await readFile(join(repositoryPath, 'README.md'), 'utf8')).toBe('2\n# Original README\n');
+    expect(await readFile(join(repositoryPath, 'src', 'agent-added.ts'), 'utf8')).toBe('export const fromAgent = true;\n');
+    expect(applied.appliedLocally).toBe(true);
+    expect(applied.changedFiles).toContain('README.md');
+    expect(applied.changedFiles).toContain('src/agent-added.ts');
+    expect(git(repositoryPath, 'status', '--porcelain')).toContain('README.md');
+    expect(git(repositoryPath, 'rev-parse', 'HEAD')).toBe(baseCommit);
+    await expect(manager.createPullRequest(result.id)).rejects.toThrow('already in your selected repository');
+
+    await manager.discard(result.id);
+    expect(await readFile(join(repositoryPath, 'README.md'), 'utf8')).toBe('2\n# Original README\n');
+    expect(await readFile(join(repositoryPath, 'src', 'agent-added.ts'), 'utf8')).toBe('export const fromAgent = true;\n');
+  });
+
+  it('refuses to apply worktree changes over uncommitted local files', async () => {
+    const manager = new AgentWorkspaceManager(userDataPath);
+    streamMock.mockImplementation(async (
+      _settings: ProviderSettings,
+      _key: string,
+      _messages: RequestMessage[],
+      options: StreamOptions,
+      _tools: readonly FunctionDeclaration[],
+      executeTool: AgentToolExecutor,
+    ) => {
+      await executeTool('write_file', { path: 'src/new.ts', content: 'export const added = true;\n' }, options.signal);
+      options.onText('Added a local file.');
+      return undefined;
+    });
+    const result = await manager.runTask(await createTaskOptions());
+    await writeFile(join(repositoryPath, 'local-edit.txt'), 'Keep this user work.');
+
+    await expect(manager.applyChangesLocally(result.id)).rejects.toThrow('uncommitted changes');
+    await expect(readFile(join(repositoryPath, 'src', 'new.ts'), 'utf8')).rejects.toMatchObject({ code: 'ENOENT' });
+    expect(await readFile(join(repositoryPath, 'local-edit.txt'), 'utf8')).toBe('Keep this user work.');
+  });
+
+  it('refuses to apply a worktree diff after the selected repository advances', async () => {
+    const manager = new AgentWorkspaceManager(userDataPath);
+    streamMock.mockImplementation(async (
+      _settings: ProviderSettings,
+      _key: string,
+      _messages: RequestMessage[],
+      options: StreamOptions,
+      _tools: readonly FunctionDeclaration[],
+      executeTool: AgentToolExecutor,
+    ) => {
+      await executeTool('write_file', { path: 'src/new.ts', content: 'export const added = true;\n' }, options.signal);
+      options.onText('Added a local file.');
+      return undefined;
+    });
+    const result = await manager.runTask(await createTaskOptions());
+    await writeFile(join(repositoryPath, 'src', 'local.ts'), 'export const local = true;\n');
+    git(repositoryPath, 'add', '-A');
+    git(repositoryPath, 'commit', '--quiet', '-m', 'Advance selected checkout');
+
+    await expect(manager.applyChangesLocally(result.id)).rejects.toThrow('moved on');
+    await expect(readFile(join(repositoryPath, 'src', 'new.ts'), 'utf8')).rejects.toMatchObject({ code: 'ENOENT' });
+    expect(await readFile(join(repositoryPath, 'src', 'local.ts'), 'utf8')).toBe('export const local = true;\n');
+    expect(git(repositoryPath, 'status', '--porcelain')).toBe('');
+  });
+
   it('verifies README edits in the isolated worktree before returning a success result', async () => {
     await writeFile(join(repositoryPath, 'README.md'), '# Original README\\n');
     git(repositoryPath, 'add', '-A');

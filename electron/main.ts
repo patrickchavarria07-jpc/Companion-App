@@ -557,11 +557,13 @@ handle('buddy:chooseAgentRepository', async workspaceId => {
       type: 'warning',
       title: 'Switch Agent repository?',
       message: `Switch to ${repository.name}?`,
-      detail: workspace.pullRequest
-        ? `This removes the local worktree and branch ${workspace.branch}, including uncommitted changes there, and clears this workspace's transcript from the panel. The original repository is untouched, and PR #${workspace.pullRequest.number} remains on GitHub.`
-        : workspace.changedFiles.length > 0
-          ? `Switching removes the local worktree and branch ${workspace.branch}, including any uncommitted changes there, and clears this workspace's transcript from the panel. The original repository is untouched. To keep these changes, cancel and create a pull request first.`
-          : `Switching removes the local worktree and branch ${workspace.branch} and clears this workspace's transcript from the panel. The original repository is untouched.`,
+      detail: workspace.appliedLocally
+        ? `This removes the isolated worktree and branch ${workspace.branch} and clears this workspace's transcript. Changes already applied to the original repository remain in your checkout.`
+        : workspace.pullRequest
+          ? `This removes the local worktree and branch ${workspace.branch}, including uncommitted changes there, and clears this workspace's transcript from the panel. The original repository is untouched, and PR #${workspace.pullRequest.number} remains on GitHub.`
+          : workspace.changedFiles.length > 0
+            ? `Switching removes the local worktree and branch ${workspace.branch}, including any uncommitted changes there, and clears this workspace's transcript from the panel. To keep the changes in this checkout, cancel and apply them locally. Or create a pull request to publish them separately to GitHub.`
+            : `Switching removes the local worktree and branch ${workspace.branch} and clears this workspace's transcript from the panel. The original repository is untouched.`,
       buttons: ['Discard local workspace and switch', 'Cancel'],
       defaultId: 1,
       cancelId: 1,
@@ -650,6 +652,29 @@ handle('buddy:agentTask', async (id, input, runId, retry) => {
     if (stream === controller) stream = undefined;
   }
 });
+handle('buddy:agentApplyLocally', async id => {
+  if (!isRequestId(id)) throw new Error('Invalid Agent task ID.');
+  const task = agentWorkspaces.getResult(id);
+  if (!task) throw new Error('This Agent workspace is no longer available.');
+  if (task.appliedLocally) return task;
+  if (task.pullRequest) throw new Error('This workspace already has a pull request. Merge it and update your checkout instead of applying the same changes twice.');
+  if (!task.changedFiles.length) throw new Error('There are no verified worktree changes to apply.');
+  const options: Electron.MessageBoxOptions = {
+    type: 'warning',
+    title: 'Apply reviewed changes to your local repository?',
+    message: `Apply ${task.changedFiles.length} ${task.changedFiles.length === 1 ? 'file' : 'files'} from ${task.repositoryName} to your selected checkout?`,
+    detail: 'Agila will copy the reviewed diff as unstaged local changes. Nothing will be committed or pushed. Applying is blocked if the selected repository has uncommitted changes or has moved on since this workspace started.',
+    buttons: ['Apply changes locally', 'Cancel'],
+    defaultId: 1,
+    cancelId: 1,
+    noLink: true,
+  };
+  const response = window && !window.isDestroyed()
+    ? await dialog.showMessageBox(window, options)
+    : await dialog.showMessageBox(options);
+  if (response.response !== 0) return null;
+  return agentWorkspaces.applyChangesLocally(id);
+});
 handle('buddy:agentCreatePullRequest', async id => {
   if (!isRequestId(id)) throw new Error('Invalid Agent task ID.');
   const task = agentWorkspaces.getResult(id);
@@ -699,9 +724,11 @@ handle('buddy:agentDiscard', async id => {
     type: 'warning',
     title: 'Discard this Agent workspace?',
     message: `Remove branch ${task.branch} and its isolated worktree?`,
-    detail: task.pullRequest && !task.merged
-      ? 'This removes the local worktree and branch, deleting any uncommitted local changes. The pull request and remote branch will remain on GitHub.'
-      : 'Any uncommitted changes in the Agent worktree will be deleted.',
+    detail: task.appliedLocally
+      ? 'This removes only the isolated Agent worktree and branch. Changes already applied to your selected repository remain as local edits.'
+      : task.pullRequest && !task.merged
+        ? 'This removes the local worktree and branch, deleting any uncommitted local changes. The pull request and remote branch will remain on GitHub.'
+        : 'Any uncommitted changes in the Agent worktree will be deleted.',
     buttons: ['Discard workspace', 'Cancel'],
     defaultId: 1,
     cancelId: 1,

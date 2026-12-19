@@ -330,6 +330,8 @@ export type AgentTaskResult = {
   sources?: WebSource[];
   /** Set when an edit request produced no verified file changes in the isolated worktree. */
   verificationWarning?: string;
+  /** True after the reviewed diff was applied as unstaged changes to the selected repository checkout. */
+  appliedLocally?: boolean;
   error?: string;
   pullRequest?: AgentPullRequest;
   merged?: boolean;
@@ -459,6 +461,8 @@ export interface Buddy {
   chooseAgentRepository(workspaceId?: string): Promise<AgentRepository | null>;
   /** Runs one multimodal coding turn in the selected repository's isolated Git worktree; retry replaces the latest turn in model context. */
   agentTask(id: string, input: AgentTaskInput, runId: string, retry?: boolean): Promise<AgentTaskResult>;
+  /** Copies reviewed changes to the selected repository checkout as unstaged local edits after a confirmation dialog. */
+  agentApplyLocally(id: string): Promise<AgentTaskResult | null>;
   /** Commits the reviewed worktree changes, pushes its branch, and opens a GitHub pull request. */
   agentCreatePullRequest(id: string): Promise<AgentPullRequest>;
   /** Merges the task's pull request only after an explicit confirmation dialog. */
