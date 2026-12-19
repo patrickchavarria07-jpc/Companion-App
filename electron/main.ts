@@ -43,7 +43,8 @@ migrateUserData(app.getPath('appData'), previousAppName, appName);
 if (process.platform === 'linux') app.commandLine.appendSwitch('ozone-platform', 'x11');
 
 const compact = { width: 104, height: 104 };
-const panelSize = { width: 460, height: 650 };
+const minimumPanelSize = { width: 360, height: 400 };
+let panelSize = { width: 460, height: 470 };
 const summonShortcut = 'CommandOrControl+Shift+Space';
 const selectionShortcut = 'CommandOrControl+Shift+C';
 const captureShortcut = 'CommandOrControl+Shift+E';
@@ -93,6 +94,9 @@ function position(open: boolean) {
     x: anchor.x + compact.width / 2,
     y: anchor.y + compact.height / 2,
   });
+  // The compact widget must remain fixed-size; only the expanded panel exposes resize edges.
+  window.setMinimumSize(open ? minimumPanelSize.width : compact.width, open ? minimumPanelSize.height : compact.height);
+  window.setResizable(open);
   const next = computeWindowBounds(anchor, compact, panelSize, open, workArea);
   if (current.x !== next.x || current.y !== next.y || current.width !== next.width || current.height !== next.height) {
     window.setBounds(next);
@@ -106,7 +110,7 @@ function anchorFromWindow() {
 }
 
 function rememberPosition() {
-  void positions.save(anchor);
+  void positions.save({ ...anchor, panelSize });
 }
 
 function setExpanded(open: boolean, notifyRenderer = false) {
@@ -223,6 +227,7 @@ async function createWindow() {
   const saved = await positions.load();
   if (quitting) return;
   if (saved) {
+    if (saved.panelSize) panelSize = saved.panelSize;
     anchor = clampToArea(saved, compact, screen.getDisplayMatching({ ...saved, ...compact }).workArea);
   } else {
     const area = screen.getPrimaryDisplay().workArea;
@@ -260,6 +265,24 @@ async function createWindow() {
     if (!created.isDestroyed()) created.destroy();
   });
   window.once('ready-to-show', () => { if (!quitting && !capture) created.show(); });
+  window.on('will-resize', (_event, bounds) => {
+    if (!expanded) return;
+    panelSize = { width: bounds.width, height: bounds.height };
+    anchor = anchorFromBounds(bounds, compact, true, screen.getDisplayMatching(bounds).workArea);
+    rememberPosition();
+  });
+  // Linux does not emit will-resize. Compare against the requested (possibly display-clamped)
+  // size so programmatic expand/collapse and display changes do not overwrite preferences.
+  window.on('resize', () => {
+    if (process.platform !== 'linux' || !expanded || created.isDestroyed()) return;
+    const bounds = created.getBounds();
+    const area = screen.getDisplayMatching(bounds).workArea;
+    const expected = computeWindowBounds(anchor, compact, panelSize, true, area);
+    if (bounds.width === expected.width && bounds.height === expected.height) return;
+    panelSize = { width: bounds.width, height: bounds.height };
+    anchor = anchorFromBounds(bounds, compact, true, area);
+    rememberPosition();
+  });
   window.on('show', updateTrayMenu);
   window.on('hide', () => {
     dragging = undefined;

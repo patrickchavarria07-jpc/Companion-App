@@ -94,6 +94,15 @@ describe('createPositionStore', () => {
     expect(await createPositionStore(file).load()).toEqual({ x: 300, y: 401 });
   });
 
+  it('persists panel dimensions and ignores invalid saved sizes', async () => {
+    const file = join(dir, 'window-state.json');
+    const store = createPositionStore(file);
+    await store.save({ x: 20, y: 30, panelSize: { width: 512, height: 480 } });
+    expect(await store.load()).toEqual({ x: 20, y: 30, panelSize: { width: 512, height: 480 } });
+    await writeFile(file, JSON.stringify({ x: 20, y: 30, panelSize: { width: -1, height: 99999 } }));
+    expect(await store.load()).toEqual({ x: 20, y: 30 });
+  });
+
   it('ignores invalid files and swallows write errors', async () => {
     const file = join(dir, 'window-state.json');
     await writeFile(file, '{"x":"left","y":1}');
