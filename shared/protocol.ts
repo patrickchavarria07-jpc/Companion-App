@@ -296,6 +296,25 @@ export type StreamEvent = { id: string; text: string };
 export type WebSource = { title: string; url: string };
 export type ChatResult = { text: string; error?: string; sources?: WebSource[]; trimmed?: number; usage?: Usage };
 
+/** A local Git repository selected by the user for Agent mode. */
+export type AgentRepository = { name: string; path: string; branch: string };
+export type AgentProgress = { id: string; status: string };
+export type AgentPullRequest = { number: number; url: string; title: string };
+export type AgentCheckResult = { script: string; status: 'passed' | 'failed' | 'blocked' | 'declined' | 'cancelled'; output: string };
+export type AgentTaskResult = {
+  id: string;
+  repositoryName: string;
+  task: string;
+  summary: string;
+  branch: string;
+  changedFiles: string[];
+  diff: string;
+  checks: AgentCheckResult[];
+  error?: string;
+  pullRequest?: AgentPullRequest;
+  merged?: boolean;
+};
+
 /** Token accounting reported by a provider for the last reply, when available. */
 export type Usage = {
   promptTokens?: number;
@@ -416,6 +435,17 @@ export interface Buddy {
   onCaptureImage(callback: (png: Uint8Array) => void): () => void;
   remove(id: string): Promise<void>;
   chat(id: string, messages: ChatRequestMessage[], search?: boolean): Promise<ChatResult>;
+  /** Opens a native folder picker and scopes Agent mode to the selected Git repository. */
+  chooseAgentRepository(): Promise<AgentRepository | null>;
+  /** Runs one coding task in an isolated Git worktree for the selected repository. */
+  agentTask(id: string, task: string): Promise<AgentTaskResult>;
+  /** Commits the reviewed worktree changes, pushes its branch, and opens a GitHub pull request. */
+  agentCreatePullRequest(id: string): Promise<AgentPullRequest>;
+  /** Merges the task's pull request only after an explicit confirmation dialog. */
+  agentMergePullRequest(id: string): Promise<void>;
+  /** Removes the task's isolated worktree and local branch after confirmation. */
+  agentDiscard(id: string): Promise<void>;
+  onAgentProgress(callback: (event: AgentProgress) => void): () => void;
   cancel(): void;
   /** Lists saved conversations (newest first) and which one was open last. */
   conversations(): Promise<ConversationIndex>;

@@ -1,5 +1,5 @@
 import { useRef, useState } from 'react';
-import { documentSummaryPrompt, supportedExtensions, type Attachment, type AudioPayload, type KeySource } from '../../shared/protocol';
+import { documentSummaryPrompt, supportedExtensions, type AgentRepository, type Attachment, type AudioPayload, type KeySource } from '../../shared/protocol';
 import type { AttachedImage, CaptureAction } from '../types';
 
 const acceptTypes = supportedExtensions.join(',');
@@ -46,9 +46,16 @@ export function Composer(props: {
   voiceRecording: boolean;
   voiceStarting: boolean;
   voiceProcessing: boolean;
+  agentMode: boolean;
+  agentBusy: boolean;
+  agentRepository: AgentRepository | null;
+  canChangeAgentRepository: boolean;
   hasMessages: boolean;
   onJump: () => void;
   onSend: (text: string, search: boolean, audio?: AudioPayload) => void;
+  onAgentModeChange: (enabled: boolean) => void;
+  onChooseAgentRepository: () => void;
+  onAgentSend: (task: string) => void;
   onVoiceStart: () => void;
   onVoiceStop: () => void;
   onVoiceCancel: () => void;
@@ -65,14 +72,18 @@ export function Composer(props: {
 }) {
   const {
     hidden, draft, onDraft, files, images, busy, sending, copyingCapture, attaching, error, status, showJump, searchKeySource,
-    voiceEnabled, voiceAudio, voiceRecording, voiceStarting, voiceProcessing, hasMessages,
-    onJump, onSend, onVoiceStart, onVoiceStop, onVoiceCancel, onRemoveVoice, onStop, onAttach, onRemoveFile, onRemoveImage,
+    voiceEnabled, voiceAudio, voiceRecording, voiceStarting, voiceProcessing,
+    agentMode, agentBusy, agentRepository, canChangeAgentRepository, hasMessages,
+    onJump, onSend, onAgentModeChange, onChooseAgentRepository, onAgentSend,
+    onVoiceStart, onVoiceStop, onVoiceCancel, onRemoveVoice, onStop, onAttach, onRemoveFile, onRemoveImage,
     onClipboard, onCapture, onCaptureAction, onExport, onNewChat,
   } = props;
   const hasAttachments = files.length > 0 || images.length > 0;
   const voiceBusy = voiceRecording || voiceStarting || voiceProcessing;
-  const composerBusy = busy || voiceBusy;
-  const canSend = Boolean(draft.trim()) || hasAttachments || Boolean(voiceAudio);
+  const composerBusy = busy || voiceBusy || agentBusy;
+  const canSend = agentMode
+    ? Boolean(draft.trim()) && Boolean(agentRepository) && canChangeAgentRepository
+    : Boolean(draft.trim()) || hasAttachments || Boolean(voiceAudio);
   const picker = useRef<HTMLInputElement>(null);
   const noSearchKey = searchKeySource === 'none';
   const [searchEnabled, setSearchEnabled] = useState(false);
@@ -80,11 +91,14 @@ export function Composer(props: {
 
   function submit() {
     if (composerBusy || !canSend) return;
-    if (voiceAudio) onSend(draft, useSearch, voiceAudio);
+    if (agentMode) onAgentSend(draft);
+    else if (voiceAudio) onSend(draft, useSearch, voiceAudio);
     else onSend(draft, useSearch);
   }
 
-  const voiceTitle = !voiceEnabled
+  const voiceTitle = agentMode
+    ? 'Voice recording is unavailable in Agent mode.'
+    : !voiceEnabled
     ? 'Voice input requires Gemini. Switch to Gemini in Settings.'
     : voiceAudio
       ? 'Send or remove the pending voice message before recording another.'
@@ -155,7 +169,7 @@ export function Composer(props: {
       )}
       {error && <div role="alert" className="error">{error}</div>}
       <div className="status" role="status">{status}</div>
-      <form className={'composer' + (useSearch ? ' search-enabled' : '')} onSubmit={event => { event.preventDefault(); submit(); }}>
+      <form className={'composer' + (useSearch ? ' search-enabled' : '') + (agentMode ? ' agent-mode' : '')} onSubmit={event => { event.preventDefault(); submit(); }}>
         <input
           type="file"
           hidden
@@ -167,18 +181,42 @@ export function Composer(props: {
             event.currentTarget.value = '';
           }}
         />
+        <div className="composer-mode-bar">
+          <div className="mode-switch" role="group" aria-label="Conversation mode">
+            <button type="button" className={!agentMode ? 'is-selected' : ''} aria-pressed={!agentMode}
+              disabled={composerBusy} onClick={() => onAgentModeChange(false)}>Chat</button>
+            <button type="button" className={agentMode ? 'is-selected' : ''} aria-pressed={agentMode}
+              disabled={composerBusy || (!agentMode && (hasAttachments || Boolean(voiceAudio)))}
+              title={!agentMode && (hasAttachments || voiceAudio) ? 'Send or remove attachments before switching to Agent mode.' : 'Work on a selected Git repository'}
+              onClick={() => onAgentModeChange(true)}>Agent</button>
+          </div>
+          {agentMode && (
+            <button type="button" className="agent-repository" disabled={composerBusy || !canChangeAgentRepository} onClick={onChooseAgentRepository}
+              title={!canChangeAgentRepository ? 'Discard or publish the current Agent workspace before changing repositories.' : agentRepository?.path ?? 'Choose a Git repository'}>
+              <span aria-hidden="true">⌂</span>{agentRepository?.name ?? 'Choose repository'}<span aria-hidden="true">⌄</span>
+            </button>
+          )}
+        </div>
+        {agentMode && (
+          <div className="agent-scope-note">
+            {canChangeAgentRepository
+              ? 'Only this repository is in scope. Relevant code and approved check output may be sent to your selected model; running checks requires approval.'
+              : 'Review, publish, or discard the current Agent workspace before starting another task.'}
+          </div>
+        )}
         <textarea
           id="chat-message"
           aria-label="Your message"
           aria-describedby="composer-help"
           rows={2}
-          placeholder={voiceAudio ? 'Add a note to your voice message…' : images.length ? 'Ask about the image… (or just press Send)' : 'Message Agila…'}
+          placeholder={agentMode ? 'Describe a task for this repository…' : voiceAudio ? 'Add a note to your voice message…' : images.length ? 'Ask about the image… (or just press Send)' : 'Message Agila…'}
           value={draft}
-          readOnly={sending || voiceBusy}
+          readOnly={sending || voiceBusy || agentBusy}
           onChange={event => onDraft(event.target.value)}
           onPaste={event => {
             const images = Array.from(event.clipboardData.files).filter(file => file.type.startsWith('image/'));
             if (!images.length) return;
+            if (agentMode) { event.preventDefault(); return; }
             // Pasting a screenshot attaches it; text that came along with it is still pasted.
             if (!event.clipboardData.getData('text/plain')) event.preventDefault();
             onAttach(images.map(file => new File([file], pastedName(file), { type: file.type })));
@@ -193,17 +231,17 @@ export function Composer(props: {
         <div className="composer-toolbar">
           <div className="composer-tools">
             <button
-              type="button" className="icon" disabled={composerBusy}
+              type="button" className="icon" disabled={composerBusy || agentMode}
               title="Attach a PDF, Office file, image, or text file" aria-label="Attach PDF, Office file, image, or text file"
               onClick={() => picker.current?.click()}
             ><ToolIcon name="attach" /></button>
             <button
-              type="button" className="icon" disabled={composerBusy}
+              type="button" className="icon" disabled={composerBusy || agentMode}
               title="Ask about copied text or a screenshot (Ctrl/Cmd+Shift+C)" aria-label="Ask about copied text or screenshot"
               onClick={onClipboard}
             ><ToolIcon name="clipboard" /></button>
             <button
-              type="button" className="icon" disabled={composerBusy}
+              type="button" className="icon" disabled={composerBusy || agentMode}
               title="Eagle Eye: Capture region (Ctrl/Cmd+Shift+E)" aria-label="Eagle Eye: Capture region"
               onClick={onCapture}
             ><ToolIcon name="capture" /></button>
@@ -211,7 +249,7 @@ export function Composer(props: {
               <button
                 type="button"
                 className={'icon voice-button' + (voiceRecording ? ' is-recording' : '')}
-                disabled={busy || !voiceEnabled || voiceProcessing || Boolean(voiceAudio)}
+                disabled={busy || agentMode || !voiceEnabled || voiceProcessing || Boolean(voiceAudio)}
                 aria-label="Push to talk voice input"
                 aria-pressed={voiceRecording || voiceStarting}
                 title={voiceTitle}
@@ -240,7 +278,7 @@ export function Composer(props: {
             </span>
             <span className="tool-divider" aria-hidden="true" />
             <button
-              type="button" className="search-toggle" disabled={composerBusy || noSearchKey}
+              type="button" className="search-toggle" disabled={composerBusy || agentMode || noSearchKey}
               aria-pressed={useSearch} aria-describedby="web-search-provider"
               title={noSearchKey ? 'Add a Tavily API key in Settings to use Web search' : useSearch
                 ? 'Web search is on · Powered by Tavily. Click to turn off.'
@@ -248,13 +286,16 @@ export function Composer(props: {
               onClick={() => setSearchEnabled(current => !current)}
             ><ToolIcon name="search" /><span>Web search</span><span className="search-dot" aria-hidden="true" /></button>
           </div>
-          {voiceRecording || voiceStarting || voiceProcessing ? (
+          {agentBusy ? (
+            <button type="button" className="primary stop" onClick={onStop}>Stop agent</button>
+          ) : voiceRecording || voiceStarting || voiceProcessing ? (
             <button type="button" className="primary stop" onClick={onVoiceCancel}>Cancel voice</button>
           ) : sending || copyingCapture || attaching ? (
             <button type="button" className="primary stop" onClick={onStop}>{attaching ? 'Cancel' : 'Stop'}</button>
           ) : (
-            <button type="submit" className="primary send" disabled={composerBusy || !canSend} title="Send message (Enter)">
-              <ToolIcon name="send" />Send
+            <button type="submit" className="primary send" disabled={composerBusy || !canSend}
+              title={agentMode ? 'Run task in the selected repository' : 'Send message (Enter)'}>
+              <ToolIcon name="send" />{agentMode ? 'Run task' : 'Send'}
             </button>
           )}
         </div>

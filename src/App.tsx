@@ -1,8 +1,9 @@
 import { useCallback, useEffect, useLayoutEffect, useRef, useState, type DragEvent } from 'react';
 import { flushSync } from 'react-dom';
-import { appName, type AudioPayload, type Settings } from '../shared/protocol';
+import { appName, type AgentProgress, type AgentRepository, type AgentTaskResult, type AudioPayload, type Settings } from '../shared/protocol';
 import { api, errorText, providerNames } from './api';
 import { Bot } from './Bot';
+import { AgentWorkspace } from './components/AgentWorkspace';
 import { Composer } from './components/Composer';
 import { ConversationList } from './components/ConversationList';
 import { Header } from './components/Header';
@@ -44,6 +45,15 @@ export default function App() {
   }, [theme]);
   const [draft, setDraft] = useState('');
   const [voiceAudio, setVoiceAudio] = useState<AudioPayload | null>(null);
+  const [agentMode, setAgentMode] = useState(false);
+  const [agentRepository, setAgentRepository] = useState<AgentRepository | null>(null);
+  const [agentResult, setAgentResult] = useState<AgentTaskResult | null>(null);
+  const [agentBusy, setAgentBusy] = useState(false);
+  const [agentProgress, setAgentProgress] = useState('');
+  const [agentError, setAgentError] = useState('');
+  const agentTaskId = useRef('');
+  const agentModeRef = useRef(agentMode);
+  useLayoutEffect(() => { agentModeRef.current = agentMode; }, [agentMode]);
   const [over, setOver] = useState(false);
   const [confirmQuit, setConfirmQuit] = useState(false);
   const [updateTarget, setUpdateTarget] = useState<HTMLDivElement | null>(null);
@@ -77,8 +87,8 @@ export default function App() {
     release: releaseVoice,
     cancel: cancelVoice,
   } = useVoiceInput({
-    enabled: settings?.provider === 'gemini',
-    shortcutReady: settings !== undefined && conversations.ready,
+    enabled: settings?.provider === 'gemini' && !agentMode,
+    shortcutReady: settings !== undefined && conversations.ready && !agentMode,
     busy,
     onAudio: audio => {
       if (!conversations.ready || pending.current) {
@@ -136,6 +146,10 @@ export default function App() {
       setOpen(nextOpen);
     });
     const offSelection = api.onSelection(text => {
+      if (agentModeRef.current) {
+        setAgentError('Selection capture is unavailable in Agent mode. Switch to Chat to use text from other apps.');
+        return;
+      }
       setDraft(text);
       setView('chat');
       void expand(true);
@@ -149,6 +163,15 @@ export default function App() {
       offCapture();
     };
   }, [expand, resume, setError, cancelVoice]);
+
+  useEffect(() => {
+    const off = api.onAgentProgress((event: AgentProgress) => {
+      if (event.id !== agentTaskId.current) return;
+      setAgentProgress(event.status);
+      setStatus(event.status);
+    });
+    return off;
+  }, [setStatus]);
 
   useEffect(() => {
     if (!open) return;
@@ -214,6 +237,99 @@ export default function App() {
     }
   }
 
+  async function runAgentAction(work: () => Promise<void>) {
+    if (pending.current) return;
+    pending.current = true;
+    setBusy(true);
+    setAgentError('');
+    try {
+      await work();
+    } catch (err) {
+      setAgentError(errorText(err));
+    } finally {
+      pending.current = false;
+      setBusy(false);
+    }
+  }
+
+  function chooseAgentRepository() {
+    if (agentResult) {
+      setAgentError('Discard or publish the current Agent workspace before changing repositories.');
+      return;
+    }
+    void runAgentAction(async () => {
+      const repository = await api.chooseAgentRepository();
+      if (repository) {
+        setAgentRepository(repository);
+        setAgentMode(true);
+        setView('chat');
+      }
+    });
+  }
+
+  async function runAgentTask(task: string) {
+    if (!agentRepository) {
+      setAgentError('Choose a Git repository before starting an Agent task.');
+      return;
+    }
+    if (agentResult) {
+      setAgentError('Review, publish, or discard the current Agent workspace before starting another task.');
+      return;
+    }
+    if (pending.current || !task.trim()) return;
+    const id = crypto.randomUUID();
+    agentTaskId.current = id;
+    pending.current = true;
+    setBusy(true);
+    setAgentBusy(true);
+    setAgentProgress('Starting the coding agent…');
+    setAgentError('');
+    setError('');
+    try {
+      const result = await api.agentTask(id, task.trim());
+      setAgentResult(result);
+      setDraft('');
+      setAgentProgress('');
+      setStatus('');
+    } catch (err) {
+      setAgentError(errorText(err));
+      setAgentProgress('');
+      setStatus('');
+    } finally {
+      pending.current = false;
+      setAgentBusy(false);
+      setBusy(false);
+    }
+  }
+
+  function createAgentPullRequest() {
+    if (!agentResult) return;
+    const id = agentResult.id;
+    void runAgentAction(async () => {
+      const pullRequest = await api.agentCreatePullRequest(id);
+      setAgentResult(current => current?.id === id ? { ...current, pullRequest } : current);
+    });
+  }
+
+  function mergeAgentPullRequest() {
+    if (!agentResult?.pullRequest) return;
+    const id = agentResult.id;
+    void runAgentAction(async () => {
+      await api.agentMergePullRequest(id);
+      setAgentResult(current => current?.id === id ? { ...current, merged: true } : current);
+    });
+  }
+
+  function discardAgentWorkspace() {
+    if (!agentResult) return;
+    const id = agentResult.id;
+    void runAgentAction(async () => {
+      await api.agentDiscard(id);
+      setAgentResult(current => current?.id === id ? null : current);
+      setAgentError('');
+    });
+  }
+
   function runCaptureAction(action: CaptureAction, image: AttachedImage) {
     const { payload } = image;
     if (!conversations.ready || !payload || pending.current) return;
@@ -261,6 +377,10 @@ export default function App() {
 
   /** Fills the composer from the clipboard or adds its screenshot to the next message. */
   function askClipboard(imageOnly = false) {
+    if (agentMode) {
+      setAgentError('Clipboard and screenshot capture are unavailable in Agent mode. Switch to Chat to use them.');
+      return;
+    }
     void runExclusive(async () => {
       const text = imageOnly ? '' : await api.clipboard();
       await expand(true);
@@ -277,6 +397,10 @@ export default function App() {
   useEffect(() => { clipboardImageRef.current = () => askClipboard(true); });
   useEffect(() => {
     captureImageRef.current = png => {
+      if (agentMode) {
+        setAgentError('Screen capture is unavailable in Agent mode. Switch to Chat to use it.');
+        return;
+      }
       flushSync(() => {
         setConfirmQuit(false);
         setOpen(true);
@@ -313,7 +437,7 @@ export default function App() {
   }
 
   function requestQuit() {
-    if (busy || voiceRecording || voiceStarting || voiceProcessing || chat.messages.length > 0 || attachments.files.length > 0 || attachments.images.length > 0) {
+    if (busy || voiceRecording || voiceStarting || voiceProcessing || Boolean(agentResult) || chat.messages.length > 0 || attachments.files.length > 0 || attachments.images.length > 0) {
       setConfirmQuit(true);
     } else {
       cancelVoice();
@@ -325,8 +449,8 @@ export default function App() {
     onDragOver: (event: DragEvent) => {
       event.preventDefault();
       if (event.dataTransfer.types.includes('Files')) {
-        event.dataTransfer.dropEffect = busy ? 'none' : 'copy';
-        setOver(true);
+        event.dataTransfer.dropEffect = busy || agentMode ? 'none' : 'copy';
+        setOver(!agentMode);
       }
     },
     onDragLeave: (event: DragEvent) => {
@@ -335,6 +459,10 @@ export default function App() {
     onDrop: (event: DragEvent) => {
       event.preventDefault();
       setOver(false);
+      if (agentMode) {
+        setAgentError('Agent mode works in the selected repository; drop files only in Chat mode.');
+        return;
+      }
       void attachments.attach(Array.from(event.dataTransfer.files));
     },
   };
@@ -349,11 +477,13 @@ export default function App() {
     />
   );
 
-  const subtitle = chat.sending && chat.activeModel
-    ? chat.activeModel
-    : settings
-      ? providerNames[settings.provider] + ' · ' + settings.model
-      : 'Desktop assistant';
+  const subtitle = agentMode
+    ? 'Agent · ' + (agentRepository?.name ?? 'Choose a repository')
+    : chat.sending && chat.activeModel
+      ? chat.activeModel
+      : settings
+        ? providerNames[settings.provider] + ' · ' + settings.model
+        : 'Desktop assistant';
   const statusLine = over
     ? (busy ? busyDropMessage : 'Drop to attach')
     : status + (chat.usage && !busy ? ' · ' + formatTokens(chat.usage) : '');
@@ -376,7 +506,11 @@ export default function App() {
 
       {confirmQuit && (
         <div className="confirm-bar" role="alert">
-          <span>Quit {appName}? Your chats are saved; attached documents will need re-attaching.</span>
+          <span>{agentResult
+            ? `Quit ${appName}? Chats are saved. ${agentResult.pullRequest
+              ? `Agent PR #${agentResult.pullRequest.number} remains on GitHub, but its local review will not be restored after restart.`
+              : `The Agent workspace on ${agentResult.branch} is unpublished; its local review will not be restored after restart.`}`
+            : `Quit ${appName}? Your chats are saved; attached documents will need re-attaching.`}</span>
           <div className="confirm-actions">
             <button type="button" className="secondary" onClick={() => { cancelVoice(); setConfirmQuit(false); api.hide(); }}>Hide to tray</button>
             <button type="button" className="danger-btn" onClick={() => { cancelVoice(); api.quit(); }}>Quit</button>
@@ -385,7 +519,7 @@ export default function App() {
         </div>
       )}
 
-      {view !== 'chat' && (chat.sending || copyingCapture || attachments.attaching || voiceRecording || voiceStarting || voiceProcessing) && (
+      {view !== 'chat' && (chat.sending || copyingCapture || attachments.attaching || voiceRecording || voiceStarting || voiceProcessing || agentBusy) && (
         <div className="active-banner" role="status">
           <span>{status || 'Working…'}</span>
           <button type="button" className="secondary" onClick={stopActiveWork}>
@@ -430,7 +564,7 @@ export default function App() {
         </div>
       )}
 
-      <section className={'conversation' + (!chat.messages.length && !chat.answer ? ' is-empty' : '')} aria-label="Conversation" onScroll={onScroll} hidden={view !== 'chat'}>
+      <section className={'conversation' + (!chat.messages.length && !chat.answer ? ' is-empty' : '')} aria-label="Conversation" onScroll={onScroll} hidden={view !== 'chat' || agentMode}>
         <MessageList
           key={conversations.currentId}
           messages={chat.messages}
@@ -469,6 +603,19 @@ export default function App() {
         <div ref={bottom} />
       </section>
 
+      {view === 'chat' && agentMode && (
+        <AgentWorkspace
+          repository={agentRepository}
+          result={agentResult}
+          busy={busy || agentBusy}
+          status={agentProgress}
+          error={agentError}
+          onCreatePullRequest={createAgentPullRequest}
+          onMergePullRequest={mergeAgentPullRequest}
+          onDiscard={discardAgentWorkspace}
+        />
+      )}
+
       <Composer
         hidden={view !== 'chat'}
         draft={draft}
@@ -489,9 +636,16 @@ export default function App() {
         voiceRecording={voiceRecording}
         voiceStarting={voiceStarting}
         voiceProcessing={voiceProcessing}
+        agentMode={agentMode}
+        agentBusy={agentBusy}
+        agentRepository={agentRepository}
+        canChangeAgentRepository={!agentResult}
         hasMessages={chat.messages.length > 0}
         onJump={jumpToLatest}
         onSend={send}
+        onAgentModeChange={enabled => { setAgentMode(enabled); setView('chat'); setAgentError(''); }}
+        onChooseAgentRepository={chooseAgentRepository}
+        onAgentSend={task => void runAgentTask(task)}
         onVoiceStart={startVoice}
         onVoiceStop={releaseVoice}
         onVoiceCancel={cancelVoice}

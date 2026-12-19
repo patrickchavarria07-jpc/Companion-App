@@ -4,7 +4,7 @@ import { createRoot, type Root } from 'react-dom/client';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import {
   defaultPrompt, models,
-  type Buddy, type Conversation, type ConversationSummary, type Provider, type Settings, type StreamEvent,
+  type AgentProgress, type Buddy, type Conversation, type ConversationSummary, type Provider, type Settings, type StreamEvent,
 } from '../shared/protocol';
 
 (globalThis as Record<string, unknown>).IS_REACT_ACT_ENVIRONMENT = true;
@@ -68,6 +68,7 @@ let selectionListeners: ((text: string) => void)[] = [];
 let clipboardImageListeners: (() => void)[] = [];
 let voiceShortcutListeners: (() => void)[] = [];
 let captureImageListeners: ((png: Uint8Array) => void)[] = [];
+let agentProgressListeners: ((event: AgentProgress) => void)[] = [];
 
 const buddyMock: Buddy = {
   expand: vi.fn(async () => {}),
@@ -95,6 +96,19 @@ const buddyMock: Buddy = {
   },
   remove: vi.fn(async () => {}),
   chat: vi.fn(async () => ({ text: 'Final answer [1]', sources: [{ title: 'Source One', url: 'https://example.com/1' }] })),
+  chooseAgentRepository: vi.fn(async () => ({ name: 'Companion-App', path: '/tmp/Companion-App', branch: 'main' })),
+  agentTask: vi.fn(async (id: string, task: string) => ({
+    id, repositoryName: 'Companion-App', task, summary: 'Updated the requested code.', branch: 'agila/agent-test',
+    changedFiles: ['src/example.ts'], diff: 'diff --git a/src/example.ts b/src/example.ts',
+    checks: [{ script: 'typecheck', status: 'passed' as const, output: 'Found no type errors.' }],
+  })),
+  agentCreatePullRequest: vi.fn(async () => ({ number: 101, url: 'https://github.com/example/repo/pull/101', title: 'Agent task' })),
+  agentMergePullRequest: vi.fn(async () => {}),
+  agentDiscard: vi.fn(async () => {}),
+  onAgentProgress: callback => {
+    agentProgressListeners.push(callback);
+    return () => { agentProgressListeners = agentProgressListeners.filter(item => item !== callback); };
+  },
   cancel: vi.fn(),
   conversations: vi.fn(async () => ({ conversations: [] })),
   loadConversation: vi.fn(async () => null),
@@ -146,6 +160,7 @@ beforeEach(() => {
   clipboardImageListeners = [];
   voiceShortcutListeners = [];
   captureImageListeners = [];
+  agentProgressListeners = [];
   vi.clearAllMocks();
   vi.mocked(buddyMock.chat).mockImplementation(async () => ({ text: 'Final answer [1]', sources: [{ title: 'Source One', url: 'https://example.com/1' }] }));
   vi.mocked(buddyMock.settings).mockImplementation(async (provider?: Provider) => makeSettings(provider ?? 'gemini'));
@@ -1019,6 +1034,44 @@ describe('App and SettingsView', () => {
     expect(payload[0]).toEqual({
       role: 'user', content: 'Describe the attached image(s).\n\n[Image(s) not included in this request: chart.png]',
     });
+  });
+
+  it('runs a repository-scoped Agent task and offers explicit PR and merge actions', async () => {
+    await renderOpenedApp();
+    const agentToggle = [...container.querySelectorAll<HTMLButtonElement>('.mode-switch button')]
+      .find(button => button.textContent === 'Agent')!;
+    await act(async () => agentToggle.click());
+    await act(async () => container.querySelector<HTMLButtonElement>('.agent-repository')!.click());
+    await flush();
+    expect(buddyMock.chooseAgentRepository).toHaveBeenCalledOnce();
+    expect(container.querySelector('.agent-workspace-heading')?.textContent).toContain('Companion-App');
+    await act(async () => selectionListeners.forEach(listener => listener('text selected from another app')));
+    expect(container.querySelector<HTMLTextAreaElement>('textarea[aria-label="Your message"]')?.value).toBe('');
+    expect(container.querySelector('.agent-error')?.textContent).toContain('Switch to Chat');
+
+    const textarea = container.querySelector<HTMLTextAreaElement>('textarea[aria-label="Your message"]')!;
+    await act(async () => { setInputValue(textarea, 'Add a small greeting helper'); });
+    await act(async () => { [...container.querySelectorAll<HTMLButtonElement>('button')].find(button => button.textContent === 'Run task')!.click(); });
+    await flush();
+    expect(buddyMock.agentTask).toHaveBeenCalledWith(expect.any(String), 'Add a small greeting helper');
+    expect(container.querySelector('.agent-result')?.textContent).toContain('Updated the requested code.');
+    expect(container.querySelector('.agent-diff pre')?.textContent).toContain('src/example.ts');
+    expect(container.querySelector('.agent-check')?.textContent).toContain('npm run typecheck');
+    expect(container.querySelector('.agent-check pre')?.textContent).toContain('Found no type errors.');
+    expect(container.querySelector<HTMLButtonElement>('.agent-repository')?.disabled).toBe(true);
+    expect([...container.querySelectorAll<HTMLButtonElement>('button')].find(button => button.textContent === 'Run task')?.disabled).toBe(true);
+
+    await act(async () => { [...container.querySelectorAll<HTMLButtonElement>('button')].find(button => button.textContent === 'Create PR')!.click(); });
+    await flush();
+    expect(buddyMock.agentCreatePullRequest).toHaveBeenCalledOnce();
+    expect(container.querySelector('.agent-pr-card')?.textContent).toContain('PR #101 is open');
+
+    await act(async () => { [...container.querySelectorAll<HTMLButtonElement>('button')].find(button => button.textContent === 'Merge PR #101')!.click(); });
+    await flush();
+    expect(buddyMock.agentMergePullRequest).toHaveBeenCalledOnce();
+    expect(container.querySelector('.agent-pr-card')?.textContent).toContain('PR #101 merged');
+    await act(async () => container.querySelector<HTMLButtonElement>('button[aria-label="Quit"]')!.click());
+    expect(container.querySelector('.confirm-bar')?.textContent).toContain('Agent PR #101 remains on GitHub');
   });
 
   it('clears screenshot guidance only after the final pending screenshot is removed', async () => {

@@ -56,6 +56,12 @@ export type RequestMessage = ChatMessage & {
   geminiParts?: Record<string, unknown>[];
 };
 export type ProviderRequest = { format: Format; url: string; headers: Record<string, string>; body: unknown };
+export type FunctionDeclaration = {
+  name: string;
+  description: string;
+  parameters: Record<string, unknown>;
+};
+export type AgentToolExecutor = (name: string, argumentsValue: Record<string, unknown>, signal: AbortSignal) => Promise<string>;
 export type StreamOptions = {
   signal: AbortSignal;
   onText: (text: string) => void;
@@ -248,9 +254,11 @@ function ollamaMessages(systemPrompt: string | undefined, messages: RequestMessa
 
 export function buildRequest(
   settings: ProviderSettings, key: string, messages: RequestMessage[],
-  env: Record<string, string | undefined> = process.env, tools = false,
+  env: Record<string, string | undefined> = process.env, tools: boolean | readonly FunctionDeclaration[] = false,
 ): ProviderRequest {
   const { provider, model, systemPrompt, ollamaHost, customBaseUrl } = settings;
+  const declarations = tools === true ? [calculatorSchema] : tools === false ? [] : [...tools];
+  const hasTools = declarations.length > 0;
   const hasAudio = messages.some(message => message.audio !== undefined);
   if (provider !== 'gemini' && hasAudio) {
     throw new Error('Voice input requires Gemini.');
@@ -275,7 +283,7 @@ export function buildRequest(
         }),
         systemInstruction: systemPrompt ? { parts: [{ text: systemPrompt }] } : undefined,
         contents: geminiContents(messages),
-        ...(tools ? { tools: [{ functionDeclarations: [calculatorSchema] }] } : {}),
+        ...(hasTools ? { tools: [{ functionDeclarations: declarations }] } : {}),
       },
     };
   }
@@ -293,7 +301,7 @@ export function buildRequest(
         stream: true,
         messages: ollamaMessages(systemPrompt, messages),
         ...(numCtx ? { options: { num_ctx: numCtx } } : {}),
-        ...(tools ? { tools: [{ type: 'function', function: calculatorSchema }] } : {}),
+        ...(hasTools ? { tools: declarations.map(declaration => ({ type: 'function', function: declaration })) } : {}),
       },
     };
   }
@@ -311,7 +319,7 @@ export function buildRequest(
       model,
       stream: true,
       messages: openAiMessages(systemPrompt, messages),
-      ...(tools ? { tools: [{ type: 'function', function: calculatorSchema }] } : {}),
+      ...(hasTools ? { tools: declarations.map(declaration => ({ type: 'function', function: declaration })) } : {}),
     },
   };
 }
@@ -597,16 +605,18 @@ function isToolRejection(error: unknown): boolean {
 }
 
 /** Appends the assistant tool-call turn and one result message per call. */
-function toolTurn(calls: ToolCall[], geminiParts?: Record<string, unknown>[]): RequestMessage[] {
+function toolTurn(
+  calls: ToolCall[], geminiParts?: Record<string, unknown>[], responses?: readonly string[],
+): RequestMessage[] {
   return [
     { role: 'assistant', content: '', toolCalls: calls, ...(geminiParts?.length ? { geminiParts } : {}) },
-    ...calls.map(call => ({
+    ...calls.map((call, index) => ({
       role: 'tool' as const,
       name: call.name,
       toolCallId: call.id,
-      content: call.name === calculatorName
+      content: responses?.[index] ?? (call.name === calculatorName
         ? runCalculator(toolExpression(call.arguments))
-        : JSON.stringify({ ok: false, error: 'Unknown tool.' }),
+        : JSON.stringify({ ok: false, error: 'Unknown tool.' })),
     })),
   ];
 }
@@ -703,8 +713,59 @@ export async function streamReply(
   }
 }
 
+export async function streamWithTools(
+  settings: ProviderSettings,
+  key: string,
+  messages: RequestMessage[],
+  options: StreamOptions,
+  tools: readonly FunctionDeclaration[],
+  executeTool: AgentToolExecutor,
+  onTool?: (name: string) => void,
+): Promise<Usage | undefined> {
+  if (!tools.length) throw new Error('No agent tools are available.');
+  let history = messages;
+  let usage: Usage | undefined;
+  let callCount = 0;
+  const maxRounds = 12;
+  const maxToolCalls = 24;
+  const maxResultCharacters = 24_000;
+
+  for (let round = 0; round < maxRounds; round++) {
+    options.signal.throwIfAborted();
+    const result = await streamOnce(settings, key, history, options, tools);
+    usage = result.usage ?? usage;
+    if (!result.toolCalls.length) return usage;
+    if (callCount + result.toolCalls.length > maxToolCalls || round === maxRounds - 1) {
+      throw new Error('The agent reached its tool-call limit. Review the partial changes or start a smaller task.');
+    }
+    callCount += result.toolCalls.length;
+    const responses: string[] = [];
+    for (const call of result.toolCalls) {
+      options.signal.throwIfAborted();
+      onTool?.(call.name);
+      const args = toolArguments(call.arguments);
+      if (!args) {
+        responses.push(JSON.stringify({ ok: false, error: 'Tool arguments must be a JSON object.' }));
+        continue;
+      }
+      try {
+        const response = await executeTool(call.name, args, options.signal);
+        responses.push(response.length > maxResultCharacters
+          ? response.slice(0, maxResultCharacters) + '\n[Tool result truncated.]'
+          : response);
+      } catch (error) {
+        if (options.signal.aborted) throw error;
+        responses.push(JSON.stringify({ ok: false, error: error instanceof Error ? error.message : 'Tool failed.' }));
+      }
+    }
+    history = [...history, ...toolTurn(result.toolCalls, result.geminiParts, responses)];
+  }
+  throw new Error('The agent reached its tool-call limit. Review the partial changes or start a smaller task.');
+}
+
 async function streamOnce(
-  settings: ProviderSettings, key: string, messages: RequestMessage[], options: StreamOptions, tools: boolean,
+  settings: ProviderSettings, key: string, messages: RequestMessage[], options: StreamOptions,
+  tools: boolean | readonly FunctionDeclaration[],
 ): Promise<{ usage?: Usage; toolCalls: ToolCall[]; geminiParts?: Record<string, unknown>[] }> {
   const hasAudio = messages.some(message => message.audio !== undefined);
   const { signal, onText, maxOutputCharacters = limits.streamCharacters } = options;
