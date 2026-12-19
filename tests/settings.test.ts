@@ -35,7 +35,7 @@ afterEach(async () => {
 describe('settings', () => {
   it('returns defaults when no settings file exists', async () => {
     expect(await getSettings()).toEqual({
-      theme: 'default',
+      theme: 'golden-eagle',
       revealSpeed: defaultRevealSpeed,
       motion: 'on',
       provider: 'gemini',
@@ -66,8 +66,17 @@ describe('settings', () => {
   it('defaults old or invalid stored themes safely without losing settings', async () => {
     for (const theme of [undefined, 'unknown', null, {}, '../file.css']) {
       await writeFile(file(), JSON.stringify({ theme, provider: 'groq', profiles: { groq: { model: 'kept' } } }));
-      expect(await getSettings()).toMatchObject({ theme: 'default', provider: 'groq', model: 'kept' });
+      expect(await getSettings()).toMatchObject({ theme: 'golden-eagle', provider: 'groq', model: 'kept' });
     }
+  });
+
+  it('retains existing theme selections and saves the new theme', async () => {
+    for (const theme of ['default', 'eagle', 'golden-eagle'] as const) {
+      await writeFile(file(), JSON.stringify({ theme }));
+      expect((await getSettings()).theme).toBe(theme);
+    }
+    expect((await saveSettings({ ...update, theme: 'golden-eagle' })).theme).toBe('golden-eagle');
+    expect((await getSettings()).theme).toBe('golden-eagle');
   });
 
   it('rejects untrusted theme identifiers without overwriting the saved theme', async () => {
@@ -89,7 +98,7 @@ describe('settings', () => {
       ollamaHost: ' gpu-box:11434 ',
     });
     expect(saved).toEqual({
-      theme: 'default',
+      theme: 'golden-eagle',
       revealSpeed: defaultRevealSpeed,
       motion: 'on',
       provider: 'groq',
@@ -360,7 +369,7 @@ describe('parseConfig', () => {
     expect(parseConfig(null)).toBeUndefined();
     expect(parseConfig([])).toBeUndefined();
     expect(parseConfig({})).toEqual({
-      theme: 'default', revealSpeed: defaultRevealSpeed, motion: 'on', provider: 'gemini', profiles: {}, prompts: [],
+      theme: 'golden-eagle', revealSpeed: defaultRevealSpeed, motion: 'on', provider: 'gemini', profiles: {}, prompts: [],
     });
   });
 });

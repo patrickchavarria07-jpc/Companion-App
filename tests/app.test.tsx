@@ -491,7 +491,7 @@ describe('App and SettingsView', () => {
     expect(container.querySelector('.settings-actions .primary')?.textContent).toBe('Save settings');
 
     await selectSettingsTab('Appearance');
-    expect(container.querySelectorAll('.theme-options input[type="radio"]')).toHaveLength(2);
+    expect(container.querySelectorAll('.theme-options input[type="radio"]')).toHaveLength(3);
     expect(container.querySelector('.settings select')).toBeNull();
 
     await selectSettingsTab('Replies');
@@ -526,10 +526,20 @@ describe('App and SettingsView', () => {
     expect(document.documentElement.dataset.theme).toBe('eagle');
   });
 
+  it('uses the golden eagle logo throughout the selected theme', async () => {
+    vi.mocked(buddyMock.settings).mockImplementation(async (provider?: Provider) => makeSettings(provider ?? 'gemini', { theme: 'golden-eagle' }));
+    await renderOpenedApp();
+    expect(document.documentElement.dataset.theme).toBe('golden-eagle');
+    expect(container.querySelector<HTMLImageElement>('.welcome-avatar .golden-eagle-icon')?.src).toContain('golden-eagle.jpg');
+    expect(container.querySelector('.bar-bot .golden-eagle-icon')).not.toBeNull();
+    await act(async () => container.querySelector<HTMLButtonElement>('button[aria-label="Collapse"]')!.click());
+    expect(container.querySelector('.buddy-button .golden-eagle-icon')).not.toBeNull();
+  });
+
   it('previews themes without saving and reverts on Cancel or leaving Settings', async () => {
     await renderOpenedApp();
     await openSettingsPage('Appearance');
-    expect(container.querySelectorAll('.theme-options input[type="radio"]')).toHaveLength(2);
+    expect(container.querySelectorAll('.theme-options input[type="radio"]')).toHaveLength(3);
     await act(async () => container.querySelector<HTMLInputElement>('input[name="theme"][value="eagle"]')!.click());
     expect(document.documentElement.dataset.theme).toBe('eagle');
     expect(container.querySelector('.bar-bot .eagle-icon')).not.toBeNull();

@@ -6,7 +6,7 @@ import {
   isRevealSpeed, models, promptLimits, providerNames, providers, usesApiKey,
   type KeySource, type MotionMode, type Provider, type RevealSpeed, type SavedPrompt, type Settings,
 } from '../shared/protocol';
-import { isTheme, type Theme } from '../shared/themes';
+import { defaultTheme, isTheme, type Theme } from '../shared/themes';
 import { customEndpoint, ollamaBaseUrl } from './provider';
 import { isRecord } from './validation';
 
@@ -29,7 +29,7 @@ type Config = {
 
 export const settingsPath = () => join(app.getPath('userData'), 'settings.json');
 const defaults = (): Config => ({
-  theme: 'default',
+  theme: defaultTheme,
   revealSpeed: defaultRevealSpeed,
   motion: defaultMotionMode,
   provider: 'gemini',
@@ -115,7 +115,7 @@ function migrateLegacyPrompts(config: Config, profiles: Record<string, unknown>)
 export function parseConfig(value: unknown): Config | undefined {
   if (!isRecord(value)) return undefined;
   const config: Config = {
-    theme: isTheme(value.theme) ? value.theme : 'default',
+    theme: isTheme(value.theme) ? value.theme : defaultTheme,
     // Settings saved before this setting existed fall back to the default speed.
     revealSpeed: isRevealSpeed(value.revealSpeed) ? value.revealSpeed : defaultRevealSpeed,
     // Settings saved before this existed animate: the text speed is an explicit in-app choice.

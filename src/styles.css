@@ -172,6 +172,23 @@
   --plot-4: #b9c98d;
   color: var(--text);
 }
+/* Golden Eagle: deep obsidian-brown and warm gold sampled from the emblem. */
+[data-theme="golden-eagle"] {
+  --text: #fff4d8; --muted: #d0c2a5; --edge: #54432e; --accent: #e5b83e;
+  --danger: #e29b87; --canvas: #19110d; --header: #241a13; --surface: #302318;
+  --user-surface: #3b2c19; --input: #120c09; --hover: #49371e; --highlight-border: #a8813b;
+  --positive-surface: #302a19; --confirm-bg: #33241a; --danger-ink: #25130e;
+  --error-text: #ffcfbb; --error-bg: #462b22; --starter-bg: #291e16; --soft-text: #f2e5c8;
+  --subtle-text: #b6a586; --placeholder: #b7a78d; --starter-hover: #443119;
+  --composer-bg: #281d15; --composer-edge: #645037; --focus: #d2ab50;
+  --disabled-bg: #4c3e28; --disabled-text: #b5a68b; --stop-bg: #39291e; --stop-edge: #856042;
+  --on-accent: #251a0c; --chip-bg: #3a2b19; --prompt-bg: #241910; --prompt-code-bg: #130e0a;
+  --prompt-text: #e9dbc0; --diagram-bg: #292519; --code-toolbar: #291e14; --code-edge: #66503580;
+  --warn: #edc983; --quit-hover: #744b35; --danger-hover: #42291e; --widget-bg: #21160f;
+  --widget-edge: #9a7738; --canvas-clear: #19110d00; --lightbox-bg: #0f0a07e6;
+  --widget-glow: #e5b83e11; --accent-rgb: 229 184 62; --plot-2: #8fc7d8; --plot-3: #d99bb5; --plot-4: #b9c98d;
+  color: var(--text);
+}
 * { box-sizing: border-box; }
 [hidden] { display: none !important; }
 body { margin: 0; overflow: hidden; }
@@ -587,6 +604,11 @@ button.msg-image:hover { border-color: var(--accent); }
 .code-copy-error { padding: 5px 10px; color: var(--error-text); font-size: 11px; }
 
 /* Local, transparent artwork is used in every size of the companion. */
+.golden-eagle-icon { display: block; width: 54px; height: 54px; object-fit: cover; border-radius: 50%; flex: none; user-select: none; }
+.bar-bot .golden-eagle-icon { width: 34px; height: 34px; }
+.buddy-button .golden-eagle-icon { width: 68px; height: 68px; }
+.welcome-avatar .golden-eagle-icon { width: 56px; height: 56px; }
+.theme-card-preview .golden-eagle-icon { width: 62px; height: 62px; }
 .eagle-icon { display: block; width: 54px; height: 62px; object-fit: contain; flex: none; user-select: none; }
 .bar-bot .eagle-icon { width: 34px; height: 36px; }
 .buddy-button .eagle-icon { width: 68px; height: 78px; }
