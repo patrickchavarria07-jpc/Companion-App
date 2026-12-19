@@ -424,7 +424,9 @@ export class AgentWorkspaceManager {
     if (message.role !== 'user' || !message.content.trim()) throw new Error('Provide a user message to the coding Agent.');
     const existing = this.workspaces.get(id);
     if (existing?.pullRequest) throw new Error('This Agent workspace already has a pull request. Discard the local workspace before starting another task.');
-    if (existing?.appliedLocally) throw new Error('These changes are already applied to the selected repository. Commit or stash them, then discard this Agent workspace before starting another task.');
+    if (existing?.appliedLocally && requestsFileChanges(task)) {
+      throw new Error('These changes are already applied to the selected repository. This workspace only supports read-only Agent follow-ups; commit or stash the local edits and discard this workspace before another Agent edit.');
+    }
     if (existing?.readOnlySnapshot && requestsFileChanges(task)) {
       throw new Error('This workspace is a read-only inspection of a checkout with local edits. Commit or stash those edits, close this inspection, and start a new Agent workspace to make changes.');
     }
@@ -522,7 +524,9 @@ export class AgentWorkspaceManager {
       }
       priorHistory = priorHistory.slice(0, -2);
     }
-    const readOnly = workspace.readOnlySnapshot === true;
+    const readOnlySnapshot = workspace.readOnlySnapshot === true;
+    const appliedLocally = workspace.appliedLocally === true;
+    const readOnly = readOnlySnapshot || appliedLocally;
     if (!readOnly) {
       try { await this.refreshReview(workspace); } catch { /* The task can still run; review errors are reported below. */ }
     }
@@ -541,7 +545,9 @@ export class AgentWorkspaceManager {
     ])).messages;
     let generatedText = '';
     const taskSystemPrompt = readOnly
-      ? `${systemPrompt}\n\nThis is a read-only inspection of the user's current checkout, including uncommitted local edits. You may only list and read non-sensitive files. Do not edit or delete files, run project scripts, or claim that you changed anything.`
+      ? `${systemPrompt}\n\n${readOnlySnapshot
+        ? 'This is a read-only inspection of the user’s current checkout, including uncommitted local edits.'
+        : 'This is a read-only follow-up in the isolated Agent worktree after its changes were applied to the selected checkout. You can answer questions about that work, but cannot make further edits until the user starts a fresh workspace.'} You may only list and read non-sensitive files. Do not edit or delete files, run project scripts, or claim that you changed anything.`
       : systemPrompt;
     const tools = readOnly ? readOnlyAgentTools : agentTools;
     onProgress(workspace.id, 'Starting the coding agent…');
@@ -556,18 +562,22 @@ export class AgentWorkspaceManager {
       );
     } catch (error) {
       workspace.error = signal.aborted
-        ? readOnly ? 'Read-only inspection cancelled. No files were changed.' : 'Agent task cancelled. Any changes already made are still available in the isolated branch.'
+        ? readOnly
+          ? appliedLocally ? 'Read-only follow-up cancelled. Previously applied changes remain untouched.' : 'Read-only inspection cancelled. No files were changed.'
+          : 'Agent task cancelled. Any changes already made are still available in the isolated branch.'
         : error instanceof Error ? error.message : 'Agent task failed.';
     }
     workspace.reply = generatedText.trim();
     workspace.summary = conciseSummary(workspace.reply);
-    onProgress(workspace.id, readOnly ? 'Finishing the repository inspection…' : 'Preparing the change review…');
+    onProgress(workspace.id, readOnly
+      ? appliedLocally ? 'Finishing the read-only follow-up…' : 'Finishing the repository inspection…'
+      : 'Preparing the change review…');
     let reviewReady = readOnly;
-    if (readOnly) {
+    if (readOnlySnapshot) {
       workspace.changedFiles = [];
       workspace.diff = '';
       workspace.diffFingerprint = '';
-    } else {
+    } else if (!appliedLocally) {
       try {
         await this.refreshReview(workspace);
         reviewReady = true;
@@ -583,7 +593,9 @@ export class AgentWorkspaceManager {
         : 'The isolated worktree diff could not be refreshed, so I cannot verify that this edit was applied.';
     }
     const assistantContent = [workspace.reply, workspace.error, workspace.verificationWarning].filter(Boolean).join('\n\n')
-      || (readOnly ? 'The read-only repository inspection finished.' : 'The coding task finished without a text reply. Review the workspace changes below.');
+      || (readOnly
+        ? appliedLocally ? 'The read-only follow-up finished.' : 'The read-only repository inspection finished.'
+        : 'The coding task finished without a text reply. Review the workspace changes below.');
     workspace.history = fitConversation([
       ...context, { role: 'assistant', content: assistantContent },
     ]).messages;
@@ -722,8 +734,8 @@ export class AgentWorkspaceManager {
     approveCommand: AgentCommandApproval,
   ): Promise<string> {
     signal.throwIfAborted();
-    if (workspace.readOnlySnapshot && name !== 'list_files' && name !== 'read_file') {
-      return jsonResult({ ok: false, error: 'This repository inspection is read-only; file edits and project scripts are disabled.' });
+    if ((workspace.readOnlySnapshot || workspace.appliedLocally) && name !== 'list_files' && name !== 'read_file') {
+      return jsonResult({ ok: false, error: 'This Agent follow-up is read-only; file edits and project scripts are disabled.' });
     }
     if (name === 'list_files') {
       const directory = args.path === undefined || args.path === '' ? '' : safeRelativePath(args.path);

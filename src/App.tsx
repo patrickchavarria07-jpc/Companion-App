@@ -313,10 +313,6 @@ export default function App() {
       setAgentError('This Agent workspace already has a pull request. Switch repositories or discard the local workspace before starting another task; the pull request remains on GitHub.');
       return undefined;
     }
-    if (agentResult?.appliedLocally) {
-      setAgentError('These changes are already in your selected repository as local edits. Commit or stash them, then discard this workspace before starting another Agent task.');
-      return undefined;
-    }
     if (pending.current) return undefined;
 
     const audio = runOptions.media && 'audio' in runOptions.media
@@ -389,7 +385,7 @@ export default function App() {
       const changesNote = result.readOnlySnapshot
         ? 'Read-only inspection of your selected checkout, including its uncommitted local edits. No files were changed.'
         : result.appliedLocally
-          ? 'The verified changes are now applied to your selected repository as unstaged local edits.'
+          ? 'Read-only Agent follow-up. The previously applied changes remain in your selected repository as unstaged local edits.'
           : result.verificationWarning
           ? result.verificationWarning
           : result.changedFiles.length
@@ -456,7 +452,7 @@ export default function App() {
       const result = await api.agentApplyLocally(id);
       if (!result) return;
       setAgentResult(current => current?.id === id ? result : current);
-      setAgentMode(false);
+      setAgentMode(true);
       setAgentError('');
       setAgentMessages(current => {
         let lastAssistant = -1;
@@ -519,8 +515,8 @@ export default function App() {
     const { payload } = image;
     if (!conversations.ready || !payload || pending.current) return;
     if (agentMode) {
-      if (!agentRepository || agentResult?.pullRequest || agentResult?.appliedLocally) {
-        setAgentError('Choose a repository and clear any existing pull request or applied workspace before using Eagle Eye actions in Agent mode.');
+      if (!agentRepository || agentResult?.pullRequest) {
+        setAgentError('Choose a repository and clear any existing pull request before using Eagle Eye actions in Agent mode.');
         return;
       }
       const selected = action === 'copy' ? image : attachments.detachImage(image.id);
@@ -891,7 +887,7 @@ export default function App() {
         agentMode={agentMode}
         agentBusy={agentBusy}
         agentRepository={agentRepository}
-        canStartAgentTask={!agentResult?.pullRequest && !agentResult?.appliedLocally}
+        canInteractWithAgent={!agentResult?.pullRequest}
         agentWorkspaceActive={Boolean(agentResult || (agentTaskId.current && agentMessages.length))}
         agentWorkspaceAppliedLocally={Boolean(agentResult?.appliedLocally)}
         agentWorkspaceReadOnlySnapshot={Boolean(agentResult?.readOnlySnapshot)}
