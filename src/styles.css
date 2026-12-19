@@ -335,14 +335,15 @@ button:focus-visible, input:focus-visible, textarea:focus-visible, select:focus-
 .markdown .katex { overflow-wrap: normal; }
 .markdown hr { border: 0; border-top: 1px solid var(--edge); }
 footer { position: relative; padding: 6px 12px 10px; flex: none; background: linear-gradient(0deg, var(--canvas) 85%, var(--canvas-clear)); }
+.status-strip { display: flex; justify-content: space-between; align-items: center; gap: 8px; min-height: 24px; padding: 2px 4px; }
+.status { min-width: 0; color: var(--muted); font-size: 11px; overflow-wrap: anywhere; }
 .jump {
-  position: absolute; right: 16px; top: -37px; z-index: 1; border: 1px solid var(--highlight-border); border-radius: 999px;
-  background: var(--composer-bg); color: var(--text); font-size: 11px; font-weight: 650; padding: 6px 12px; box-shadow: inset 0 1px #ffffff14, 0 4px 14px #0007;
+  flex: none; border: 1px solid var(--highlight-border); border-radius: 999px;
+  background: var(--composer-bg); color: var(--text); font-size: 11px; font-weight: 650; padding: 2px 9px;
+  box-shadow: inset 0 1px #ffffff14, 0 2px 6px #0003;
 }
 .jump:hover { border-color: var(--accent); }
-.status { margin: 0 2px 8px; color: var(--muted); font-size: 11px; overflow-wrap: anywhere; }
 .error { color: var(--error-text); background: var(--error-bg); border-radius: 8px; padding: 8px; margin-bottom: 6px; font-size: 12px; max-height: 90px; overflow: auto; overflow-wrap: anywhere; }
-.status:empty { display: none; }
 .agent-workspace { flex: 1; min-height: 0; overflow: auto; padding: 16px; color: var(--text); }
 .agent-workspace-heading { display: flex; align-items: center; gap: 9px; margin-bottom: 14px; }
 .agent-mark { display: grid; width: 30px; height: 30px; place-items: center; border: 1px solid var(--highlight-border); border-radius: 10px; background: var(--positive-surface); color: var(--accent); font-family: var(--font-reply); font-size: 17px; font-weight: 700; }

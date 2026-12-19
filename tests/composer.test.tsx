@@ -251,6 +251,8 @@ describe('unified composer', () => {
     await render({ error: 'Try again', status: 'Working…', showJump: true, hasMessages: true });
     expect(container.querySelector('[role="alert"]')?.textContent).toBe('Try again');
     expect(container.querySelector('[role="status"]')?.textContent).toBe('Working…');
+    expect(container.querySelector('.status-strip .status')?.textContent).toBe('Working…');
+    expect(container.querySelector('.status-strip .jump')?.textContent).toBe('↓ Latest');
     await act(async () => {
       container.querySelector<HTMLButtonElement>('.jump')!.click();
       [...container.querySelectorAll<HTMLButtonElement>('button')].find(button => button.textContent === 'Export')!.click();
@@ -259,5 +261,8 @@ describe('unified composer', () => {
     expect(props.onJump).toHaveBeenCalledOnce();
     expect(props.onExport).toHaveBeenCalledOnce();
     expect(props.onNewChat).toHaveBeenCalledOnce();
+    await render({ status: '', showJump: false });
+    expect(container.querySelector('.status-strip')).not.toBeNull();
+    expect(container.querySelector('.status-strip .jump')).toBeNull();
   });
 });

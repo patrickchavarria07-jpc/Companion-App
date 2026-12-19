@@ -128,7 +128,10 @@ export function Composer(props: {
 
   return (
     <footer hidden={hidden}>
-      {showJump && <button type="button" className="jump" onClick={onJump}>↓ Latest</button>}
+      <div className="status-strip">
+        <div className="status" role="status">{status}</div>
+        {showJump && <button type="button" className="jump" onClick={onJump}>↓ Latest</button>}
+      </div>
       {!!images.length && (
         <div className="pending-images" aria-label="Images to send with your next message">
           {images.map(image => {
@@ -190,7 +193,6 @@ export function Composer(props: {
         </button>
       )}
       {error && <div role="alert" className="error">{error}</div>}
-      <div className="status" role="status">{status}</div>
       <form className={'composer' + (useSearch ? ' search-enabled' : '') + (agentMode ? ' agent-mode' : '')} onSubmit={event => { event.preventDefault(); submit(); }}>
         <input
           type="file"
