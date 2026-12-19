@@ -126,6 +126,7 @@ export function parseConversation(value: unknown, now = Date.now()): Conversatio
   return {
     version: 2,
     id: value.id,
+    ...(value.mode === 'agent' ? { mode: 'agent' as const } : {}),
     title: cleanTitle(value.title) || conversationTitle(messages),
     createdAt: finiteTime(value.createdAt, savedAt),
     savedAt,
@@ -147,7 +148,8 @@ export function parseLegacyHistory(value: unknown, now = Date.now()): Conversati
 
 function summarize(conversation: Conversation): ConversationSummary {
   const { id, title, createdAt, savedAt, messages } = conversation;
-  return { id, title, createdAt, savedAt, messageCount: messages.length };
+  return { id, title, createdAt, savedAt, messageCount: messages.length,
+    ...(conversation.mode === 'agent' ? { mode: 'agent' as const } : {}) };
 }
 
 function parseSummary(value: unknown): ConversationSummary | undefined {
@@ -156,6 +158,7 @@ function parseSummary(value: unknown): ConversationSummary | undefined {
   const count = value.messageCount;
   return {
     id: value.id,
+    ...(value.mode === 'agent' ? { mode: 'agent' as const } : {}),
     title: cleanTitle(value.title) || 'New chat',
     createdAt: finiteTime(value.createdAt, savedAt),
     savedAt,

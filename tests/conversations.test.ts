@@ -65,6 +65,18 @@ describe('conversation store', () => {
     expect(files.sort()).toEqual(['c-' + id1 + '.json', 'c-' + id2 + '.json', 'index.json']);
   });
 
+  it('preserves Agent mode through saving, listing, renaming, loading, and index recovery', async () => {
+    await saveConversation(conversation(id1));
+    expect(await saveConversation(conversation(id2, { mode: 'agent' }))).toMatchObject({ mode: 'agent' });
+    expect((await listConversations()).conversations.find(item => item.id === id2)?.mode).toBe('agent');
+    expect(await renameConversation(id2, 'Repository review')).toMatchObject({ mode: 'agent' });
+    expect(await loadConversation(id2)).toMatchObject({ mode: 'agent', title: 'Repository review' });
+    await rm(join(dir(), 'index.json'));
+    const index = await listConversations();
+    expect(index.conversations.find(item => item.id === id2)?.mode).toBe('agent');
+    expect(index.conversations.find(item => item.id === id1)?.mode).toBeUndefined();
+  });
+
   it('deletes a conversation instead of saving one without messages', async () => {
     await saveConversation(conversation(id1));
     expect(await saveConversation(conversation(id1, { messages: [] }))).toBeNull();

@@ -39,6 +39,7 @@ function makeSettings(provider: Provider = 'gemini', overrides: Partial<Settings
 function summaryOf(conversation: Conversation): ConversationSummary {
   return {
     id: conversation.id,
+    ...(conversation.mode ? { mode: conversation.mode } : {}),
     title: conversation.title,
     createdAt: conversation.createdAt,
     savedAt: Date.now(),
@@ -1048,6 +1049,29 @@ describe('App and SettingsView', () => {
     expect(payload[0]).toEqual({
       role: 'user', content: 'Describe the attached image(s).\n\n[Image(s) not included in this request: chart.png]',
     });
+  });
+
+  it('shows a saved Agent inspection in Agent history', async () => {
+    vi.mocked(buddyMock.agentTask).mockResolvedValueOnce({
+      id: 'inspection', repositoryName: 'Companion-App', task: 'Explain this repository',
+      reply: 'It is a desktop app.', summary: 'Repository overview', branch: 'main',
+      changedFiles: [], diff: '', checks: [], readOnlySnapshot: true,
+    });
+    await renderOpenedApp();
+    await act(async () => [...container.querySelectorAll<HTMLButtonElement>('.mode-switch button')]
+      .find(button => button.textContent === 'Agent')!.click());
+    await act(async () => container.querySelector<HTMLButtonElement>('.agent-repository')!.click());
+    await flush();
+    await act(async () => setInputValue(container.querySelector<HTMLTextAreaElement>('textarea[aria-label="Your message"]')!, 'Explain this repository'));
+    await act(async () => [...container.querySelectorAll<HTMLButtonElement>('button')]
+      .find(button => button.textContent === 'Run task')!.click());
+    await flush();
+    await act(async () => { await new Promise(resolve => setTimeout(resolve, 500)); });
+    expect(buddyMock.saveConversation).toHaveBeenCalledWith(expect.objectContaining({
+      mode: 'agent', messages: expect.arrayContaining([expect.objectContaining({ content: 'Explain this repository' })]),
+    }));
+    await act(async () => container.querySelector<HTMLButtonElement>('button[aria-label="Chats"]')!.click());
+    expect(container.textContent).toContain('Explain this repository');
   });
 
   it('runs a repository-scoped Agent task and offers explicit PR and merge actions', async () => {
