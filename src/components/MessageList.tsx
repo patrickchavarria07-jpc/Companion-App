@@ -86,7 +86,7 @@ function requestsPlotAsymptotes(text: string): boolean {
 /** The conversation transcript: messages with Copy/Retry/Edit/Delete tools and the streaming reply. */
 export function MessageList({
   messages, answer, busy, turnId, revealSpeed, motion, empty, onRetry, onResend, onRemove, onCopyError,
-  onAgentRetry, assistantLabel = appName, showActions = true, showAgentRetry = false,
+  onAgentRetry, assistantLabel = appName, showActions = true, showAgentRetry = false, showCopy = false,
 }: {
   messages: ChatMessage[];
   answer: string;
@@ -109,6 +109,8 @@ export function MessageList({
   showActions?: boolean;
   /** Show a retry action on the latest Agent reply without exposing chat-only tools. */
   showAgentRetry?: boolean;
+  /** Show Copy reply on assistant turns without enabling Chat-only edit, retry, or delete actions. */
+  showCopy?: boolean;
 }) {
   const [copiedId, setCopiedId] = useState('');
   const [editingId, setEditingId] = useState('');
@@ -186,30 +188,32 @@ export function MessageList({
             <strong>{message.role === 'user' ? 'You' : assistantLabel}</strong>
             <div
               className="message-tools"
-              hidden={!showActions && !(showAgentRetry && message.role === 'assistant' && index === messages.length - 1)}
+              hidden={!showActions
+                && !(showCopy && message.role === 'assistant')
+                && !(showAgentRetry && message.role === 'assistant' && index === messages.length - 1)}
             >
+              {(showActions || showCopy) && message.role === 'assistant' && (
+                <button
+                  type="button"
+                  className="msg-action icon"
+                  aria-label={copiedId === message.id ? 'Copied' : 'Copy reply'}
+                  title={copiedId === message.id ? 'Copied' : 'Copy reply'}
+                  onClick={() => void copy(message.id, message.content, true)}
+                >
+                  <MessageIcon name={copiedId === message.id ? 'check' : 'copy'} />
+                </button>
+              )}
               {showActions && message.role === 'assistant' && (
-                <>
-                  <button
-                    type="button"
-                    className="msg-action icon"
-                    aria-label={copiedId === message.id ? 'Copied' : 'Copy reply'}
-                    title={copiedId === message.id ? 'Copied' : 'Copy reply'}
-                    onClick={() => void copy(message.id, message.content, true)}
-                  >
-                    <MessageIcon name={copiedId === message.id ? 'check' : 'copy'} />
-                  </button>
-                  <button
-                    type="button"
-                    className="msg-action icon"
-                    aria-label="Regenerate reply"
-                    title="Regenerate reply"
-                    disabled={busy}
-                    onClick={() => onRetry(message.id)}
-                  >
-                    <MessageIcon name="retry" />
-                  </button>
-                </>
+                <button
+                  type="button"
+                  className="msg-action icon"
+                  aria-label="Regenerate reply"
+                  title="Regenerate reply"
+                  disabled={busy}
+                  onClick={() => onRetry(message.id)}
+                >
+                  <MessageIcon name="retry" />
+                </button>
               )}
               {showActions && message.role === 'user' && editingId !== message.id && (
                 <>

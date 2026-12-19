@@ -80,7 +80,7 @@ describe('unified composer', () => {
     await render({ agentMode: true, agentRepository: { name: 'Companion-App', path: '/work/Companion-App', branch: 'main' } });
     expect(send().disabled).toBe(false);
     await act(async () => send().click());
-    expect(props.onAgentSend).toHaveBeenCalledWith(props.draft);
+    expect(props.onAgentSend).toHaveBeenCalledWith(props.draft, false);
     expect(props.onSend).not.toHaveBeenCalled();
     expect(send().textContent).toContain('Run task');
 
@@ -98,6 +98,26 @@ describe('unified composer', () => {
     expect(send().textContent).toContain('PR created');
     expect(input().readOnly).toBe(true);
     expect(container.querySelector('.agent-scope-note')?.textContent).toContain('the pull request stays on GitHub');
+  });
+
+  it('keeps normal chat inputs available in Agent mode and forwards web search with the task', async () => {
+    await render({
+      agentMode: true,
+      agentRepository: { name: 'Companion-App', path: '/work/Companion-App', branch: 'main' },
+    });
+    expect(container.querySelector<HTMLButtonElement>('button[aria-label="Attach PDF, Office file, image, or text file"]')?.disabled).toBe(false);
+    expect(container.querySelector<HTMLButtonElement>('button[aria-label="Ask about copied text or screenshot"]')?.disabled).toBe(false);
+    expect(container.querySelector<HTMLButtonElement>('button[aria-label="Eagle Eye: Capture region"]')?.disabled).toBe(false);
+    expect(voice().disabled).toBe(false);
+    expect(search().disabled).toBe(false);
+
+    await act(async () => search().click());
+    await act(async () => send().click());
+    expect(props.onAgentSend).toHaveBeenCalledWith(props.draft, true);
+    expect(props.onSend).not.toHaveBeenCalled();
+
+    await render({ draft: '', images: [{ id: 'agent-image', name: 'diagram.png', width: 320, height: 200 }] });
+    expect(send().disabled).toBe(false);
   });
 
   it('keeps recording when the pointer leaves the button and sends on pointer release', async () => {

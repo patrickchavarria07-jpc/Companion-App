@@ -56,7 +56,7 @@ export function Composer(props: {
   onSend: (text: string, search: boolean, audio?: AudioPayload) => void;
   onAgentModeChange: (enabled: boolean) => void;
   onChooseAgentRepository: () => void;
-  onAgentSend: (task: string) => void;
+  onAgentSend: (task: string, search: boolean) => void;
   onVoiceStart: () => void;
   onVoiceStop: () => void;
   onVoiceCancel: () => void;
@@ -90,7 +90,7 @@ export function Composer(props: {
       ? 'Continue in the current isolated workspace'
       : 'Discard the local workspace before starting a new task';
   const canSend = agentMode
-    ? Boolean(draft.trim()) && Boolean(agentRepository) && canStartAgentTask
+    ? (Boolean(draft.trim()) || hasAttachments || Boolean(voiceAudio)) && Boolean(agentRepository) && canStartAgentTask
     : Boolean(draft.trim()) || hasAttachments || Boolean(voiceAudio);
   const picker = useRef<HTMLInputElement>(null);
   const noSearchKey = searchKeySource === 'none';
@@ -99,21 +99,19 @@ export function Composer(props: {
 
   function submit() {
     if (composerBusy || !canSend) return;
-    if (agentMode) onAgentSend(draft);
+    if (agentMode) onAgentSend(draft, useSearch);
     else if (voiceAudio) onSend(draft, useSearch, voiceAudio);
     else onSend(draft, useSearch);
   }
 
-  const voiceTitle = agentMode
-    ? 'Voice recording is unavailable in Agent mode.'
-    : !voiceEnabled
+  const voiceTitle = !voiceEnabled
     ? 'Voice input requires Gemini. Switch to Gemini in Settings.'
     : voiceAudio
       ? 'Send or remove the pending voice message before recording another.'
       : voiceRecording
         ? 'Release to send · Escape to cancel'
         : voiceStarting
-          ? 'Requesting microphone access… Escape to cancel'
+          ? 'Requesting microphone access…'
           : 'Hold to talk · Release to send · Ctrl/Cmd+Shift+V toggles';
 
   return (
@@ -134,7 +132,7 @@ export function Composer(props: {
                 {thumbnail}
                 <div className="capture-actions" role="group" aria-label="Eagle Eye quick actions">
                   {captureActions.map(({ id, label, title }) => (
-                    <button type="button" key={id} className="secondary" title={title} disabled={composerBusy}
+                    <button type="button" key={id} className="secondary" title={title} disabled={composerBusy || agentWorkspaceLocked}
                       onClick={() => onCaptureAction(id, image)}>{label}</button>
                   ))}
                 </div>
@@ -167,10 +165,14 @@ export function Composer(props: {
         </div>
       )}
       {hasAttachments && (
-        <button type="button" className="secondary summarize-attachments" disabled={composerBusy}
-          onClick={() => onSend(files.length
-            ? documentSummaryPrompt
-            : 'Describe the attached images and point out anything notable, including any text, data, or charts.', false)}
+        <button type="button" className="secondary summarize-attachments" disabled={composerBusy || agentWorkspaceLocked}
+          onClick={() => {
+            const prompt = files.length
+              ? documentSummaryPrompt
+              : 'Describe the attached images and point out anything notable, including any text, data, or charts.';
+            if (agentMode) onAgentSend(prompt, false);
+            else onSend(prompt, false);
+          }}
         >
           Summarize attachments
         </button>
@@ -237,7 +239,6 @@ export function Composer(props: {
           onPaste={event => {
             const images = Array.from(event.clipboardData.files).filter(file => file.type.startsWith('image/'));
             if (!images.length) return;
-            if (agentMode) { event.preventDefault(); return; }
             // Pasting a screenshot attaches it; text that came along with it is still pasted.
             if (!event.clipboardData.getData('text/plain')) event.preventDefault();
             onAttach(images.map(file => new File([file], pastedName(file), { type: file.type })));
@@ -252,17 +253,17 @@ export function Composer(props: {
         <div className="composer-toolbar">
           <div className="composer-tools">
             <button
-              type="button" className="icon" disabled={composerBusy || agentMode}
+              type="button" className="icon" disabled={composerBusy || agentWorkspaceLocked}
               title="Attach a PDF, Office file, image, or text file" aria-label="Attach PDF, Office file, image, or text file"
               onClick={() => picker.current?.click()}
             ><ToolIcon name="attach" /></button>
             <button
-              type="button" className="icon" disabled={composerBusy || agentMode}
+              type="button" className="icon" disabled={composerBusy || agentWorkspaceLocked}
               title="Ask about copied text or a screenshot (Ctrl/Cmd+Shift+C)" aria-label="Ask about copied text or screenshot"
               onClick={onClipboard}
             ><ToolIcon name="clipboard" /></button>
             <button
-              type="button" className="icon" disabled={composerBusy || agentMode}
+              type="button" className="icon" disabled={composerBusy || agentWorkspaceLocked}
               title="Eagle Eye: Capture region (Ctrl/Cmd+Shift+E)" aria-label="Eagle Eye: Capture region"
               onClick={onCapture}
             ><ToolIcon name="capture" /></button>
@@ -270,7 +271,7 @@ export function Composer(props: {
               <button
                 type="button"
                 className={'icon voice-button' + (voiceRecording ? ' is-recording' : '')}
-                disabled={busy || agentMode || !voiceEnabled || voiceProcessing || Boolean(voiceAudio)}
+                disabled={busy || agentWorkspaceLocked || !voiceEnabled || voiceProcessing || Boolean(voiceAudio)}
                 aria-label="Push to talk voice input"
                 aria-pressed={voiceRecording || voiceStarting}
                 title={voiceTitle}
@@ -299,7 +300,7 @@ export function Composer(props: {
             </span>
             <span className="tool-divider" aria-hidden="true" />
             <button
-              type="button" className="search-toggle" disabled={composerBusy || agentMode || noSearchKey}
+              type="button" className="search-toggle" disabled={composerBusy || agentWorkspaceLocked || noSearchKey}
               aria-pressed={useSearch} aria-describedby="web-search-provider"
               title={noSearchKey ? 'Add a Tavily API key in Settings to use Web search' : useSearch
                 ? 'Web search is on · Powered by Tavily. Click to turn off.'

@@ -290,6 +290,18 @@ export type ChatRequestMessage = Message & {
   audio?: AudioPayload;
 };
 
+/** One user turn submitted to the repo-scoped coding Agent. */
+export type AgentTaskInput = {
+  /** Stable user-turn ID reused by Retry, so failed preflight requests are not confused with older turns. */
+  turnId: string;
+  /** User-visible task text (also used for branch naming). */
+  task: string;
+  /** Validated by the main process before it reaches the provider. */
+  message: ChatRequestMessage;
+  /** Search is performed by Agila and returned source material is treated as untrusted context. */
+  search?: boolean;
+};
+
 /** What is saved on disk about an image in a message (the picture itself stays in memory only). */
 export type StoredImage = { name: string; width: number; height: number };
 export type StreamEvent = { id: string; text: string };
@@ -308,12 +320,16 @@ export type AgentTaskResult = {
   task: string;
   /** Text reply for the latest coding turn, shown in the conversational transcript. */
   reply: string;
-  /** Cumulative summary across turns, used in the workspace review and PR body. */
+  /** Concise summary of the latest Agent reply, used in the PR body (not accumulated across turns). */
   summary: string;
   branch: string;
   changedFiles: string[];
   diff: string;
   checks: AgentCheckResult[];
+  /** Web sources for the latest Agent turn, if web search was enabled. */
+  sources?: WebSource[];
+  /** Set when an edit request produced no verified file changes in the isolated worktree. */
+  verificationWarning?: string;
   error?: string;
   pullRequest?: AgentPullRequest;
   merged?: boolean;
@@ -441,8 +457,8 @@ export interface Buddy {
   chat(id: string, messages: ChatRequestMessage[], search?: boolean): Promise<ChatResult>;
   /** Opens a native folder picker and scopes Agent mode to the selected Git repository. Passing a workspace ID asks before removing it if switching repositories. */
   chooseAgentRepository(workspaceId?: string): Promise<AgentRepository | null>;
-  /** Runs one coding turn in the current isolated Git worktree for the selected repository; retry replaces the latest turn in model context. */
-  agentTask(id: string, task: string, runId: string, retry?: boolean): Promise<AgentTaskResult>;
+  /** Runs one multimodal coding turn in the selected repository's isolated Git worktree; retry replaces the latest turn in model context. */
+  agentTask(id: string, input: AgentTaskInput, runId: string, retry?: boolean): Promise<AgentTaskResult>;
   /** Commits the reviewed worktree changes, pushes its branch, and opens a GitHub pull request. */
   agentCreatePullRequest(id: string): Promise<AgentPullRequest>;
   /** Merges the task's pull request only after an explicit confirmation dialog. */

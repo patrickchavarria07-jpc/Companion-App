@@ -28,8 +28,11 @@ function git(cwd: string, ...args: string[]): string {
 async function createTaskOptions(id = 'task-1') {
   return {
     id,
+    turnId: 'user-turn-1',
     repository: await resolveAgentRepository(repositoryPath),
     task: 'Add a small greeting helper',
+    message: { role: 'user' as const, content: 'Add a small greeting helper' },
+    systemPrompt: 'Agent system prompt',
     settings: { provider: 'ollama', model: 'test-model', systemPrompt: '' } satisfies ProviderSettings,
     key: '',
     signal: new AbortController().signal,
@@ -92,6 +95,59 @@ describe('Agent repository scope', () => {
     expect(git(repositoryPath, 'status', '--porcelain')).toBe('');
   });
 
+  it('verifies README edits in the isolated worktree before returning a success result', async () => {
+    await writeFile(join(repositoryPath, 'README.md'), '# Original README\\n');
+    git(repositoryPath, 'add', '-A');
+    git(repositoryPath, 'commit', '--quiet', '-m', 'Add README');
+    const manager = new AgentWorkspaceManager(userDataPath);
+    let toolResult = '';
+    streamMock.mockImplementation(async (
+      _settings: ProviderSettings,
+      _key: string,
+      _messages: RequestMessage[],
+      options: StreamOptions,
+      _tools: readonly FunctionDeclaration[],
+      executeTool: AgentToolExecutor,
+    ) => {
+      toolResult = await executeTool('write_file', { path: 'README.md', content: '# Updated README\\n' }, options.signal);
+      options.onText('Updated README.md.');
+      return undefined;
+    });
+
+    const task = await createTaskOptions();
+    task.task = 'Update README.md with the new feature';
+    task.message = { role: 'user', content: task.task };
+    const result = await manager.runTask(task);
+
+    expect(JSON.parse(toolResult)).toMatchObject({ ok: true, path: 'README.md', verified: true, changed: true });
+    expect(result.changedFiles).toContain('README.md');
+    expect(result.diff).toContain('# Updated README');
+    expect(result.verificationWarning).toBeUndefined();
+    expect(await readFile(join(repositoryPath, 'README.md'), 'utf8')).toBe('# Original README\\n');
+  });
+
+  it('does not report an edit as verified when the worktree diff did not change', async () => {
+    const manager = new AgentWorkspaceManager(userDataPath);
+    streamMock.mockImplementation(async (
+      _settings: ProviderSettings,
+      _key: string,
+      _messages: RequestMessage[],
+      options: StreamOptions,
+    ) => {
+      options.onText('I updated the requested README.');
+      return undefined;
+    });
+    const task = await createTaskOptions();
+    task.task = 'Update the README with the feature summary';
+    task.message = { role: 'user', content: task.task };
+
+    const result = await manager.runTask(task);
+
+    expect(result.reply).toBe('I updated the requested README.');
+    expect(result.changedFiles).toEqual([]);
+    expect(result.verificationWarning).toContain('cannot verify that this edit was applied');
+  });
+
   it('continues follow-up tasks in the same isolated worktree and keeps earlier edits in the review', async () => {
     const manager = new AgentWorkspaceManager(userDataPath);
     streamMock.mockImplementation(async (
@@ -116,14 +172,19 @@ describe('Agent repository scope', () => {
 
     const firstTask = await createTaskOptions();
     const firstResult = await manager.runTask(firstTask);
-    const followUp = await manager.runTask({ ...firstTask, task: 'Add a test for the greeting helper' });
+    const followUp = await manager.runTask({
+      ...firstTask,
+      turnId: 'user-turn-2',
+      task: 'Add a test for the greeting helper',
+      message: { role: 'user', content: 'Add a test for the greeting helper' },
+    });
 
     expect(followUp.id).toBe(firstResult.id);
     expect(followUp.branch).toBe(firstResult.branch);
     expect(followUp.task).toBe('Add a test for the greeting helper');
     expect(followUp.reply).toBe('Added a follow-up test.');
-    expect(followUp.summary).toContain('Added the greeting helper.');
-    expect(followUp.summary).toContain('Added a follow-up test.');
+    expect(followUp.summary).toBe('Added a follow-up test.');
+    expect(followUp.summary).not.toContain('Added the greeting helper.');
     expect(streamMock.mock.calls[1][2]).toEqual([
       { role: 'user', content: 'Add a small greeting helper' },
       { role: 'assistant', content: 'Added the greeting helper.' },
@@ -163,6 +224,52 @@ describe('Agent repository scope', () => {
     expect(retried.summary).toBe('The task succeeded on retry.');
     expect(streamMock).toHaveBeenCalledTimes(2);
     expect(streamMock.mock.calls[1][2]).toEqual([{ role: 'user', content: 'Add a small greeting helper' }]);
+  });
+
+  it('keeps a new turn separate from retry history even when its task text matches the previous turn', async () => {
+    const manager = new AgentWorkspaceManager(userDataPath);
+    streamMock.mockImplementation(async (
+      _settings: ProviderSettings,
+      _key: string,
+      _messages: RequestMessage[],
+      options: StreamOptions,
+    ) => {
+      options.onText('This repository has a small TypeScript source tree.');
+      return undefined;
+    });
+    const task = await createTaskOptions();
+    task.task = 'Explain this repository';
+    task.message = { role: 'user', content: task.task };
+    await manager.runTask(task);
+
+    await manager.runTask({ ...task, turnId: 'user-turn-2', retry: true });
+
+    expect(streamMock.mock.calls[1][2]).toEqual([
+      { role: 'user', content: 'Explain this repository' },
+      { role: 'assistant', content: 'This repository has a small TypeScript source tree.' },
+      { role: 'user', content: 'Explain this repository' },
+    ]);
+  });
+
+  it('warns when the reply claims an edit that is absent from the isolated worktree', async () => {
+    const manager = new AgentWorkspaceManager(userDataPath);
+    streamMock.mockImplementation(async (
+      _settings: ProviderSettings,
+      _key: string,
+      _messages: RequestMessage[],
+      options: StreamOptions,
+    ) => {
+      options.onText('I updated README.md and fixed the build.');
+      return undefined;
+    });
+    const task = await createTaskOptions();
+    task.task = 'Explain the repository structure';
+    task.message = { role: 'user', content: task.task };
+
+    const result = await manager.runTask(task);
+
+    expect(result.changedFiles).toEqual([]);
+    expect(result.verificationWarning).toContain('cannot verify that this edit was applied');
   });
 
   it('blocks sensitive files, path traversal, and symlinks that point outside the repository', async () => {

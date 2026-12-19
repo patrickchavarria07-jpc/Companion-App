@@ -52,8 +52,13 @@ export function AgentWorkspace(props: {
           <div className="agent-task-label">Task</div>
           <p className="agent-task">{result.task}</p>
           <div className="agent-branch">Branch <code>{result.branch}</code> · {result.repositoryName}</div>
-          {result.summary && <div className="agent-summary">{result.summary}</div>}
+          <p className="agent-worktree-note">
+            {result.changedFiles.length
+              ? 'The files listed below are present in this isolated worktree; the original repository stays unchanged until you publish and merge the reviewed work.'
+              : 'No file changes are verified in this isolated worktree; the original repository stays unchanged.'}
+          </p>
           {result.error && <div className="error agent-error" role="alert">{result.error}</div>}
+          {result.verificationWarning && <p className="agent-verification-warning" role="status">{result.verificationWarning}</p>}
           <div className="agent-changes">
             <strong>{result.changedFiles.length} {result.changedFiles.length === 1 ? 'file' : 'files'} changed</strong>
             {result.changedFiles.length > 0 && (
@@ -61,7 +66,7 @@ export function AgentWorkspace(props: {
             )}
           </div>
           {result.diff ? (
-            <details className="agent-diff" open>
+            <details className="agent-diff">
               <summary>Review diff</summary>
               <pre>{result.diff}</pre>
             </details>

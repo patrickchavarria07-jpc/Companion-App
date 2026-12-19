@@ -42,9 +42,9 @@ const buddy: Buddy = {
   chooseAgentRepository: workspaceId => workspaceId === undefined
     ? ipcRenderer.invoke('buddy:chooseAgentRepository')
     : ipcRenderer.invoke('buddy:chooseAgentRepository', workspaceId),
-  agentTask: (id, task, runId, retry) => retry === undefined
-    ? ipcRenderer.invoke('buddy:agentTask', id, task, runId)
-    : ipcRenderer.invoke('buddy:agentTask', id, task, runId, retry),
+  agentTask: (id, input, runId, retry) => retry === undefined
+    ? ipcRenderer.invoke('buddy:agentTask', id, input, runId)
+    : ipcRenderer.invoke('buddy:agentTask', id, input, runId, retry),
   agentCreatePullRequest: id => ipcRenderer.invoke('buddy:agentCreatePullRequest', id),
   agentMergePullRequest: id => ipcRenderer.invoke('buddy:agentMergePullRequest', id),
   agentDiscard: id => ipcRenderer.invoke('buddy:agentDiscard', id),

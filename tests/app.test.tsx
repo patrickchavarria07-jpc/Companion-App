@@ -4,7 +4,7 @@ import { createRoot, type Root } from 'react-dom/client';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import {
   defaultPrompt, models,
-  type AgentChunk, type AgentProgress, type Buddy, type Conversation, type ConversationSummary, type Provider, type Settings, type StreamEvent,
+  type AgentChunk, type AgentProgress, type AgentTaskInput, type Buddy, type Conversation, type ConversationSummary, type Provider, type Settings, type StreamEvent,
 } from '../shared/protocol';
 
 (globalThis as Record<string, unknown>).IS_REACT_ACT_ENVIRONMENT = true;
@@ -98,10 +98,10 @@ const buddyMock: Buddy = {
   remove: vi.fn(async () => {}),
   chat: vi.fn(async () => ({ text: 'Final answer [1]', sources: [{ title: 'Source One', url: 'https://example.com/1' }] })),
   chooseAgentRepository: vi.fn(async () => ({ name: 'Companion-App', path: '/tmp/Companion-App', branch: 'main' })),
-  agentTask: vi.fn(async (id: string, task: string, runId: string) => {
+  agentTask: vi.fn(async (id: string, input: AgentTaskInput, runId: string) => {
     agentChunkListeners.forEach(callback => callback({ runId, text: 'Updated the requested code.' }));
     return {
-      id, repositoryName: 'Companion-App', task, reply: 'Updated the requested code.', summary: 'Updated the requested code.', branch: 'agila/agent-test',
+      id, repositoryName: 'Companion-App', task: input.task, reply: 'Updated the requested code.', summary: 'Updated the requested code.', branch: 'agila/agent-test',
       changedFiles: ['src/example.ts'], diff: 'diff --git a/src/example.ts b/src/example.ts',
       checks: [{ script: 'typecheck', status: 'passed' as const, output: 'Found no type errors.' }],
     };
@@ -1055,19 +1055,27 @@ describe('App and SettingsView', () => {
     expect(buddyMock.chooseAgentRepository).toHaveBeenCalledOnce();
     expect(container.querySelector('.agent-workspace-heading')?.textContent).toContain('Companion-App');
     await act(async () => selectionListeners.forEach(listener => listener('text selected from another app')));
-    expect(container.querySelector<HTMLTextAreaElement>('textarea[aria-label="Your message"]')?.value).toBe('');
-    expect(container.querySelector('.agent-error')?.textContent).toContain('Switch to Chat');
+    expect(container.querySelector<HTMLTextAreaElement>('textarea[aria-label="Your message"]')?.value).toBe('text selected from another app');
 
     const textarea = container.querySelector<HTMLTextAreaElement>('textarea[aria-label="Your message"]')!;
     await act(async () => { setInputValue(textarea, 'Add a small greeting helper'); });
     await act(async () => { [...container.querySelectorAll<HTMLButtonElement>('button')].find(button => button.textContent === 'Run task')!.click(); });
     await flush();
     await act(async () => { await new Promise(resolve => setTimeout(resolve, 500)); });
-    expect(buddyMock.agentTask).toHaveBeenCalledWith(expect.any(String), 'Add a small greeting helper', expect.any(String));
-    expect(container.querySelector('.agent-result')?.textContent).toContain('Updated the requested code.');
+    expect(buddyMock.agentTask).toHaveBeenCalledWith(expect.any(String), expect.objectContaining({
+      task: 'Add a small greeting helper',
+      message: { role: 'user', content: 'Add a small greeting helper' },
+      search: false,
+    }), expect.any(String));
+    expect(container.querySelector('.agent-result')?.textContent).not.toContain('Updated the requested code.');
     expect(container.querySelectorAll('.agent-conversation .message.user')).toHaveLength(1);
     expect(container.querySelectorAll('.agent-conversation .message.assistant')).toHaveLength(1);
     expect(container.querySelector('.agent-conversation .message.assistant')?.textContent).toContain('Updated the requested code.');
+    expect(container.querySelector('.agent-conversation .message.assistant')?.textContent).toContain('Verified in the isolated Agent worktree');
+    const copyReply = container.querySelector<HTMLButtonElement>('button[aria-label="Copy reply"]')!;
+    await act(async () => copyReply.click());
+    expect(buddyMock.writeClipboard).toHaveBeenCalledWith(expect.stringContaining('Updated the requested code.'));
+    expect(container.querySelector('button[aria-label="Regenerate reply"]')).toBeNull();
     expect(container.querySelector('.agent-diff pre')?.textContent).toContain('src/example.ts');
     expect(container.querySelector('.agent-check')?.textContent).toContain('npm run typecheck');
     expect(container.querySelector('.agent-check pre')?.textContent).toContain('Found no type errors.');
@@ -1086,7 +1094,11 @@ describe('App and SettingsView', () => {
     await act(async () => { continueButton().click(); });
     await flush();
     expect(buddyMock.agentTask).toHaveBeenCalledTimes(2);
-    expect(buddyMock.agentTask).toHaveBeenNthCalledWith(2, firstTaskId, 'Add a regression test for the helper', expect.any(String));
+    expect(buddyMock.agentTask).toHaveBeenNthCalledWith(2, firstTaskId, expect.objectContaining({
+      task: 'Add a regression test for the helper',
+      message: { role: 'user', content: 'Add a regression test for the helper' },
+      search: false,
+    }), expect.any(String));
     expect(container.querySelector('.agent-task')?.textContent).toContain('Add a regression test');
     expect(container.querySelectorAll('.agent-conversation .message.user')).toHaveLength(2);
     expect(container.querySelectorAll('.agent-conversation .message.assistant')).toHaveLength(2);
@@ -1104,6 +1116,89 @@ describe('App and SettingsView', () => {
     expect(container.querySelector('.agent-pr-card')?.textContent).toContain('PR #101 merged');
     await act(async () => container.querySelector<HTMLButtonElement>('button[aria-label="Quit"]')!.click());
     expect(container.querySelector('.confirm-bar')?.textContent).toContain('Agent PR #101 remains on GitHub');
+  });
+
+  it('does not label unverified Agent edits as verified in the workspace review', async () => {
+    vi.mocked(buddyMock.agentTask).mockResolvedValueOnce({
+      id: 'agent-no-diff', repositoryName: 'Companion-App', task: 'Update the README',
+      reply: 'I updated README.md.', summary: 'I updated README.md.', branch: 'agila/agent-test',
+      changedFiles: [], diff: '', checks: [],
+      verificationWarning: 'No new file changes were detected in the isolated worktree, so I cannot verify that this edit was applied.',
+    });
+    await renderOpenedApp();
+    await act(async () => {
+      [...container.querySelectorAll<HTMLButtonElement>('.mode-switch button')]
+        .find(button => button.textContent === 'Agent')!.click();
+    });
+    await act(async () => container.querySelector<HTMLButtonElement>('.agent-repository')!.click());
+    await flush();
+    await act(async () => { setInputValue(container.querySelector<HTMLTextAreaElement>('textarea[aria-label="Your message"]')!, 'Update the README'); });
+    await act(async () => { container.querySelector<HTMLButtonElement>('.composer button[type="submit"]')!.click(); });
+    await flush();
+
+    const worktreeNote = container.querySelector('.agent-worktree-note')?.textContent ?? '';
+    expect(worktreeNote).toContain('No file changes are verified');
+    expect(worktreeNote).not.toContain('Edits are verified');
+    expect(container.querySelector('.agent-verification-warning')?.textContent).toContain('cannot verify that this edit was applied');
+  });
+
+  it('routes Agent images, documents, and web search through the isolated task payload', async () => {
+    vi.mocked(buddyMock.attach).mockResolvedValueOnce({ id: 'agent-doc-1', name: 'notes.txt', characters: 120 });
+    await renderOpenedApp();
+    await act(async () => {
+      [...container.querySelectorAll<HTMLButtonElement>('.mode-switch button')]
+        .find(button => button.textContent === 'Agent')!.click();
+    });
+    await act(async () => container.querySelector<HTMLButtonElement>('.agent-repository')!.click());
+    await flush();
+
+    const image = new File(['image'], 'chart.png', { type: 'image/png' });
+    const document = new File(['notes'], 'notes.txt', { type: 'text/plain' });
+    const drop = new Event('drop', { bubbles: true, cancelable: true });
+    Object.defineProperty(drop, 'dataTransfer', { value: { files: [image, document], types: ['Files'] } });
+    await act(async () => { container.querySelector('main.panel')!.dispatchEvent(drop); });
+    await flush();
+    expect(container.querySelector('.pending-image')).toBeTruthy();
+    expect(container.querySelector('.attachment span')?.textContent).toContain('notes.txt');
+
+    const textarea = container.querySelector<HTMLTextAreaElement>('textarea[aria-label="Your message"]')!;
+    await act(async () => { setInputValue(textarea, 'Compare these notes with the chart'); });
+    await act(async () => { [...container.querySelectorAll<HTMLButtonElement>('button')].find(button => button.textContent === 'Web search')!.click(); });
+    await act(async () => { container.querySelector<HTMLButtonElement>('.composer button[type="submit"]')!.click(); });
+    await flush();
+
+    const input = vi.mocked(buddyMock.agentTask).mock.calls[0][1] as AgentTaskInput;
+    expect(input.task).toBe('Compare these notes with the chart');
+    expect(input.search).toBe(true);
+    expect(input.message).toMatchObject({
+      role: 'user',
+      content: 'Compare these notes with the chart',
+      images: [{ ...imagePayload, name: 'chart.png' }],
+      documents: [{ id: 'agent-doc-1', name: 'notes.txt' }],
+    });
+    expect(buddyMock.chat).not.toHaveBeenCalled();
+    expect(container.querySelector('.pending-image')).toBeNull();
+    expect(container.querySelector('.message.user .attachments')?.textContent).toContain('notes.txt');
+  });
+
+  it('routes Eagle Eye capture actions through Agent instead of normal chat', async () => {
+    await renderOpenedApp();
+    await act(async () => {
+      [...container.querySelectorAll<HTMLButtonElement>('.mode-switch button')]
+        .find(button => button.textContent === 'Agent')!.click();
+    });
+    await act(async () => container.querySelector<HTMLButtonElement>('.agent-repository')!.click());
+    await flush();
+    await addCapture();
+    expect(container.querySelector('.pending-image')).toBeTruthy();
+
+    await clickCaptureAction('Explain');
+    await flush();
+    const input = vi.mocked(buddyMock.agentTask).mock.calls[0][1] as AgentTaskInput;
+    expect(input.task).toContain('Explain what is shown in this Eagle Eye screenshot');
+    expect(input.message.images?.[0]).toMatchObject({ name: 'Eagle Eye screenshot.png', ...imagePayload });
+    expect(buddyMock.chat).not.toHaveBeenCalled();
+    expect(container.querySelector('.pending-image')).toBeNull();
   });
 
   it('retries a failed Agent task in place and does not duplicate its chat turn', async () => {
@@ -1133,9 +1228,14 @@ describe('App and SettingsView', () => {
     const firstCall = vi.mocked(buddyMock.agentTask).mock.calls[0];
     const retryCall = vi.mocked(buddyMock.agentTask).mock.calls[1];
     expect(retryCall[0]).toBe(firstCall[0]);
-    expect(retryCall[1]).toBe('Add a retryable helper');
+    expect((retryCall[1] as AgentTaskInput).task).toBe('Add a retryable helper');
     expect(retryCall[2]).not.toBe(firstCall[2]);
-    expect(buddyMock.agentTask).toHaveBeenNthCalledWith(2, firstCall[0], 'Add a retryable helper', expect.any(String), true);
+    expect((retryCall[1] as AgentTaskInput).turnId).toBe((firstCall[1] as AgentTaskInput).turnId);
+    expect(buddyMock.agentTask).toHaveBeenNthCalledWith(2, firstCall[0], expect.objectContaining({
+      task: 'Add a retryable helper',
+      message: { role: 'user', content: 'Add a retryable helper' },
+      search: false,
+    }), expect.any(String), true);
     expect(container.querySelectorAll('.agent-conversation .message.user')).toHaveLength(1);
     expect(container.querySelectorAll('.agent-conversation .message.assistant')).toHaveLength(1);
     expect(container.querySelector('.agent-conversation .message.assistant')?.textContent).toContain('Updated the requested code.');
