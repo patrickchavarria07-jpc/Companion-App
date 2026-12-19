@@ -4,6 +4,7 @@ import { isRecord } from './validation';
 export type Point = { x: number; y: number };
 export type Size = { width: number; height: number };
 export type Area = Point & Size;
+export type WindowState = Point & { panelSize?: Size };
 
 /** Moves a window of `size` at `point` the minimum distance needed to fit fully inside `area`. */
 export function clampToArea(point: Point, size: Size, area: Area): Point {
@@ -73,21 +74,26 @@ export function anchorFromBounds(bounds: Area, compact: Size, expanded: boolean,
 export function createPositionStore(file: string) {
   let queue: Promise<void> = Promise.resolve();
   return {
-    async load(): Promise<Point | undefined> {
+    async load(): Promise<WindowState | undefined> {
       try {
         const value: unknown = JSON.parse(await readFile(file, 'utf8'));
         if (isRecord(value) && Number.isFinite(value.x) && Number.isFinite(value.y)) {
-          return { x: Math.round(value.x as number), y: Math.round(value.y as number) };
+          const panel = value.panelSize;
+          const panelSize = isRecord(panel) && typeof panel.width === 'number' && typeof panel.height === 'number'
+            && Number.isFinite(panel.width) && Number.isFinite(panel.height)
+            && panel.width >= 360 && panel.width <= 4096 && panel.height >= 400 && panel.height <= 4096
+            ? { width: Math.round(panel.width), height: Math.round(panel.height) } : undefined;
+          return { x: Math.round(value.x as number), y: Math.round(value.y as number), ...(panelSize && { panelSize }) };
         }
       } catch {
         // Missing or unreadable: fall back to the default position.
       }
       return undefined;
     },
-    save(point: Point): Promise<void> {
+    save(point: WindowState): Promise<void> {
       queue = queue.then(async () => {
         const temp = file + '.tmp';
-        await writeFile(temp, JSON.stringify({ x: Math.round(point.x), y: Math.round(point.y) }));
+        await writeFile(temp, JSON.stringify({ x: Math.round(point.x), y: Math.round(point.y), ...(point.panelSize && { panelSize: { width: Math.round(point.panelSize.width), height: Math.round(point.panelSize.height) } }) }));
         await rename(temp, file);
       }).catch(() => {});
       return queue;
