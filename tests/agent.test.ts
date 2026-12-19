@@ -34,6 +34,7 @@ async function createTaskOptions(id = 'task-1') {
     key: '',
     signal: new AbortController().signal,
     onProgress: vi.fn(),
+    onText: vi.fn(),
     approveCommand: vi.fn(async () => false),
   };
 }
@@ -79,6 +80,7 @@ describe('Agent repository scope', () => {
     const result = await manager.runTask({ ...await createTaskOptions(), repository });
 
     expect(result.repositoryName).toBe('source');
+    expect(result.reply).toBe('Added a small greeting helper.');
     expect(result.summary).toBe('Added a small greeting helper.');
     expect(result.changedFiles).toContain('src/greeting.ts');
     expect(result.checks).toEqual([]);
@@ -100,7 +102,7 @@ describe('Agent repository scope', () => {
       _tools: readonly FunctionDeclaration[],
       executeTool: AgentToolExecutor,
     ) => {
-      if (messages[0]?.content === 'Add a small greeting helper') {
+      if (messages.at(-1)?.content === 'Add a small greeting helper') {
         await executeTool('write_file', { path: 'src/greeting.ts', content: 'export const greeting = "Hello";\n' }, options.signal);
         options.onText('Added the greeting helper.');
       } else {
@@ -119,8 +121,14 @@ describe('Agent repository scope', () => {
     expect(followUp.id).toBe(firstResult.id);
     expect(followUp.branch).toBe(firstResult.branch);
     expect(followUp.task).toBe('Add a test for the greeting helper');
+    expect(followUp.reply).toBe('Added a follow-up test.');
     expect(followUp.summary).toContain('Added the greeting helper.');
     expect(followUp.summary).toContain('Added a follow-up test.');
+    expect(streamMock.mock.calls[1][2]).toEqual([
+      { role: 'user', content: 'Add a small greeting helper' },
+      { role: 'assistant', content: 'Added the greeting helper.' },
+      { role: 'user', content: 'Add a test for the greeting helper' },
+    ]);
     expect(followUp.changedFiles).toEqual(expect.arrayContaining(['src/greeting.ts', 'src/greeting.test.ts']));
     expect(followUp.diff).toContain('src/greeting.ts');
     expect(followUp.diff).toContain('src/greeting.test.ts');

@@ -4,7 +4,7 @@ import { createRoot, type Root } from 'react-dom/client';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import {
   defaultPrompt, models,
-  type AgentProgress, type Buddy, type Conversation, type ConversationSummary, type Provider, type Settings, type StreamEvent,
+  type AgentChunk, type AgentProgress, type Buddy, type Conversation, type ConversationSummary, type Provider, type Settings, type StreamEvent,
 } from '../shared/protocol';
 
 (globalThis as Record<string, unknown>).IS_REACT_ACT_ENVIRONMENT = true;
@@ -69,6 +69,7 @@ let clipboardImageListeners: (() => void)[] = [];
 let voiceShortcutListeners: (() => void)[] = [];
 let captureImageListeners: ((png: Uint8Array) => void)[] = [];
 let agentProgressListeners: ((event: AgentProgress) => void)[] = [];
+let agentChunkListeners: ((chunk: AgentChunk) => void)[] = [];
 
 const buddyMock: Buddy = {
   expand: vi.fn(async () => {}),
@@ -97,17 +98,24 @@ const buddyMock: Buddy = {
   remove: vi.fn(async () => {}),
   chat: vi.fn(async () => ({ text: 'Final answer [1]', sources: [{ title: 'Source One', url: 'https://example.com/1' }] })),
   chooseAgentRepository: vi.fn(async () => ({ name: 'Companion-App', path: '/tmp/Companion-App', branch: 'main' })),
-  agentTask: vi.fn(async (id: string, task: string) => ({
-    id, repositoryName: 'Companion-App', task, summary: 'Updated the requested code.', branch: 'agila/agent-test',
-    changedFiles: ['src/example.ts'], diff: 'diff --git a/src/example.ts b/src/example.ts',
-    checks: [{ script: 'typecheck', status: 'passed' as const, output: 'Found no type errors.' }],
-  })),
+  agentTask: vi.fn(async (id: string, task: string, runId: string) => {
+    agentChunkListeners.forEach(callback => callback({ runId, text: 'Updated the requested code.' }));
+    return {
+      id, repositoryName: 'Companion-App', task, reply: 'Updated the requested code.', summary: 'Updated the requested code.', branch: 'agila/agent-test',
+      changedFiles: ['src/example.ts'], diff: 'diff --git a/src/example.ts b/src/example.ts',
+      checks: [{ script: 'typecheck', status: 'passed' as const, output: 'Found no type errors.' }],
+    };
+  }),
   agentCreatePullRequest: vi.fn(async () => ({ number: 101, url: 'https://github.com/example/repo/pull/101', title: 'Agent task' })),
   agentMergePullRequest: vi.fn(async () => {}),
   agentDiscard: vi.fn(async () => {}),
   onAgentProgress: callback => {
     agentProgressListeners.push(callback);
     return () => { agentProgressListeners = agentProgressListeners.filter(item => item !== callback); };
+  },
+  onAgentChunk: callback => {
+    agentChunkListeners.push(callback);
+    return () => { agentChunkListeners = agentChunkListeners.filter(item => item !== callback); };
   },
   cancel: vi.fn(),
   conversations: vi.fn(async () => ({ conversations: [] })),
@@ -161,6 +169,7 @@ beforeEach(() => {
   voiceShortcutListeners = [];
   captureImageListeners = [];
   agentProgressListeners = [];
+  agentChunkListeners = [];
   vi.clearAllMocks();
   vi.mocked(buddyMock.chat).mockImplementation(async () => ({ text: 'Final answer [1]', sources: [{ title: 'Source One', url: 'https://example.com/1' }] }));
   vi.mocked(buddyMock.settings).mockImplementation(async (provider?: Provider) => makeSettings(provider ?? 'gemini'));
@@ -1053,8 +1062,12 @@ describe('App and SettingsView', () => {
     await act(async () => { setInputValue(textarea, 'Add a small greeting helper'); });
     await act(async () => { [...container.querySelectorAll<HTMLButtonElement>('button')].find(button => button.textContent === 'Run task')!.click(); });
     await flush();
-    expect(buddyMock.agentTask).toHaveBeenCalledWith(expect.any(String), 'Add a small greeting helper');
+    await act(async () => { await new Promise(resolve => setTimeout(resolve, 500)); });
+    expect(buddyMock.agentTask).toHaveBeenCalledWith(expect.any(String), 'Add a small greeting helper', expect.any(String));
     expect(container.querySelector('.agent-result')?.textContent).toContain('Updated the requested code.');
+    expect(container.querySelectorAll('.agent-conversation .message.user')).toHaveLength(1);
+    expect(container.querySelectorAll('.agent-conversation .message.assistant')).toHaveLength(1);
+    expect(container.querySelector('.agent-conversation .message.assistant')?.textContent).toContain('Updated the requested code.');
     expect(container.querySelector('.agent-diff pre')?.textContent).toContain('src/example.ts');
     expect(container.querySelector('.agent-check')?.textContent).toContain('npm run typecheck');
     expect(container.querySelector('.agent-check pre')?.textContent).toContain('Found no type errors.');
@@ -1071,8 +1084,10 @@ describe('App and SettingsView', () => {
     await act(async () => { continueButton().click(); });
     await flush();
     expect(buddyMock.agentTask).toHaveBeenCalledTimes(2);
-    expect(buddyMock.agentTask).toHaveBeenNthCalledWith(2, firstTaskId, 'Add a regression test for the helper');
+    expect(buddyMock.agentTask).toHaveBeenNthCalledWith(2, firstTaskId, 'Add a regression test for the helper', expect.any(String));
     expect(container.querySelector('.agent-task')?.textContent).toContain('Add a regression test');
+    expect(container.querySelectorAll('.agent-conversation .message.user')).toHaveLength(2);
+    expect(container.querySelectorAll('.agent-conversation .message.assistant')).toHaveLength(2);
 
     await act(async () => { [...container.querySelectorAll<HTMLButtonElement>('button')].find(button => button.textContent === 'Create PR')!.click(); });
     await flush();

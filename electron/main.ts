@@ -553,8 +553,8 @@ handle('buddy:chooseAgentRepository', async () => {
   selectedAgentRepository = repository;
   return repository;
 });
-handle('buddy:agentTask', async (id, task) => {
-  if (!isRequestId(id) || typeof task !== 'string') throw new Error('Invalid Agent task.');
+handle('buddy:agentTask', async (id, task, runId) => {
+  if (!isRequestId(id) || typeof task !== 'string' || !isRequestId(runId)) throw new Error('Invalid Agent task.');
   if (!selectedAgentRepository) throw new Error('Choose a Git repository before starting Agent mode.');
   if (stream || extraction) throw new Error('Wait for the current operation to finish.');
   const controller = new AbortController();
@@ -574,7 +574,11 @@ handle('buddy:agentTask', async (id, task) => {
       signal: controller.signal,
       onProgress: (taskId, status) => {
         if (controller.signal.aborted || started !== session) return;
-        if (window && !window.isDestroyed()) window.webContents.send('buddy:agentProgress', { id: taskId, status });
+        if (window && !window.isDestroyed()) window.webContents.send('buddy:agentProgress', { id: taskId, runId, status });
+      },
+      onText: text => {
+        if (controller.signal.aborted || started !== session) return;
+        if (window && !window.isDestroyed()) window.webContents.send('buddy:agentChunk', { runId, text });
       },
       approveCommand: async (script, repositoryName) => {
         const options: Electron.MessageBoxOptions = {
