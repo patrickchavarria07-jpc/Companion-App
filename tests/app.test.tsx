@@ -1205,13 +1205,31 @@ describe('App and SettingsView', () => {
     expect(textarea.readOnly).toBe(false);
     expect(container.querySelector('.agent-review-details')).toBeTruthy();
     expect([...container.querySelectorAll<HTMLButtonElement>('.mode-switch button')]
-      .find(button => button.textContent === 'Chat')?.getAttribute('aria-pressed')).toBe('true');
+      .find(button => button.textContent === 'Agent')?.getAttribute('aria-pressed')).toBe('true');
+    expect(textarea.placeholder).toContain('read-only question');
+    expect(container.querySelector('.agent-scope-note')?.textContent).toContain('Read-only Agent questions remain available');
+    const taskId = vi.mocked(buddyMock.agentTask).mock.calls[0][0];
+    vi.mocked(buddyMock.agentTask).mockResolvedValueOnce({
+      id: taskId, repositoryName: 'Companion-App', task: 'Can you explain what changed?',
+      reply: 'The README now starts with the requested line.', summary: 'Explained the README edit.',
+      branch: 'agila/agent-test', changedFiles: ['src/example.ts'],
+      diff: 'diff --git a/src/example.ts b/src/example.ts', checks: [], appliedLocally: true,
+    });
+    expect(container.querySelector('.composer button[type="submit"]')?.textContent).toContain('Ask Agent');
     expect(buddyMock.agentCreatePullRequest).not.toHaveBeenCalled();
 
     await act(async () => { setInputValue(textarea, 'Can you explain what changed?'); });
+    expect(container.querySelector<HTMLButtonElement>('.composer button[type="submit"]')?.disabled).toBe(false);
     await act(async () => { container.querySelector<HTMLButtonElement>('.composer button[type="submit"]')!.click(); });
     await flush();
-    expect(buddyMock.chat).toHaveBeenCalledOnce();
+    expect(buddyMock.agentTask).toHaveBeenCalledTimes(2);
+    expect(buddyMock.agentTask).toHaveBeenNthCalledWith(2, taskId, expect.objectContaining({
+      task: 'Can you explain what changed?',
+      message: { role: 'user', content: 'Can you explain what changed?' },
+    }), expect.any(String));
+    expect(Array.from(container.querySelectorAll('.agent-conversation .message.assistant')).at(-1)?.textContent).toContain('Read-only Agent follow-up');
+    expect(container.querySelector('.agent-result')?.textContent).toContain('Applied locally. Nothing was committed or pushed.');
+    expect(buddyMock.chat).not.toHaveBeenCalled();
   });
 
   it('does not label unverified Agent edits as verified in the workspace review', async () => {

@@ -131,6 +131,61 @@ describe('Agent repository scope', () => {
     expect(git(repositoryPath, 'rev-parse', 'HEAD')).toBe(baseCommit);
     await expect(manager.createPullRequest(result.id)).rejects.toThrow('already in your selected repository');
 
+    const statusAfterApply = git(repositoryPath, 'status', '--porcelain=v1', '--untracked-files=all');
+    let availableTools: string[] = [];
+    let readResult = '';
+    let writeResult = '';
+    let scriptResult = '';
+    let followUpSystemPrompt = '';
+    let followUpContext: RequestMessage[] = [];
+    streamMock.mockImplementationOnce(async (
+      settings: ProviderSettings,
+      _key: string,
+      messages: RequestMessage[],
+      options: StreamOptions,
+      tools: readonly FunctionDeclaration[],
+      executeTool: AgentToolExecutor,
+    ) => {
+      followUpSystemPrompt = settings.systemPrompt;
+      followUpContext = messages;
+      availableTools = tools.map(tool => tool.name);
+      readResult = await executeTool('read_file', { path: 'README.md' }, options.signal);
+      writeResult = await executeTool('write_file', { path: 'README.md', content: 'Overwritten by follow-up.\n' }, options.signal);
+      scriptResult = await executeTool('run_npm_script', { script: 'test' }, options.signal);
+      options.onText('The README now starts with the requested line.');
+      return undefined;
+    });
+    const followUpTask = 'Explain the changes to README.md and the new source file';
+    const followUp = await manager.runTask({
+      ...task, turnId: 'user-turn-2', task: followUpTask,
+      message: { role: 'user', content: followUpTask },
+    });
+
+    expect(availableTools).toEqual(['list_files', 'read_file']);
+    expect(followUpSystemPrompt).toContain('read-only follow-up');
+    expect(followUpSystemPrompt).toContain('cannot make further edits');
+    expect(followUpContext).toEqual([
+      { role: 'user', content: 'Add 2 at the beginning of README.md' },
+      { role: 'assistant', content: 'Added 2 at the beginning of README.md and created a local source file.' },
+      { role: 'user', content: followUpTask },
+    ]);
+    expect(JSON.parse(readResult)).toMatchObject({ ok: true, content: '2\n# Original README\n' });
+    expect(JSON.parse(writeResult).error).toContain('read-only');
+    expect(JSON.parse(scriptResult).error).toContain('read-only');
+    expect(task.approveCommand).not.toHaveBeenCalled();
+    expect(followUp.appliedLocally).toBe(true);
+    expect(followUp.changedFiles).toContain('README.md');
+    expect(followUp.changedFiles).toContain('src/agent-added.ts');
+    expect(followUp.diff).toContain('+2\n # Original README');
+    expect(await readFile(join(repositoryPath, 'README.md'), 'utf8')).toBe('2\n# Original README\n');
+    expect(git(repositoryPath, 'status', '--porcelain=v1', '--untracked-files=all')).toBe(statusAfterApply);
+
+    await expect(manager.runTask({
+      ...task, turnId: 'user-turn-3', task: 'Update the README again',
+      message: { role: 'user', content: 'Update the README again' },
+    })).rejects.toThrow('read-only Agent follow-ups');
+    expect(streamMock).toHaveBeenCalledTimes(2);
+
     await manager.discard(result.id);
     expect(await readFile(join(repositoryPath, 'README.md'), 'utf8')).toBe('2\n# Original README\n');
     expect(await readFile(join(repositoryPath, 'src', 'agent-added.ts'), 'utf8')).toBe('export const fromAgent = true;\n');
