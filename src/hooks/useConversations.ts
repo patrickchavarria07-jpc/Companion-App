@@ -16,6 +16,25 @@ const fresh = (): Current => ({ id: crypto.randomUUID(), createdAt: Date.now(), 
 const signatureOf = (conversation: Conversation) =>
   JSON.stringify([conversation.id, conversation.title, conversation.messages, conversation.attachments]);
 
+const beforeQuitHandlers = new Set<() => Promise<void>>();
+let unsubscribeBeforeQuit: (() => void) | undefined;
+
+function subscribeBeforeQuit(handler: () => Promise<void>): () => void {
+  beforeQuitHandlers.add(handler);
+  if (!unsubscribeBeforeQuit) {
+    unsubscribeBeforeQuit = api.onBeforeQuit?.(async () => {
+      for (const fn of [...beforeQuitHandlers]) await fn();
+    });
+  }
+  return () => {
+    beforeQuitHandlers.delete(handler);
+    if (!beforeQuitHandlers.size) {
+      unsubscribeBeforeQuit?.();
+      unsubscribeBeforeQuit = undefined;
+    }
+  };
+}
+
 function build(current: Current, messages: ChatMessage[], restored: HistoryAttachment[] = [], mode: 'chat' | 'agent' = 'chat'): Conversation {
   return {
     version: 2,
@@ -164,7 +183,7 @@ export function useConversations(options: {
     return () => window.clearTimeout(timer);
   }, [conversation, hydrated, onError, persist, sending]);
 
-  useEffect(() => api.onBeforeQuit?.(async () => {
+  useEffect(() => subscribeBeforeQuit(async () => {
     try {
       let snapshot: Conversation;
       do {
