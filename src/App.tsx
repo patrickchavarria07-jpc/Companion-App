@@ -272,12 +272,12 @@ export default function App() {
       setAgentError('Choose a Git repository before starting an Agent task.');
       return;
     }
-    if (agentResult) {
-      setAgentError('Review, publish, or discard the current Agent workspace before starting another task.');
+    if (agentResult?.pullRequest) {
+      setAgentError('This Agent workspace already has a pull request. Discard the local workspace before starting another task; the pull request remains on GitHub.');
       return;
     }
     if (pending.current || !task.trim()) return;
-    const id = crypto.randomUUID();
+    const id = agentResult?.id ?? crypto.randomUUID();
     agentTaskId.current = id;
     pending.current = true;
     setBusy(true);
@@ -640,6 +640,8 @@ export default function App() {
         agentBusy={agentBusy}
         agentRepository={agentRepository}
         canChangeAgentRepository={!agentResult}
+        canStartAgentTask={!agentResult?.pullRequest}
+        agentWorkspaceActive={Boolean(agentResult)}
         hasMessages={chat.messages.length > 0}
         onJump={jumpToLatest}
         onSend={send}

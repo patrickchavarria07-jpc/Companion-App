@@ -17,7 +17,8 @@ beforeEach(() => {
     hidden: false, draft: 'Explain the theorem', files: [], images: [], busy: false,
     sending: false, copyingCapture: false, attaching: false, error: '', status: '', showJump: false,
     searchKeySource: 'saved', voiceEnabled: true, voiceAudio: null, voiceRecording: false, voiceStarting: false,
-    voiceProcessing: false, agentMode: false, agentBusy: false, agentRepository: null, canChangeAgentRepository: true, hasMessages: false,
+    voiceProcessing: false, agentMode: false, agentBusy: false, agentRepository: null, canChangeAgentRepository: true,
+    canStartAgentTask: true, agentWorkspaceActive: false, hasMessages: false,
     onDraft: vi.fn(), onJump: vi.fn(), onSend: vi.fn(), onAgentModeChange: vi.fn(),
     onChooseAgentRepository: vi.fn(), onAgentSend: vi.fn(), onVoiceStart: vi.fn(), onVoiceStop: vi.fn(),
     onVoiceCancel: vi.fn(), onRemoveVoice: vi.fn(), onStop: vi.fn(), onAttach: vi.fn(),
@@ -82,6 +83,20 @@ describe('unified composer', () => {
     expect(props.onAgentSend).toHaveBeenCalledWith(props.draft);
     expect(props.onSend).not.toHaveBeenCalled();
     expect(send().textContent).toContain('Run task');
+
+    await render({ agentWorkspaceActive: true, canChangeAgentRepository: false });
+    expect(input().readOnly).toBe(false);
+    expect(container.querySelector<HTMLButtonElement>('.agent-repository')?.disabled).toBe(true);
+    expect(send().textContent).toContain('Continue task');
+    expect(send().disabled).toBe(false);
+    await act(async () => send().click());
+    expect(props.onAgentSend).toHaveBeenCalledTimes(2);
+
+    await render({ canStartAgentTask: false });
+    expect(send().disabled).toBe(true);
+    expect(send().textContent).toContain('PR created');
+    expect(input().readOnly).toBe(true);
+    expect(container.querySelector('.agent-scope-note')?.textContent).toContain('pull request remains on GitHub');
   });
 
   it('keeps recording when the pointer leaves the button and sends on pointer release', async () => {
