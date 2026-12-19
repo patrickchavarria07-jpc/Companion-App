@@ -342,7 +342,8 @@ footer { position: relative; padding: 10px 16px 12px; flex: none; background: li
 .agent-task-label { color: var(--muted); font-size: 10px; font-weight: 700; letter-spacing: .06em; text-transform: uppercase; }
 .agent-task { margin: -7px 0 0; font-size: 12px; line-height: 1.5; overflow-wrap: anywhere; }
 .agent-branch { color: var(--muted); font-size: 10px; }
-.agent-summary { padding: 10px 11px; border: 1px solid var(--edge); border-radius: 10px; background: var(--surface); font-size: 11px; line-height: 1.55; white-space: pre-wrap; overflow-wrap: anywhere; }
+.agent-worktree-note, .agent-verification-warning { margin: -4px 0 0; color: var(--muted); font-size: 10px; line-height: 1.45; }
+.agent-verification-warning { color: var(--warn); }
 .agent-changes { padding: 10px 11px; border: 1px solid var(--edge); border-radius: 10px; background: var(--surface); font-size: 11px; }
 .agent-changes ul { display: grid; gap: 4px; max-height: 110px; overflow: auto; margin: 7px 0 0; padding-left: 16px; color: var(--muted); }
 .agent-diff { overflow: hidden; border: 1px solid var(--edge); border-radius: 10px; background: var(--input); }

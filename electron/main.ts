@@ -10,7 +10,7 @@ import { captureDisplay } from './capture';
 import { prepareChat } from './chat';
 import { readOfficeInUtilityProcess } from './document-process';
 import { extract } from './documents';
-import { AgentWorkspaceManager, resolveAgentRepository } from './agent';
+import { AgentWorkspaceManager, agentSystemPrompt, resolveAgentRepository } from './agent';
 import type { Theme } from '../shared/themes';
 import { themeIcon } from './theme-icon';
 import { fitJpeg } from '../shared/images';
@@ -22,10 +22,10 @@ import { getKey, getSearchKey, getSettings, isProvider, saveSettings } from './s
 import {
   deleteConversation, listConversations, loadConversation, renameConversation, saveConversation, setActiveConversation,
 } from './conversations';
-import { isExternalUrl, isImageExtension, isRequestId, validateAttachmentPath } from './validation';
+import { isExternalUrl, isImageExtension, isRecord, isRequestId, validateAttachmentPath } from './validation';
 import { anchorFromBounds, clampToArea, computeWindowBounds, createPositionStore, dockToEdgeSide } from './window-state';
 import {
-  appName, appTagline, previousAppName, requiresApiKey, type AgentRepository, type CaptureChannels, type ChatResult,
+  appName, appTagline, previousAppName, requiresApiKey, type AgentRepository, type AgentTaskInput, type CaptureChannels, type ChatResult,
 } from '../shared/protocol';
 
 const development = !app.isPackaged && process.argv.includes('--dev');
@@ -576,23 +576,45 @@ handle('buddy:chooseAgentRepository', async workspaceId => {
   selectedAgentRepository = repository;
   return repository;
 });
-handle('buddy:agentTask', async (id, task, runId, retry) => {
-  if (!isRequestId(id) || typeof task !== 'string' || !isRequestId(runId)
+handle('buddy:agentTask', async (id, input, runId, retry) => {
+  if (!isRequestId(id) || !isRecord(input) || !isRequestId(input.turnId) || !isRequestId(runId)
+    || typeof input.task !== 'string' || !input.task.trim() || input.task.length > 6_000
+    || !isRecord(input.message) || (input.search !== undefined && typeof input.search !== 'boolean')
     || (retry !== undefined && typeof retry !== 'boolean')) throw new Error('Invalid Agent task.');
   if (!selectedAgentRepository) throw new Error('Choose a Git repository before starting Agent mode.');
   if (stream || extraction) throw new Error('Wait for the current operation to finish.');
   const controller = new AbortController();
   stream = controller;
   const started = session;
+  const request = input as unknown as AgentTaskInput;
   try {
     const settings = await getSettings();
     const key = await getKey(settings.provider);
     if (requiresApiKey(settings.provider) && !key) throw new Error('Add an API key in Settings before using Agent mode.');
+    const searchKey = request.search ? await getSearchKey() : undefined;
     controller.signal.throwIfAborted();
-    return await agentWorkspaces.runTask({
+    if (request.search) {
+      if (!controller.signal.aborted && started === session && window && !window.isDestroyed()) {
+        window.webContents.send('buddy:agentProgress', { id, runId, status: 'Searching the web and preparing your coding task…' });
+      }
+    }
+    const prepared = await prepareChat({
+      input: [request.message],
+      attachments: attachments.list(),
+      systemPrompt: agentSystemPrompt,
+      search: request.search === true,
+      signal: controller.signal,
+      searchKey,
+    });
+    controller.signal.throwIfAborted();
+    const task = await agentWorkspaces.runTask({
       id,
+      turnId: request.turnId,
       repository: selectedAgentRepository,
-      task,
+      task: request.task.trim(),
+      message: prepared.request.at(-1)!,
+      systemPrompt: prepared.systemPrompt,
+      sources: prepared.sources,
       retry: retry === true,
       settings,
       key,
@@ -622,6 +644,8 @@ handle('buddy:agentTask', async (id, task, runId, retry) => {
         return response.response === 0;
       },
     });
+    if (started === session && prepared.latestDocumentIds.length) attachments.markSent(prepared.latestDocumentIds);
+    return task;
   } finally {
     if (stream === controller) stream = undefined;
   }

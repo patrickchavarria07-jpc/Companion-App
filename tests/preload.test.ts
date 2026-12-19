@@ -1,5 +1,5 @@
 import { describe, expect, it, vi } from 'vitest';
-import type { Buddy, CaptureOverlayBridge } from '../shared/protocol';
+import type { AgentTaskInput, Buddy, CaptureOverlayBridge } from '../shared/protocol';
 
 const { exposeInMainWorld, invoke, on, removeListener, send, listeners } = vi.hoisted(() => {
   const listeners: Record<string, (...args: unknown[]) => void> = {};
@@ -53,10 +53,16 @@ describe('Agent streaming preload bridge', () => {
     expect(removeListener).toHaveBeenCalledWith('buddy:agentChunk', listener);
     expect(callback).toHaveBeenCalledOnce();
 
-    await buddy.agentTask('workspace-1', 'Inspect this repository', 'agent-run-1');
-    expect(invoke).toHaveBeenLastCalledWith('buddy:agentTask', 'workspace-1', 'Inspect this repository', 'agent-run-1');
-    await buddy.agentTask('workspace-1', 'Inspect this repository', 'agent-run-2', true);
-    expect(invoke).toHaveBeenLastCalledWith('buddy:agentTask', 'workspace-1', 'Inspect this repository', 'agent-run-2', true);
+    const input: AgentTaskInput = {
+      turnId: 'agent-user-turn-1',
+      task: 'Inspect this repository',
+      message: { role: 'user', content: 'Inspect this repository' },
+      search: true,
+    };
+    await buddy.agentTask('workspace-1', input, 'agent-run-1');
+    expect(invoke).toHaveBeenLastCalledWith('buddy:agentTask', 'workspace-1', input, 'agent-run-1');
+    await buddy.agentTask('workspace-1', input, 'agent-run-2', true);
+    expect(invoke).toHaveBeenLastCalledWith('buddy:agentTask', 'workspace-1', input, 'agent-run-2', true);
     await buddy.chooseAgentRepository('workspace-1');
     expect(invoke).toHaveBeenLastCalledWith('buddy:chooseAgentRepository', 'workspace-1');
   });
