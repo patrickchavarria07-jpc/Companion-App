@@ -64,7 +64,6 @@ export function useVoiceInput({ enabled, shortcutReady, busy, onAudio, onError, 
   const stream = useRef<MediaStream | undefined>(undefined);
   const releaseTimer = useRef<number | undefined>(undefined);
   const durationTimer = useRef<number | undefined>(undefined);
-  const releaseWhenReady = useRef(false);
   const options = useRef({ enabled, busy, onAudio, onError, onStatus, onShortcut });
   options.current = { enabled, busy, onAudio, onError, onStatus, onShortcut };
 
@@ -98,19 +97,6 @@ export function useVoiceInput({ enabled, shortcutReady, busy, onAudio, onError, 
     }
   }, [clearTimers]);
 
-  const release = useCallback(() => {
-    if (phase.current === 'requesting') {
-      releaseWhenReady.current = true;
-      return;
-    }
-    if (phase.current !== 'recording') return;
-    if (releaseTimer.current !== undefined) window.clearTimeout(releaseTimer.current);
-    releaseTimer.current = window.setTimeout(() => {
-      releaseTimer.current = undefined;
-      finishRecording();
-    }, releaseBufferMs);
-  }, [finishRecording]);
-
   const cancel = useCallback(() => {
     if (phase.current === 'idle') return;
     generation.current++;
@@ -119,7 +105,6 @@ export function useVoiceInput({ enabled, shortcutReady, busy, onAudio, onError, 
     const activeStream = stream.current;
     recorder.current = undefined;
     stream.current = undefined;
-    releaseWhenReady.current = false;
     if (activeRecorder && activeRecorder.state !== 'inactive') {
       try { activeRecorder.stop(); } catch { /* The tracks are stopped below regardless. */ }
     }
@@ -130,6 +115,20 @@ export function useVoiceInput({ enabled, shortcutReady, busy, onAudio, onError, 
     setProcessing(false);
     options.current.onStatus('Voice message cancelled.');
   }, [clearTimers]);
+
+  const release = useCallback(() => {
+    if (phase.current === 'requesting') {
+      cancel();
+      options.current.onStatus('Wait until “Listening…” appears before speaking; this recording was cancelled.');
+      return;
+    }
+    if (phase.current !== 'recording') return;
+    if (releaseTimer.current !== undefined) window.clearTimeout(releaseTimer.current);
+    releaseTimer.current = window.setTimeout(() => {
+      releaseTimer.current = undefined;
+      finishRecording();
+    }, releaseBufferMs);
+  }, [cancel, finishRecording]);
 
   const start = useCallback(async () => {
     if (phase.current === 'recording') {
@@ -148,7 +147,6 @@ export function useVoiceInput({ enabled, shortcutReady, busy, onAudio, onError, 
     }
     const requestId = ++generation.current;
     phase.current = 'requesting';
-    releaseWhenReady.current = false;
     setStarting(true);
     setRecording(false);
     setProcessing(false);
@@ -228,7 +226,6 @@ export function useVoiceInput({ enabled, shortcutReady, busy, onAudio, onError, 
         options.current.onStatus('Two-minute limit reached. Sending voice message…');
         finishRecording();
       }, audioLimits.durationMs);
-      if (releaseWhenReady.current) release();
     } catch (error) {
       if (requestId !== generation.current) {
         stopTracks(acquired);
@@ -244,7 +241,7 @@ export function useVoiceInput({ enabled, shortcutReady, busy, onAudio, onError, 
       options.current.onStatus('');
       options.current.onError(microphoneError(error));
     }
-  }, [cancel, finishRecording, release]);
+  }, [cancel, finishRecording]);
 
   const toggleShortcut = useCallback(() => {
     options.current.onShortcut?.();

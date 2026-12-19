@@ -229,10 +229,12 @@ export function Composer(props: {
                 onPointerDown={event => {
                   if (event.button !== 0) return;
                   event.preventDefault();
+                  if (Number.isFinite(event.pointerId)) {
+                    try { event.currentTarget.setPointerCapture(event.pointerId); } catch { /* Capture may be unavailable in test runtimes. */ }
+                  }
                   onVoiceStart();
                 }}
                 onPointerUp={event => { if (event.button === 0) onVoiceStop(); }}
-                onPointerLeave={onVoiceStop}
                 onPointerCancel={onVoiceCancel}
               ><ToolIcon name="microphone" /></button>
             </span>

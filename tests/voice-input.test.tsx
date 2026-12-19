@@ -129,6 +129,29 @@ describe('push-to-talk recording', () => {
     expect(shortcutListeners).toHaveLength(1);
   });
 
+  it('cancels instead of sending a near-empty clip if released before microphone startup finishes', async () => {
+    let resolveStream!: (stream: MediaStream) => void;
+    const pendingStream = new Promise<MediaStream>(resolve => { resolveStream = resolve; });
+    Object.defineProperty(navigator, 'mediaDevices', {
+      configurable: true,
+      value: { getUserMedia: vi.fn(() => pendingStream) },
+    });
+
+    await render();
+    await start();
+    expect(container.querySelector('[data-testid="starting"]')?.textContent).toBe('true');
+    await act(async () => { container.querySelectorAll('button')[1].click(); });
+    expect(options.onStatus).toHaveBeenLastCalledWith('Wait until “Listening…” appears before speaking; this recording was cancelled.');
+    expect(options.onAudio).not.toHaveBeenCalled();
+
+    await act(async () => {
+      resolveStream({ getTracks: () => [{ stop: trackStop }] } as unknown as MediaStream);
+      await pendingStream;
+    });
+    expect(trackStop).toHaveBeenCalledOnce();
+    expect(FakeMediaRecorder.last).toBeUndefined();
+  });
+
   it('records WebM audio, waits 250ms after release, then sends base64 to chat', async () => {
     await render();
     await start();
