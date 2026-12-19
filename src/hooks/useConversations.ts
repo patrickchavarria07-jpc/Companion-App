@@ -126,13 +126,13 @@ export function useConversations(options: {
       const cached = imageCache.current.get(loaded.id)?.get(message.id);
       return { ...message, images: cached ?? images.map(image => ({ id: crypto.randomUUID(), ...image })) };
     });
-    latest.current = build(next, restoredMessages, loaded.attachments);
+    latest.current = build(next, restoredMessages, loaded.attachments, mode);
     savedSignature.current = signatureOf(latest.current);
     setCurrent(next);
     replaceRef.current(restoredMessages);
     setRestored(loaded.attachments);
     setDismissedMissing(false);
-  }, []);
+  }, [mode]);
 
   // Restore the conversation that was open when the app last quit.
   useEffect(() => {
@@ -143,9 +143,10 @@ export function useConversations(options: {
         if (cancelled) return;
         savedIds.current = new Set(index.conversations.map(item => item.id));
         setList(index.conversations);
-        if (index.activeId) {
+        const activeSummary = index.conversations.find(item => item.id === index.activeId);
+        if (index.activeId && (activeSummary?.mode ?? 'chat') === mode) {
           const loaded = await api.loadConversation(index.activeId);
-          if (loaded && !cancelled) show(loaded);
+          if (loaded && !cancelled && (loaded.mode ?? 'chat') === mode) show(loaded);
         }
       } catch {
         // Saved conversations are a convenience; start with an empty chat if they can't be read.
@@ -154,7 +155,7 @@ export function useConversations(options: {
       }
     })();
     return () => { cancelled = true; };
-  }, [show]);
+  }, [mode, show]);
 
   // Autosave (debounced) whenever the open conversation changes, after the initial restore.
   useEffect(() => {
