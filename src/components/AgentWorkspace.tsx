@@ -118,7 +118,7 @@ export function AgentWorkspace(props: {
             </button>
           </div>
           <p className="agent-discard-help">{result.readOnlySnapshot
-            ? 'Closing this read-only inspection leaves your checkout and local edits untouched.'
+            ? 'Closing this read-only inspection keeps the conversation for reference and leaves your checkout and local edits untouched.'
             : 'Discarding removes only this isolated worktree and its local branch; applied changes in your selected checkout are kept. An open pull request stays on GitHub. Use Switch in the composer to choose another repository.'}</p>
           {result.pullRequest && !result.merged && <p className="agent-caution">Review the pull request and its checks before merging. Discarding here only removes the local workspace; the open PR stays on GitHub.</p>}
         </div>
