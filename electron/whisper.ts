@@ -1,6 +1,5 @@
 import { mkdir } from 'node:fs/promises';
 import { createRequire } from 'node:module';
-import { join } from 'node:path';
 import { whisperLimits } from '../shared/protocol';
 
 export const whisperModel = 'Xenova/whisper-tiny';
@@ -18,27 +17,7 @@ type TransformersModule = {
     useFSCache: boolean;
   };
   pipeline: unknown;
-  default?: TransformersModule;
 };
-
-function unwrapTransformersModule(module: TransformersModule): TransformersModule {
-  return module.default ?? module;
-}
-
-/** Load the CommonJS runtime, with an explicit fallback for packaged ASAR apps. */
-function loadTransformersModule(requireModule: NodeRequire): TransformersModule {
-  const load = (id: string) => unwrapTransformersModule(requireModule(id) as TransformersModule);
-  try {
-    return load('@huggingface/transformers');
-  } catch (error) {
-    const resourcesPath = (process as NodeJS.Process & { resourcesPath?: string }).resourcesPath;
-    if (!resourcesPath) throw error;
-    const modulePath = requireModule.resolve('@huggingface/transformers', {
-      paths: [join(resourcesPath, 'app.asar.unpacked')],
-    });
-    return load(modulePath);
-  }
-}
 
 let pipelinePromise: Promise<WhisperTranscriber> | undefined;
 
@@ -48,7 +27,7 @@ async function loadPipeline(cacheDir: string): Promise<WhisperTranscriber> {
     const loading = (async () => {
       // The package's CommonJS build avoids Electron's packaged-ESM/ASAR loader issues.
       const requireModule = createRequire(__filename);
-      const { env, pipeline } = loadTransformersModule(requireModule);
+      const { env, pipeline } = requireModule('@huggingface/transformers') as TransformersModule;
       env.cacheDir = cacheDir;
       env.allowRemoteModels = true;
       env.allowLocalModels = true;
