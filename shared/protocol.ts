@@ -378,6 +378,7 @@ export type StoredMessage = {
 export type Conversation = {
   version: 2;
   id: string;
+  mode?: 'chat' | 'agent';
   title: string;
   createdAt: number;
   savedAt: number;
@@ -388,6 +389,7 @@ export type Conversation = {
 /** What the conversation list shows without loading every conversation. */
 export type ConversationSummary = {
   id: string;
+  mode?: 'chat' | 'agent';
   title: string;
   createdAt: number;
   savedAt: number;

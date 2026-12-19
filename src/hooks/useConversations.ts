@@ -16,10 +16,30 @@ const fresh = (): Current => ({ id: crypto.randomUUID(), createdAt: Date.now(), 
 const signatureOf = (conversation: Conversation) =>
   JSON.stringify([conversation.id, conversation.title, conversation.messages, conversation.attachments]);
 
-function build(current: Current, messages: ChatMessage[], restored: HistoryAttachment[] = []): Conversation {
+const beforeQuitHandlers = new Set<() => Promise<void>>();
+let unsubscribeBeforeQuit: (() => void) | undefined;
+
+function subscribeBeforeQuit(handler: () => Promise<void>): () => void {
+  beforeQuitHandlers.add(handler);
+  if (!unsubscribeBeforeQuit) {
+    unsubscribeBeforeQuit = api.onBeforeQuit?.(async () => {
+      for (const fn of [...beforeQuitHandlers]) await fn();
+    });
+  }
+  return () => {
+    beforeQuitHandlers.delete(handler);
+    if (!beforeQuitHandlers.size) {
+      unsubscribeBeforeQuit?.();
+      unsubscribeBeforeQuit = undefined;
+    }
+  };
+}
+
+function build(current: Current, messages: ChatMessage[], restored: HistoryAttachment[] = [], mode: 'chat' | 'agent' = 'chat'): Conversation {
   return {
     version: 2,
     id: current.id,
+    mode,
     title: current.title || conversationTitle(messages),
     createdAt: current.createdAt,
     savedAt: Date.now(),
@@ -39,20 +59,21 @@ function upsert(list: ConversationSummary[], summary: ConversationSummary) {
  * Older conversations can also have document reminders without a message association.
  */
 export function useConversations(options: {
+  mode?: 'chat' | 'agent';
   messages: ChatMessage[];
   sending: boolean;
   files: Attachment[];
   replaceMessages: (messages: ChatMessage[]) => void;
   onError: (message: string) => void;
 }) {
-  const { messages, sending, files, replaceMessages, onError } = options;
+  const { mode = 'chat', messages, sending, files, replaceMessages, onError } = options;
   const [list, setList] = useState<ConversationSummary[]>([]);
   const [current, setCurrent] = useState<Current>(fresh);
   const [hydrated, setHydrated] = useState(false);
   const [restored, setRestored] = useState<HistoryAttachment[]>([]);
   const [dismissedMissing, setDismissedMissing] = useState(false);
 
-  const conversation = useMemo(() => build(current, messages, restored), [current, messages, restored]);
+  const conversation = useMemo(() => build(current, messages, restored, mode), [current, messages, restored, mode]);
   const latest = useRef(conversation);
   const savedSignature = useRef('');
   const writes = useRef(Promise.resolve());
@@ -124,13 +145,13 @@ export function useConversations(options: {
       const cached = imageCache.current.get(loaded.id)?.get(message.id);
       return { ...message, images: cached ?? images.map(image => ({ id: crypto.randomUUID(), ...image })) };
     });
-    latest.current = build(next, restoredMessages, loaded.attachments);
+    latest.current = build(next, restoredMessages, loaded.attachments, mode);
     savedSignature.current = signatureOf(latest.current);
     setCurrent(next);
     replaceRef.current(restoredMessages);
     setRestored(loaded.attachments);
     setDismissedMissing(false);
-  }, []);
+  }, [mode]);
 
   // Restore the conversation that was open when the app last quit.
   useEffect(() => {
@@ -141,9 +162,10 @@ export function useConversations(options: {
         if (cancelled) return;
         savedIds.current = new Set(index.conversations.map(item => item.id));
         setList(index.conversations);
-        if (index.activeId) {
+        const activeSummary = index.conversations.find(item => item.id === index.activeId);
+        if (index.activeId && (activeSummary?.mode ?? 'chat') === mode) {
           const loaded = await api.loadConversation(index.activeId);
-          if (loaded && !cancelled) show(loaded);
+          if (loaded && !cancelled && (loaded.mode ?? 'chat') === mode) show(loaded);
         }
       } catch {
         // Saved conversations are a convenience; start with an empty chat if they can't be read.
@@ -152,7 +174,7 @@ export function useConversations(options: {
       }
     })();
     return () => { cancelled = true; };
-  }, [show]);
+  }, [mode, show]);
 
   // Autosave (debounced) whenever the open conversation changes, after the initial restore.
   useEffect(() => {
@@ -161,7 +183,7 @@ export function useConversations(options: {
     return () => window.clearTimeout(timer);
   }, [conversation, hydrated, onError, persist, sending]);
 
-  useEffect(() => api.onBeforeQuit?.(async () => {
+  useEffect(() => subscribeBeforeQuit(async () => {
     try {
       let snapshot: Conversation;
       do {
@@ -257,9 +279,14 @@ export function useConversations(options: {
   messages.forEach(message => message.documents?.forEach(file => attachedNames.add(file.name)));
   const missing = restored.filter(item => !attachedNames.has(item.name));
 
+  const filteredList = useMemo(
+    () => list.filter(item => (item.mode ?? 'chat') === mode),
+    [list, mode],
+  );
+
   return {
     ready: hydrated,
-    list,
+    list: filteredList,
     currentId: current.id,
     title: conversation.title,
     missing: dismissedMissing ? [] : missing,
