@@ -447,6 +447,8 @@ export default function App() {
       const result = await api.agentApplyLocally(id);
       if (!result) return;
       setAgentResult(current => current?.id === id ? result : current);
+      setAgentMode(false);
+      setAgentError('');
       setAgentMessages(current => {
         let lastAssistant = -1;
         current.forEach((message, index) => { if (message.role === 'assistant') lastAssistant = index; });
@@ -817,7 +819,7 @@ export default function App() {
           showAgentRetry={agentMode && !agentResult?.pullRequest && !agentResult?.appliedLocally}
           showCopy={agentMode}
         />
-        {agentMode && agentRepository && (
+        {(agentMode || agentResult?.appliedLocally) && agentRepository && (
           <details className="agent-review-details">
             <summary>
               <span>{agentResult ? 'Workspace review' : 'Repository scope'}</span>
