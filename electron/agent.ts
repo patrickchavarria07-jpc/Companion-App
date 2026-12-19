@@ -1,6 +1,6 @@
 import { createHash, randomUUID } from 'node:crypto';
 import { execFile } from 'node:child_process';
-import { lstat, mkdir, readdir, readFile, realpath, rm, stat, symlink, unlink, writeFile } from 'node:fs/promises';
+import { lstat, mkdir, readdir, readFile, realpath, rm, stat, unlink, writeFile } from 'node:fs/promises';
 import { basename, dirname, extname, isAbsolute, join, relative, resolve, sep } from 'node:path';
 import { fitConversation, imageLimits, type AgentCheckResult, type AgentPullRequest, type AgentRepository, type AgentTaskResult, type WebSource } from '../shared/protocol';
 import { streamWithTools, type ChatImage, type FunctionDeclaration, type ProviderSettings, type RequestMessage } from './provider';
@@ -351,16 +351,11 @@ function toolStatus(name: string): string {
   switch (name) {
     case 'list_files': return 'Inspecting repository files…';
     case 'read_file': return 'Reading relevant source…';
-    case 'write_file': return 'Editing the isolated workspace…';
-    case 'delete_file': return 'Updating the isolated workspace…';
+    case 'write_file': return 'Editing repository files…';
+    case 'delete_file': return 'Updating repository files…';
     case 'run_npm_script': return 'Waiting for permission to run a project check…';
     default: return 'Working on the repository…';
   }
-}
-
-function makeBranchName(task: string, id: string): string {
-  const slug = task.toLowerCase().replace(/[^a-z0-9]+/g, '-').replace(/^-|-$/g, '').slice(0, 28) || 'task';
-  return `agila/agent-${slug}-${id.slice(0, 8)}`;
 }
 
 function prTitle(task: string): string {
@@ -424,12 +419,6 @@ export class AgentWorkspaceManager {
     if (message.role !== 'user' || !message.content.trim()) throw new Error('Provide a user message to the coding Agent.');
     const existing = this.workspaces.get(id);
     if (existing?.pullRequest) throw new Error('This Agent workspace already has a pull request. Discard the local workspace before starting another task.');
-    if (existing?.appliedLocally && requestsFileChanges(task)) {
-      throw new Error('These changes are already applied to the selected repository. This workspace only supports read-only Agent follow-ups; commit or stash the local edits and discard this workspace before another Agent edit.');
-    }
-    if (existing?.readOnlySnapshot && requestsFileChanges(task)) {
-      throw new Error('This workspace is a read-only inspection of a checkout with local edits. Commit or stash those edits, close this inspection, and start a new Agent workspace to make changes.');
-    }
     if (!existing && this.workspaces.size >= 4) throw new Error('Clean up an older agent workspace before starting another task.');
 
     onProgress(id, 'Checking the selected Git repository…');
@@ -442,59 +431,15 @@ export class AgentWorkspaceManager {
       if (existing.repository.path !== repoRoot) throw new Error('Choose the repository that owns this Agent workspace.');
       return this.runWorkspaceTask(existing, task.trim(), message, systemPrompt, sources, settings, key, signal, onProgress, onText, approveCommand, turnId, retry);
     }
-    const { stdout: status } = await this.git(['status', '--porcelain=v1', '--untracked-files=all'], repoRoot, {
-      env: { GIT_OPTIONAL_LOCKS: '0' },
-    });
     const { stdout: base } = await this.git(['rev-parse', 'HEAD'], repoRoot);
-    if (status.trim()) {
-      if (requestsFileChanges(task)) {
-        throw new Error('The selected repository has uncommitted changes. Commit or stash them before starting an Agent edit so your local work stays separate. Read-only questions can inspect the current checkout without changing files.');
-      }
-      onProgress(id, 'Inspecting the current checkout in read-only mode…');
-      const workspace: AgentWorkspace = {
-        id, turnId, repository: { ...repository, path: repoRoot }, path: repoRoot, branch: repository.branch,
-        baseCommit: base.trim(), readOnlySnapshot: true, task: task.trim(), reply: '',
-        summary: '', history: [], changedFiles: [], diff: '', diffFingerprint: '', checks: [],
-      };
-      this.workspaces.set(id, workspace);
-      return this.runWorkspaceTask(workspace, task.trim(), message, systemPrompt, sources, settings, key, signal, onProgress, onText, approveCommand, turnId, retry);
-    }
-
-    const taskId = randomUUID();
-    const branch = makeBranchName(task, taskId);
-    const worktreePath = join(this.workspacesDirectory, taskId);
-    onProgress(id, 'Creating an isolated Git worktree…');
-    try {
-      await this.git(['worktree', 'add', '-b', branch, worktreePath, base.trim()], repoRoot, { signal });
-    } catch (error) {
-      await this.git(['worktree', 'remove', '--force', worktreePath], repoRoot).catch(() => {});
-      await this.git(['branch', '-D', branch], repoRoot).catch(() => {});
-      await rm(worktreePath, { recursive: true, force: true }).catch(() => {});
-      throw error;
-    }
-
+    const { stdout: currentBranch } = await this.git(['branch', '--show-current'], repoRoot);
     const workspace: AgentWorkspace = {
-      id, turnId, repository: { ...repository, path: repoRoot }, path: worktreePath, branch,
+      id, turnId, repository: { ...repository, path: repoRoot }, path: repoRoot,
+      branch: currentBranch.trim() || repository.branch || '(detached HEAD)',
       baseCommit: base.trim(), task: task.trim(), reply: '',
       summary: '', history: [], changedFiles: [], diff: '', diffFingerprint: '', checks: [],
     };
     this.workspaces.set(id, workspace);
-
-    // Reuse already-installed dependencies without copying them into every isolated worktree.
-    try {
-      const modules = await realpath(join(repoRoot, 'node_modules'));
-      if (isWithin(repoRoot, modules)) {
-        const linkedModules = join(worktreePath, 'node_modules');
-        await symlink(modules, linkedModules, process.platform === 'win32' ? 'junction' : 'dir');
-        try {
-          await this.git(['check-ignore', '--quiet', 'node_modules'], worktreePath);
-        } catch {
-          await rm(linkedModules, { recursive: true, force: true });
-        }
-      }
-    } catch {
-      // The selected project may not have installed dependencies; the agent can still edit its source.
-    }
 
     return this.runWorkspaceTask(workspace, task.trim(), message, systemPrompt, sources, settings, key, signal, onProgress, onText, approveCommand, turnId, retry);
   }
@@ -609,6 +554,11 @@ export class AgentWorkspaceManager {
 
   async applyChangesLocally(id: string): Promise<AgentTaskResult> {
     const workspace = this.requireWorkspace(id);
+    if (workspace.path === workspace.repository.path) {
+      await this.refreshReview(workspace);
+      workspace.appliedLocally = true;
+      return this.toResult(workspace);
+    }
     if (workspace.readOnlySnapshot) throw new Error('This read-only inspection has no changes to apply.');
     if (workspace.appliedLocally) return this.toResult(workspace);
     if (workspace.pullRequest) throw new Error('This workspace already has a pull request. Merge it and update your checkout instead of applying the same changes twice.');
@@ -711,7 +661,7 @@ export class AgentWorkspaceManager {
 
   async discard(id: string): Promise<void> {
     const workspace = this.requireWorkspace(id);
-    if (!workspace.readOnlySnapshot) {
+    if (!workspace.readOnlySnapshot && workspace.path !== workspace.repository.path) {
       await this.git(['worktree', 'remove', '--force', workspace.path], workspace.repository.path, { timeout: 30_000 });
       await this.git(['branch', '-D', workspace.branch], workspace.repository.path, { timeout: 30_000 });
       await rm(workspace.path, { recursive: true, force: true }).catch(() => {});
