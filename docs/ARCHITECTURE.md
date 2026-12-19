@@ -25,20 +25,18 @@ Agila (Always-on Guide, Insight & Logical Assistant, formerly Research Buddy) is
 | `electron/chat.ts` | Prepares validated chat requests: sliding-window conversation trimming, document injection, contextual web search queries, and 1-indexed web citations. |
 | `electron/attachments.ts` | In-memory attachment store for document text: canonical path deduplication, unique names, count and character limits. |
 | `src/image.ts`, `shared/images.ts` | Message images: the sandboxed renderer decodes dropped/pasted images (`createImageBitmap` + canvas) and re-encodes a downscaled JPEG (`fitJpeg`, ≤ 2048 px / 3 MB), shown via `blob:` thumbnails. `selectRecentImages` picks the newest images that fit the per-request limits (10 images / 12 MB). OS clipboard screenshots are downscaled in main with `nativeImage`. |
-| `src/audio.ts`, `src/hooks/useWhisper.ts` | Records microphone audio with `getUserMedia` + `MediaRecorder`, decodes and downsamples it to mono 16 kHz PCM, and sends samples through the typed bridge. The composer receives the transcript for review rather than auto-sending it. |
 | `electron/documents.ts` | Reads plain-text research files as UTF-8/UTF-16 and dispatches PDF and Office attachments to their readers. |
 | `electron/document-process.ts` | Runs PDF and Office readers in short-lived utility processes killed on completion, abort, or a 60 s timeout. |
 | `electron/pdf-process.ts`, `pdf-worker.ts`, `pdf.ts` | Parse PDFs with `pdf.js`, packed CMaps, and span-gap reconstruction. |
 | `electron/office-worker.ts`, `office.ts` | Extract readable Word, Excel, and PowerPoint content from bounded Office XML parts. Package relationships resolve to entries in the attached file. |
 | `electron/provider.ts`, `stream.ts` | Build provider requests (including any OpenAI-compatible base URL via `customEndpoint`), stream bounded SSE/NDJSON replies, unwrap array/object errors, map status codes, and enforce idle timeouts. |
-| `electron/whisper.ts` | Lazily loads the local Whisper Tiny ONNX pipeline, caches model files in `userData/whisper`, validates mono 16 kHz PCM input (≤ 60 seconds), and transcribes without a speech service. |
 | `electron/web-search.ts` | Queries Tavily with bounded excerpts, contextualizing short follow-ups and condensing >400-char prompts. |
 | `electron/settings.ts` | Serialized atomic reads/writes of `settings.json` in userData, encrypting provider and Tavily API keys with `safeStorage` and surfacing recovery notices when corrupt files are reset. Saved system prompts (`SavedPrompt`, global across providers, ≤ 20) are validated here. `composeSystemPrompt` (shared) builds the effective prompt: the built-in `defaultPrompt` followed by the active prompt's text, or that text alone when `replace` is set. Legacy per-provider `systemPrompt` values are migrated once to `replace` prompts. |
 | `electron/conversations.ts` | Conversation store in `userData/conversations/`: one `c-<id>.json` per conversation plus an `index.json` of summaries (rebuilt from the files if missing or corrupt). Serialized atomic writes, untrusted-JSON normalization, id validation (ids are file names), and one-time migration of the legacy single `history.json`. Attachment *text* is intentionally not persisted (it stays in memory only, like the security model assumes); only message text, attachment names, and image names and sizes survive a restart. Image pixels are never written to disk. |
 | `electron/rename.ts` | `migrateUserData` runs before the app is ready. It moves `<appData>/Research Buddy` to `<appData>/Agila`, or copies just the app's files (settings, chats, window state, and the `Local State` key file that unlocks saved keys on Windows) when the old folder is locked. It never overwrites existing data and never throws. `build.appId` is unchanged, so installers upgrade in place. |
 | `electron/window-state.ts`, `icon.ts` | Computes clamped window/anchor bounds, persists widget position, and renders the RGBA PNG icon. |
 | `src/App.tsx` | Composes the panel: view switching (chat / chats / settings), the Escape key, quit confirmation, and wiring between hooks and components. |
-| `src/hooks/` | State and side effects: `useChat` (messages, streaming, Send/Retry/Edit through one `runTurn`), `useConversations` (restore on launch, debounced autosave with flush-before-switch, open/rename/delete), `useAttachments` (extraction and cancel), `useWhisper` (microphone recording and local transcription), `useActivity` (shared busy lock, status, error), `useAutoScroll`, `useWindowDrag`. |
+| `src/hooks/` | State and side effects: `useChat` (messages, streaming, Send/Retry/Edit through one `runTurn`), `useConversations` (restore on launch, debounced autosave with flush-before-switch, open/rename/delete), `useAttachments` (extraction and cancel), `useActivity` (shared busy lock, status, error), `useAutoScroll`, `useWindowDrag`. |
 | `src/components/` | Presentational pieces: `Widget` (collapsed bot), `Header`, `MessageList` (message tools and inline edit), `Composer` (footer), `ConversationList` (Chats view). `Drawing.tsx` composes diagram rendering; `Plot.tsx` and `Flowchart.tsx` handle those diagram types, with frame sizes in `drawing-layout.ts`. `SettingsView.tsx` is the settings form, `Markdown.tsx` memoized Markdown + inline citation linker, and `format.ts` holds formatting helpers. |
 | `shared/protocol.ts` | Types, supported extensions, conversation fitting, and constants shared across the IPC boundary. |
 
@@ -61,7 +59,7 @@ Handlers accept calls only from the relevant window's main frame and treat every
 | `buddy:captureImage` | main → renderer | PNG crop bytes for the composer to encode and attach |
 | `buddy:remove` | invoke | attachment name |
 | `buddy:chat` | invoke | `id, Message[], search?` → `ChatResult` (`{ text, error?, sources?, trimmed?, usage? }`) when the reply ends |
-| `buddy:cancel` | send | aborts the active reply stream, in-flight document extraction, or local transcription |
+| `buddy:cancel` | send | aborts the active reply stream or in-flight document extraction |
 | `buddy:conversations` | invoke | — → `ConversationIndex` (summaries newest first, plus the `activeId` open last) |
 | `buddy:loadConversation` | invoke | `id` → `Conversation \| null`, and marks it as open |
 | `buddy:saveConversation` | invoke | `Conversation` → `ConversationSummary \| null`; stamps `savedAt` and marks it as open; a conversation without messages is deleted instead |
@@ -69,8 +67,6 @@ Handlers accept calls only from the relevant window's main frame and treat every
 | `buddy:deleteConversation` | invoke | `id` — permanently deletes a conversation |
 | `buddy:setActiveConversation` | invoke | `id \| null` — records the open conversation (null for an unsaved new chat) |
 | `buddy:clipboard` | invoke | — → the OS text selection or clipboard contents, for "ask about this" flows |
-| `buddy:requestMicrophone` | invoke | — → OS microphone permission; audio capture is also restricted to Agila’s main frame |
-| `buddy:transcribe` | invoke | mono 16 kHz `Float32Array` samples → trimmed local Whisper transcript; model files are cached in `userData/whisper` |
 | `buddy:chunk` | main → renderer | `{ id, text }` for each streamed piece of the reply |
 | `buddy:selection` | main → renderer | `text` when the global shortcut or tray menu pushes selected/clipboard text into the composer |
 | `buddy:clipboardImage` | main → renderer | — when the global shortcut finds an image (no text) on the clipboard; the renderer then invokes `buddy:clipboardImage` to fetch it |
@@ -87,16 +83,16 @@ Handlers accept calls only from the relevant window's main frame and treat every
 
 ## Security model
 
-- The renderer is sandboxed, context-isolated, and has no Node access. It can't navigate, open windows, or request arbitrary permissions. Microphone access is audio-only through validated main-process handlers for Agila’s main frame; camera and display capture remain denied. The CSP allows only the app's own scripts.
+- The renderer is sandboxed, context-isolated, and has no Node access. It can't navigate, open windows, or request permissions. The CSP allows only the app's own scripts.
 - Links in replies (including inline `[1]` web citations) open in the system browser, and only for `http`, `https`, and `mailto` URLs (`isExternalUrl`). Raw HTML in replies is shown as text, and images are shown as links.
 - Untrusted images are decoded only in sandboxed renderers. Eagle Eye validates the crop bounds and PNG header in main before delivering the bytes to the composer. Chat requests accept size-limited JPEGs, and re-encoding strips EXIF metadata before anything reaches a provider. The CSP allows `img-src 'self' blob:` for local thumbnails and the frozen screen frame. Saved conversations store image names and sizes, never pixels.
-- PDF and Office parsing run outside the main process (`pdfjs-dist` is unpacked from ASAR for utility process execution). Extracted document text is labelled as source material in the message it is attached to. Web search results receive explicit untrusted-source and citation guidance at request time. ONNX Runtime and Sharp native binaries are unpacked from ASAR for local Whisper; model weights stay in the user-data cache rather than the application bundle.
+- PDF and Office parsing run outside the main process (`pdfjs-dist` is unpacked from ASAR for utility process execution). Extracted document text is labelled as source material in the message it is attached to. Web search results receive explicit untrusted-source and citation guidance at request time.
 - When the window reloads or the renderer crashes, attachments are cleared and active streams/extractions are aborted. That way the main process never holds documents the UI no longer shows.
 - Provider and Tavily API keys saved in Settings are stored encrypted with `safeStorage`. Packaged builds disable Electron's `RunAsNode`, `NODE_OPTIONS`, and inspector fuses.
 
 ## Testing
 
-Logic lives in modules that don't import Electron (`chat.ts`, `provider.ts`, `validation.ts`, `documents.ts`, `pdf.ts`, `web-search.ts`, `whisper.ts`, `window-state.ts`, `icon.ts`), while `settings.ts`, `conversations.ts`, and `pdf-process.ts` run against mocked `electron` modules and `src/` runs against `happy-dom` in Vitest (`tests/`). Audio conversion and the Whisper IPC boundary have focused tests with synthetic PCM and a mocked pipeline; real model inference requires the first-run model download.
+Logic lives in modules that don't import Electron (`chat.ts`, `provider.ts`, `validation.ts`, `documents.ts`, `pdf.ts`, `web-search.ts`, `window-state.ts`, `icon.ts`), while `settings.ts`, `conversations.ts`, and `pdf-process.ts` run against mocked `electron` modules and `src/` runs against `happy-dom` in Vitest (`tests/`).
 
 ### Calculator round trips
 

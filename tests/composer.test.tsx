@@ -16,9 +16,8 @@ beforeEach(() => {
   props = {
     hidden: false, draft: 'Explain the theorem', files: [], images: [], busy: false,
     sending: false, copyingCapture: false, attaching: false, error: '', status: '', showJump: false,
-    recording: false, transcribing: false,
     searchKeySource: 'saved', hasMessages: false,
-    onDraft: vi.fn(), onJump: vi.fn(), onSend: vi.fn(), onStop: vi.fn(), onRecord: vi.fn(), onStopRecording: vi.fn(), onAttach: vi.fn(),
+    onDraft: vi.fn(), onJump: vi.fn(), onSend: vi.fn(), onStop: vi.fn(), onAttach: vi.fn(),
     onRemoveFile: vi.fn(), onRemoveImage: vi.fn(), onClipboard: vi.fn(), onCapture: vi.fn(), onExport: vi.fn(), onNewChat: vi.fn(),
     onCaptureAction: vi.fn(),
   };
@@ -133,26 +132,5 @@ describe('unified composer', () => {
     expect(props.onJump).toHaveBeenCalledOnce();
     expect(props.onExport).toHaveBeenCalledOnce();
     expect(props.onNewChat).toHaveBeenCalledOnce();
-  });
-
-  it('offers local Whisper recording controls', async () => {
-    await render();
-    expect(input().getAttribute('aria-describedby')).toBe('composer-help');
-    const record = container.querySelector<HTMLButtonElement>('button[aria-label="Record with local Whisper"]')!;
-    expect(record).toBeTruthy();
-    await act(async () => record.click());
-    expect(props.onRecord).toHaveBeenCalledOnce();
-
-    await render({ recording: true, busy: true });
-    const stop = container.querySelector<HTMLButtonElement>('button[aria-label="Stop recording"]')!;
-    expect(stop.disabled).toBe(false);
-    await act(async () => stop.click());
-    expect(props.onStopRecording).toHaveBeenCalledOnce();
-
-    await render({ recording: false, transcribing: true, busy: true });
-    const cancel = container.querySelector<HTMLButtonElement>('button[aria-label="Cancel transcription"]')!;
-    expect(cancel.disabled).toBe(false);
-    await act(async () => cancel.click());
-    expect(props.onStopRecording).toHaveBeenCalledTimes(2);
   });
 });
