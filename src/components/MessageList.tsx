@@ -281,7 +281,7 @@ export function MessageList({
              * committed copy occupying its full height and drawing the reveal underneath it put the
              * new text below a blank gap, which then jumped shut when the hand-off finished.
              */
-            <Markdown text={visibleAnswer} streaming={streaming} interceptsRequested={requestsPlotIntercepts(messages.slice(0, index).reverse().find(item => item.role === 'user')?.content ?? '')} asymptotesRequested={requestsPlotAsymptotes(messages.slice(0, index).reverse().find(item => item.role === 'user')?.content ?? '')} drawingRequest={messages.slice(0, index).reverse().find(item => item.role === 'user')?.content} />
+            <Markdown text={visibleAnswer} sources={message.sources} streaming={streaming} interceptsRequested={requestsPlotIntercepts(messages.slice(0, index).reverse().find(item => item.role === 'user')?.content ?? '')} asymptotesRequested={requestsPlotAsymptotes(messages.slice(0, index).reverse().find(item => item.role === 'user')?.content ?? '')} drawingRequest={messages.slice(0, index).reverse().find(item => item.role === 'user')?.content} />
           ) : message.role === 'user' && editingId === message.id ? (
             <div className="edit-box">
               <textarea
@@ -317,8 +317,8 @@ export function MessageList({
             <div className="plain">{message.content}</div>
           ) : null}
           {!!message.sources?.length && (
-            <div className="markdown web-sources">
-              <strong>Web sources</strong>
+            <details className="markdown web-sources">
+              <summary>Web sources <span>({message.sources.length})</span></summary>
               <ol>
                 {message.sources.map(source => (
                   <li key={source.url}>
@@ -328,7 +328,7 @@ export function MessageList({
                   </li>
                 ))}
               </ol>
-            </div>
+            </details>
           )}
         </article>
       ))}

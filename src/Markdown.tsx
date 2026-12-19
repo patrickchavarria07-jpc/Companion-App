@@ -110,8 +110,8 @@ function MarkdownPreContent({ children, node }: ComponentProps<'pre'> & ExtraPro
 
 const components: Components = {
   pre: ({ node, children, ...props }) => <DiagramBoundary key={JSON.stringify(node)}><MarkdownPreContent node={node} {...props}>{children}</MarkdownPreContent></DiagramBoundary>,
-  a: ({ href, title, children }) => isExternal(href)
-    ? <a href={href} target="_blank" rel="noreferrer noopener" title={title || href}>{children}</a>
+  a: ({ href, title, children, className }) => isExternal(href)
+    ? <a href={href} target="_blank" rel="noreferrer noopener" title={title || href} className={className}>{children}</a>
     : <span>{children}</span>,
   // The CSP blocks remote images (and they could be used for tracking), so show them as links instead.
   img: ({ src, alt }) => isExternal(src)
@@ -125,6 +125,7 @@ type MdNode = {
   url?: string;
   title?: string;
   children?: MdNode[];
+  data?: { hProperties: { className: string[] } };
 };
 
 const skipTypes = new Set(['code', 'inlineCode', 'link', 'linkReference', 'definition', 'image', 'html']);
@@ -145,6 +146,7 @@ function expandCitations(text: string, sources: WebSource[]): MdNode[] | undefin
       const source = sources[parts[0] - 1];
       nodes.push({
         type: 'link',
+        data: { hProperties: { className: ['citation'] } },
         url: source.url,
         title: source.title ? `${source.title} (${source.url})` : source.url,
         children: [{ type: 'text', value: `[${parts[0]}]` }],
@@ -155,6 +157,7 @@ function expandCitations(text: string, sources: WebSource[]): MdNode[] | undefin
         const source = sources[num - 1];
         nodes.push({
           type: 'link',
+          data: { hProperties: { className: ['citation'] } },
           url: source.url,
           title: source.title ? `${source.title} (${source.url})` : source.url,
           children: [{ type: 'text', value: `[${num}]` }],
