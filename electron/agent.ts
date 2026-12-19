@@ -469,6 +469,8 @@ export class AgentWorkspaceManager {
       }
       priorHistory = priorHistory.slice(0, -2);
     }
+    const directEdit = workspace.path === workspace.repository.path;
+    if (directEdit) workspace.appliedLocally = false;
     const readOnlySnapshot = workspace.readOnlySnapshot === true;
     const appliedLocally = workspace.appliedLocally === true;
     const readOnly = readOnlySnapshot || appliedLocally;
