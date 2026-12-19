@@ -10,6 +10,7 @@ const endpoints = {
 export const defaultOllamaUrl = 'http://127.0.0.1:11434';
 /** How long to wait for the first byte, and between later chunks, before giving up. */
 const defaultIdleTimeoutMs = 120_000;
+const maxAudioOutputTokens = 512;
 const maxErrorBytes = 64 * 1024;
 
 /** Coerces an unknown value into a finite number, or undefined when it isn't one. */
@@ -250,22 +251,27 @@ export function buildRequest(
   env: Record<string, string | undefined> = process.env, tools = false,
 ): ProviderRequest {
   const { provider, model, systemPrompt, ollamaHost, customBaseUrl } = settings;
-  if (provider !== 'gemini' && messages.some(message => message.audio)) {
+  const hasAudio = messages.some(message => message.audio !== undefined);
+  if (provider !== 'gemini' && hasAudio) {
     throw new Error('Voice input requires Gemini.');
   }
   if (requiresApiKey(provider) && !key) throw new Error('Add an API key in Settings before sending a message.');
   if (!model.trim()) throw new Error('Enter a model ID in Settings before sending a message.');
   if (provider === 'gemini') {
     const modelId = model.replace(/^models\//, '');
+    const lowThinking = modelId === models.gemini || (hasAudio && /^gemini-(?:3\.|4-)/.test(modelId));
     return {
       format: 'gemini',
       url: 'https://generativelanguage.googleapis.com/v1beta/models/' + encodeURIComponent(modelId) + ':streamGenerateContent?alt=sse',
       headers: { 'Content-Type': 'application/json', Accept: 'text/event-stream', 'x-goog-api-key': key },
       body: {
-        // The default Gemini model reasons before answering; keep its thinking brief so widget replies stay fast.
-        // Compared against `models.gemini` so the two stay in sync.
-        ...(modelId === models.gemini && {
-          generationConfig: { thinkingConfig: { thinkingLevel: 'LOW' } },
+        // Keep the default model's replies fast; audio turns benefit from low thinking and a bounded reply too.
+        // Compared against `models.gemini` so the default stays in sync.
+        ...((lowThinking || hasAudio) && {
+          generationConfig: {
+            ...(lowThinking && { thinkingConfig: { thinkingLevel: 'LOW' } }),
+            ...(hasAudio && { maxOutputTokens: maxAudioOutputTokens }),
+          },
         }),
         systemInstruction: systemPrompt ? { parts: [{ text: systemPrompt }] } : undefined,
         contents: geminiContents(messages),
@@ -371,6 +377,7 @@ class Reply {
     private readonly onText: (text: string) => void,
     private readonly key: string,
     private readonly maxCharacters: number,
+    private readonly hasAudio = false,
   ) {}
 
   consume(payload: string) {
@@ -514,6 +521,7 @@ class Reply {
     if (!this.received && !this.toolCalls.length) {
       if (problem === 'blocked') throw new Error('The provider blocked this reply (' + this.stopReason + '). Try rephrasing your request.');
       if (problem === 'truncated') throw new Error('The reply reached the model\'s output limit before finishing its response. Try a shorter question or another model.');
+      if (this.hasAudio) throw new Error('Gemini returned no text for this voice message. Try a shorter or clearer recording, or repeat the request as text.');
       throw new Error('The model returned no text. Try rephrasing your request or choosing another model.');
     }
     if (problem === 'truncated') throw new Error('The reply reached the model\'s output limit and may be incomplete.');
@@ -571,6 +579,16 @@ function withVisionHint(error: Error, status: number): Error {
   const looksVisual = /image|vision|multimodal|modalit|image_url|inline_?data/i.test(error.message);
   if (!looksVisual && ![400, 404, 415, 422].includes(status)) return error;
   return new Error(visionHint + '\n' + error.message, { cause: error });
+}
+
+/** Adds an audio-specific next step when Gemini rejects an inline recording. */
+function withAudioHint(error: Error, status: number): Error {
+  const looksAudio = /audio|mime.?type|modality|inline_?data/i.test(error.message);
+  if (!looksAudio && ![413, 415].includes(status)) return error;
+  return new Error(
+    'Gemini could not process this voice message. Check that the selected model supports audio, or try a shorter recording.\n' + error.message,
+    { cause: error },
+  );
 }
 
 /** True when a provider refused the request over the tool definition, so a plain retry is worth trying. */
@@ -688,9 +706,9 @@ export async function streamReply(
 async function streamOnce(
   settings: ProviderSettings, key: string, messages: RequestMessage[], options: StreamOptions, tools: boolean,
 ): Promise<{ usage?: Usage; toolCalls: ToolCall[]; geminiParts?: Record<string, unknown>[] }> {
-  const {
-    signal, onText, idleTimeoutMs = defaultIdleTimeoutMs, maxOutputCharacters = limits.streamCharacters,
-  } = options;
+  const hasAudio = messages.some(message => message.audio !== undefined);
+  const { signal, onText, maxOutputCharacters = limits.streamCharacters } = options;
+  const idleTimeoutMs = options.idleTimeoutMs ?? defaultIdleTimeoutMs;
   signal.throwIfAborted();
   const request = buildRequest(settings, key, messages, process.env, tools);
   const idle = new AbortController();
@@ -717,11 +735,13 @@ async function streamOnce(
     touch();
     if (!response.ok) {
       const error = await readErrorBody(response, key, touch);
-      throw messages.some(message => message.images?.length) ? withVisionHint(error, response.status) : error;
+      if (messages.some(message => message.images?.length)) throw withVisionHint(error, response.status);
+      if (hasAudio) throw withAudioHint(error, response.status);
+      throw error;
     }
     if (!response.body) throw new Error('The provider returned an empty response.');
 
-    const reply = new Reply(request.format, onText, key, maxOutputCharacters);
+    const reply = new Reply(request.format, onText, key, maxOutputCharacters, hasAudio);
     const contentType = response.headers.get('content-type') ?? '';
     const mode = request.format === 'ollama' ? 'ndjson' : contentType.includes('text/event-stream') ? 'sse' : 'json';
     let whole = '';
@@ -767,7 +787,11 @@ async function streamOnce(
     };
   } catch (error) {
     signal.throwIfAborted();
-    if (idle.signal.aborted) throw new ProviderTimeoutError('The model stopped responding. Try again.');
+    if (idle.signal.aborted) {
+      throw new ProviderTimeoutError(hasAudio
+        ? 'Gemini stopped responding while processing this voice message. Try a shorter recording or retry.'
+        : 'The model stopped responding. Try again.');
+    }
     throw error;
   } finally {
     clearTimeout(timer);

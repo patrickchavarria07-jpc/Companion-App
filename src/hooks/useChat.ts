@@ -14,7 +14,7 @@ export type Restore = { text: string; images?: AttachedImage[]; documents?: Atta
 
 /** Sent in place of an empty question when a message is only images. */
 const imageOnlyPrompt = 'Describe the attached image(s).';
-const audioPrompt = 'Listen to the attached audio and respond to the spoken request.';
+const audioPrompt = 'A voice recording is included inline as audio input, not as a separate file. Listen to it and respond directly to what was said. Keep your reply concise by default, but follow any explicit request for detail. If the recording is silent or unintelligible, say so and ask me to repeat it.';
 
 /**
  * Builds the request payload. Images stay on the user turn they were sent with, so follow-up
