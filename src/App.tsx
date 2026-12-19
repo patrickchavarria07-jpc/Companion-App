@@ -23,7 +23,7 @@ import { useWindowDrag } from './hooks/useWindowDrag';
 import { useVoiceInput } from './hooks/useVoiceInput';
 import { SettingsView } from './SettingsView';
 import { UpdateNotice } from './components/UpdateNotice';
-import type { Theme } from '../shared/themes';
+import { defaultTheme, type Theme } from '../shared/themes';
 import { ThemeContext } from './theme';
 import type { AttachedImage, CaptureAction, ChatMessage, View } from './types';
 
@@ -59,7 +59,7 @@ export default function App() {
   const [view, setView] = useState<View>('chat');
   const [settings, setSettings] = useState<Settings>();
   const [themePreview, setThemePreview] = useState<Theme>();
-  const theme = (open && view === 'settings' ? themePreview : undefined) ?? settings?.theme ?? 'default';
+  const theme = (open && view === 'settings' ? themePreview : undefined) ?? settings?.theme ?? defaultTheme;
 
   useLayoutEffect(() => {
     document.documentElement.dataset.theme = theme;

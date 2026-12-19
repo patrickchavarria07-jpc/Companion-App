@@ -2,6 +2,7 @@ import type { Theme } from '../../shared/themes';
 import { Bot } from '../Bot';
 
 const options = [
+  { id: 'golden-eagle', name: 'Golden Eagle', description: 'Obsidian & gold', detail: 'The new default, inspired by the golden eagle emblem.' },
   { id: 'default', name: 'Default', description: 'Navy & mint', detail: 'The original Agila companion.' },
   { id: 'eagle', name: 'Agila Eagle', description: 'Earth & gold', detail: 'An eagle with a warmer palette.' },
 ] as const;

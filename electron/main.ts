@@ -12,7 +12,7 @@ import { readOfficeInUtilityProcess } from './document-process';
 import { extract } from './documents';
 import { AgentWorkspaceManager, agentSystemPrompt, resolveAgentRepository } from './agent';
 import { assertGitHubRemote, cloneGitHubRepository, listGitHubRepositories, validRepositoryName } from './github';
-import type { Theme } from '../shared/themes';
+import { defaultTheme, type Theme } from '../shared/themes';
 import { themeIcon } from './theme-icon';
 import { fitJpeg } from '../shared/images';
 import { readPdfInUtilityProcess } from './pdf-process';
@@ -52,7 +52,7 @@ const voiceShortcut = 'CommandOrControl+Shift+V';
 
 let window: BrowserWindow | null = null;
 let tray: Tray | null = null;
-let currentTheme: Theme = 'default';
+let currentTheme: Theme = defaultTheme;
 let creating: Promise<void> | undefined;
 let quitting = false;
 let quitRequestId = 0;
@@ -859,7 +859,7 @@ else {
   void app.whenReady().then(async () => {
     registerMicrophonePermissions();
     try { currentTheme = (await getSettings()).theme; } catch {
-      // Keep the original icon; the renderer reports unreadable settings to the user.
+      // Keep the default icon; the renderer reports unreadable settings to the user.
     }
     if (!development) {
       Menu.setApplicationMenu(process.platform === 'darwin'

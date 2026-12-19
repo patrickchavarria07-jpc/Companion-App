@@ -30,6 +30,12 @@ describe('runtime theme icons', () => {
     expect(createFromBuffer).not.toHaveBeenCalled();
   });
 
+  it('loads the golden eagle emblem for the window and tray', () => {
+    expect(themeIcon('golden-eagle', 32)).toBe('eagle image');
+    expect(createFromPath.mock.calls[0][0].replaceAll('\\', '/')).toMatch(/\/assets\/themes\/golden-eagle\.jpg$/);
+    expect(resize).toHaveBeenCalledWith({ width: 32, height: 32 });
+  });
+
   it('falls back to the original icon if the eagle asset is unavailable', () => {
     isEmpty.mockReturnValueOnce(true);
     expect(themeIcon('eagle', 32)).toBe('robot image');

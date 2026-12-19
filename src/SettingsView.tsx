@@ -4,7 +4,7 @@ import {
 } from '../shared/protocol';
 import { api, errorText, providerNames } from './api';
 import { ThemeSettings } from './components/ThemeSettings';
-import type { Theme } from '../shared/themes';
+import { defaultTheme, type Theme } from '../shared/themes';
 import { defaultMotionMode, defaultRevealSpeed, type MotionMode, type RevealSpeed } from '../shared/protocol';
 import { RevealSpeedSettings } from './components/RevealSpeedSettings';
 import { PromptSettings } from './components/PromptSettings';
@@ -50,7 +50,7 @@ export function SettingsView({
   onSave: (settings: Settings) => void;
   onCancel?: () => void;
 }) {
-  const [theme, setTheme] = useState<Theme>(initial?.theme ?? 'default');
+  const [theme, setTheme] = useState<Theme>(initial?.theme ?? defaultTheme);
   const [revealSpeed, setRevealSpeed] = useState<RevealSpeed>(initial?.revealSpeed ?? defaultRevealSpeed);
   const [motion, setMotion] = useState<MotionMode>(initial?.motion ?? defaultMotionMode);
   const [provider, setProvider] = useState<Provider | undefined>(initial?.provider);
