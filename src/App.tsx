@@ -56,6 +56,8 @@ type AgentRunOptions = {
 
 export default function App() {
   const [open, setOpen] = useState(false);
+  const [closing, setClosing] = useState(false);
+  const [opening, setOpening] = useState(false);
   const [view, setView] = useState<View>('chat');
   const [settings, setSettings] = useState<Settings>();
   const [themePreview, setThemePreview] = useState<Theme>();
@@ -148,15 +150,22 @@ export default function App() {
   const expand = useCallback(async (value: boolean) => {
     try {
       if (value) {
+        setOpening(true);
         await api.expand(true);
         resume();
-        setOpen(true);
+        flushSync(() => setOpen(true));
+        setOpening(false);
       } else {
         cancelVoice();
-        flushSync(() => { setOpen(false); setThemePreview(undefined); });
+        setClosing(true);
+        await new Promise(resolve => window.setTimeout(resolve, 240));
         await api.expand(false);
+        flushSync(() => { setOpen(false); setThemePreview(undefined); });
+        setClosing(false);
       }
     } catch (err) {
+      setOpening(false);
+      setClosing(false);
       if (!value) setOpen(true);
       setError(errorText(err));
     }
@@ -712,7 +721,7 @@ export default function App() {
 
   const widget = (
     <Widget
-      className={'widget' + dropState}
+      className={'widget' + dropState + (opening ? ' opening' : '')}
       title={over && busy ? busyDropMessage : 'Click to open • Drag to move • Drop a PDF, Office file, image, or text file'}
       dropHandlers={dropHandlers}
       botHandlers={drag.bot}
@@ -737,7 +746,7 @@ export default function App() {
   return (
     <ThemeContext.Provider value={theme}>
     <UpdateNotice target={updateTarget} />
-    {open ? <main className={'panel' + dropState} {...dropHandlers}>
+    {open ? <main className={'panel' + dropState + (closing ? ' closing' : '')} {...dropHandlers}>
       <Header
         subtitle={subtitle}
         view={view}
