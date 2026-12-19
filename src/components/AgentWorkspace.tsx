@@ -52,11 +52,13 @@ export function AgentWorkspace(props: {
         <div className="agent-result">
           <div className="agent-task-label">Task</div>
           <p className="agent-task">{result.task}</p>
-          <div className="agent-branch">Branch <code>{result.branch}</code> · {result.repositoryName}</div>
+          <div className="agent-branch">{result.readOnlySnapshot ? 'Read-only checkout' : 'Branch'} <code>{result.branch}</code> · {result.repositoryName}</div>
           <p className="agent-worktree-note">
-            {result.appliedLocally
-              ? 'Changes are now applied to your selected checkout as unstaged local edits; this isolated worktree remains separate.'
-              : result.changedFiles.length
+            {result.readOnlySnapshot
+              ? 'This is a read-only inspection of your current checkout, including uncommitted local edits. The Agent cannot write files or run project scripts here.'
+              : result.appliedLocally
+                ? 'Changes are now applied to your selected checkout as unstaged local edits; this isolated worktree remains separate.'
+                : result.changedFiles.length
                 ? 'The files listed below are present in this isolated worktree; the selected checkout stays unchanged until you apply them locally. A PR is a separate GitHub workflow and does not update this checkout.'
                 : 'No file changes are verified in this isolated worktree; the original repository stays unchanged.'}
           </p>
@@ -75,7 +77,9 @@ export function AgentWorkspace(props: {
               <pre>{result.diff}</pre>
             </details>
           ) : (
-            <p className="agent-no-diff">No file changes yet. You can refine the task or discard this workspace.</p>
+            <p className="agent-no-diff">{result.readOnlySnapshot
+              ? 'Read-only inspection: file changes and project scripts are disabled.'
+              : 'No file changes yet. You can refine the task or discard this workspace.'}</p>
           )}
           <div className="agent-checks">
             <strong>Project checks</strong>
@@ -96,20 +100,26 @@ export function AgentWorkspace(props: {
             </div>
           )}
           <div className="agent-actions">
-            {!result.pullRequest && !result.appliedLocally && result.changedFiles.length > 0 && (
+            {!result.readOnlySnapshot && !result.pullRequest && !result.appliedLocally && result.changedFiles.length > 0 && (
               <button type="button" className="primary" disabled={busy} onClick={onApplyLocally}>Apply changes locally</button>
             )}
-            {!result.pullRequest && !result.appliedLocally && result.changedFiles.length > 0 && (
+            {!result.readOnlySnapshot && !result.pullRequest && !result.appliedLocally && result.changedFiles.length > 0 && (
               <button type="button" className="secondary" disabled={busy} onClick={onCreatePullRequest}>Create PR</button>
             )}
             {result.pullRequest && !result.merged && (
               <button type="button" className="primary" disabled={busy} onClick={onMergePullRequest}>Merge PR #{result.pullRequest.number}</button>
             )}
-            <button type="button" className="secondary" disabled={busy} title="Remove the isolated Agent worktree and local branch; the original repository is not deleted" onClick={onDiscard}>
-              Discard local workspace
+            <button type="button" className="secondary" disabled={busy}
+              title={result.readOnlySnapshot
+                ? 'Close the inspection; the selected checkout and local edits stay untouched.'
+                : 'Remove the isolated Agent worktree and local branch; the original repository is not deleted'}
+              onClick={onDiscard}>
+              {result.readOnlySnapshot ? 'Close inspection' : 'Discard local workspace'}
             </button>
           </div>
-          <p className="agent-discard-help">Discarding removes only this isolated worktree and its local branch; applied changes in your selected checkout are kept. An open pull request stays on GitHub. Use Switch in the composer to choose another repository.</p>
+          <p className="agent-discard-help">{result.readOnlySnapshot
+            ? 'Closing this read-only inspection leaves your checkout and local edits untouched.'
+            : 'Discarding removes only this isolated worktree and its local branch; applied changes in your selected checkout are kept. An open pull request stays on GitHub. Use Switch in the composer to choose another repository.'}</p>
           {result.pullRequest && !result.merged && <p className="agent-caution">Review the pull request and its checks before merging. Discarding here only removes the local workspace; the open PR stays on GitHub.</p>}
         </div>
       )}

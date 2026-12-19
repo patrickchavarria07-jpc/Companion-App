@@ -330,6 +330,8 @@ export type AgentTaskResult = {
   sources?: WebSource[];
   /** Set when an edit request produced no verified file changes in the isolated worktree. */
   verificationWarning?: string;
+  /** True when this task inspected the selected checkout, including local edits, using read-only tools because it was dirty. */
+  readOnlySnapshot?: boolean;
   /** True after the reviewed diff was applied as unstaged changes to the selected repository checkout. */
   appliedLocally?: boolean;
   error?: string;

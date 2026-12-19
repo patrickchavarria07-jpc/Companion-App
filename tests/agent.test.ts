@@ -400,13 +400,68 @@ describe('Agent repository scope', () => {
     expect(result.changedFiles).toEqual([]);
   });
 
-  it('refuses to start when the selected repository has uncommitted changes', async () => {
+  it('refuses to start an edit task when the selected repository has uncommitted changes', async () => {
     await writeFile(join(repositoryPath, 'uncommitted.txt'), 'Keep this user edit out of the Agent branch.');
     const manager = new AgentWorkspaceManager(userDataPath);
     await expect(manager.runTask(await createTaskOptions())).rejects.toThrow('uncommitted changes');
     expect(streamMock).not.toHaveBeenCalled();
     const workspaces = await readdir(join(userDataPath, 'agent-workspaces'));
     expect(workspaces.filter(entry => !entry.startsWith('disabled-hooks-'))).toEqual([]);
+  });
+
+  it('allows safe read-only inspection of the dirty checkout without staging or editing it', async () => {
+    await writeFile(join(repositoryPath, 'README.md'), 'Local README edits are present.\n');
+    await writeFile(join(repositoryPath, 'local-note.txt'), 'Untracked local work stays safe.');
+    const statusBefore = git(repositoryPath, 'status', '--porcelain=v1', '--untracked-files=all');
+    const manager = new AgentWorkspaceManager(userDataPath);
+    let availableTools: string[] = [];
+    let readResult = '';
+    let writeResult = '';
+    let scriptResult = '';
+    streamMock.mockImplementation(async (
+      _settings: ProviderSettings,
+      _key: string,
+      _messages: RequestMessage[],
+      options: StreamOptions,
+      tools: readonly FunctionDeclaration[],
+      executeTool: AgentToolExecutor,
+    ) => {
+      availableTools = tools.map(tool => tool.name);
+      readResult = await executeTool('read_file', { path: 'README.md' }, options.signal);
+      writeResult = await executeTool('write_file', { path: 'README.md', content: 'Should not be written.\n' }, options.signal);
+      scriptResult = await executeTool('run_npm_script', { script: 'test' }, options.signal);
+      options.onText('The repository contains a README and a local note.');
+      return undefined;
+    });
+    const task = await createTaskOptions();
+    task.task = 'What is in the repo? Read README.md and tell me what it says.';
+    task.message = { role: 'user', content: task.task };
+
+    const result = await manager.runTask(task);
+
+    expect(availableTools).toEqual(['list_files', 'read_file']);
+    expect(JSON.parse(readResult)).toMatchObject({ ok: true, content: 'Local README edits are present.\n' });
+    expect(JSON.parse(writeResult).error).toContain('read-only');
+    expect(JSON.parse(scriptResult).error).toContain('read-only');
+    expect(task.approveCommand).not.toHaveBeenCalled();
+    expect(result.readOnlySnapshot).toBe(true);
+    expect(result.changedFiles).toEqual([]);
+    expect(result.diff).toBe('');
+    const workspaces = await readdir(join(userDataPath, 'agent-workspaces'));
+    expect(workspaces.filter(entry => !entry.startsWith('disabled-hooks-'))).toEqual([]);
+    await expect(manager.runTask({
+      ...task, turnId: 'user-turn-2', task: 'Update the README',
+      message: { role: 'user', content: 'Update the README' },
+    })).rejects.toThrow('read-only');
+    expect(streamMock).toHaveBeenCalledOnce();
+    expect(git(repositoryPath, 'status', '--porcelain=v1', '--untracked-files=all')).toBe(statusBefore);
+    expect(await readFile(join(repositoryPath, 'README.md'), 'utf8')).toBe('Local README edits are present.\n');
+    await expect(manager.applyChangesLocally(result.id)).rejects.toThrow('read-only');
+    await expect(manager.createPullRequest(result.id)).rejects.toThrow('read-only');
+
+    await manager.discard(result.id);
+    expect(await readFile(join(repositoryPath, 'README.md'), 'utf8')).toBe('Local README edits are present.\n');
+    expect(await readFile(join(repositoryPath, 'local-note.txt'), 'utf8')).toBe('Untracked local work stays safe.');
   });
 
   it('records project-check outcomes and asks for approval before running scripts', async () => {
