@@ -201,6 +201,12 @@ async function renderOpenedApp() {
 }
 
 /** Opens Settings from the header. */
+async function collapseWidget() {
+  await act(async () => container.querySelector<HTMLButtonElement>('button[aria-label="Collapse"]')!.click());
+  // App intentionally waits for the collapse animation before switching to the widget.
+  await act(async () => { await new Promise(resolve => setTimeout(resolve, 260)); });
+}
+
 async function openSettings() {
   await act(async () => { (container.querySelector('button[aria-label="Settings"]') as HTMLButtonElement).click(); });
 }
@@ -521,7 +527,7 @@ describe('App and SettingsView', () => {
     expect(container.querySelector('.welcome-avatar .eagle-icon')).not.toBeNull();
     expect(container.querySelector('.bar-bot .eagle-icon')).not.toBeNull();
     expect(container.querySelector('.bar-bot .bot')).toBeNull();
-    await act(async () => container.querySelector<HTMLButtonElement>('button[aria-label="Collapse"]')!.click());
+    await collapseWidget();
     expect(container.querySelector('.buddy-button .eagle-icon')).not.toBeNull();
     expect(document.documentElement.dataset.theme).toBe('eagle');
   });
@@ -532,7 +538,7 @@ describe('App and SettingsView', () => {
     expect(document.documentElement.dataset.theme).toBe('golden-eagle');
     expect(container.querySelector<HTMLImageElement>('.welcome-avatar .golden-eagle-icon')?.src).toContain('golden-eagle.jpg');
     expect(container.querySelector('.bar-bot .golden-eagle-icon')).not.toBeNull();
-    await act(async () => container.querySelector<HTMLButtonElement>('button[aria-label="Collapse"]')!.click());
+    await collapseWidget();
     expect(container.querySelector('.buddy-button .golden-eagle-icon')).not.toBeNull();
   });
 
@@ -566,7 +572,7 @@ describe('App and SettingsView', () => {
     expect(buddyMock.save).toHaveBeenCalledWith(expect.objectContaining({ theme: 'eagle', provider: 'groq' }));
     expect(container.querySelector('.settings')).toBeNull();
     expect(document.documentElement.dataset.theme).toBe('eagle');
-    await act(async () => container.querySelector<HTMLButtonElement>('button[aria-label="Collapse"]')!.click());
+    await collapseWidget();
     expect(container.querySelector('.buddy-button .eagle-icon')).not.toBeNull();
   });
 
@@ -574,7 +580,7 @@ describe('App and SettingsView', () => {
     await renderOpenedApp();
     await openSettingsPage('Appearance');
     await act(async () => container.querySelector<HTMLInputElement>('input[name="theme"][value="eagle"]')!.click());
-    await act(async () => container.querySelector<HTMLButtonElement>('button[aria-label="Collapse"]')!.click());
+    await collapseWidget();
     expect(document.documentElement.dataset.theme).toBe('default');
     expect(container.querySelector('.buddy-button .bot')).not.toBeNull();
     await act(async () => container.querySelector<HTMLButtonElement>('button[aria-label="Open Agila"]')!.click());
