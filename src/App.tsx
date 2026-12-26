@@ -38,6 +38,59 @@ const copyCapturePrompt = 'Transcribe the visible text in this screenshot exactl
 const agentAudioPrompt = 'A voice recording is included inline as audio input. Listen carefully and treat the spoken words as the user’s coding request. '
   + 'If it is silent or unclear, ask for clarification instead of guessing or editing files.';
 
+/** Matches the `panel-close` animation duration in styles.css; the panel waits for it before hiding. */
+const COLLAPSE_ANIMATION_MS = 200;
+
+/**
+ * The "what changed, and can you apply it?" note shown under an Agent reply. Derived from the
+ * task result and the applied-locally state, never scraped from rendered prose: a single source
+ * of truth means a wording change can't silently break the apply flow.
+ *
+ * `justApplied` is true only for the explicit "Apply changes locally" action, which swaps the
+ * pending-review note for the applied-edits note. A follow-up task that reports `appliedLocally`
+ * (the changes were already applied earlier) gets the read-only-follow-up note instead.
+ */
+function agentChangesNote(result: AgentTaskResult, justApplied: boolean): string {
+  if (result.readOnlySnapshot) {
+    return 'Read-only inspection of your selected checkout, including its uncommitted local edits. No files were changed.';
+  }
+  if (justApplied) {
+    return 'The verified changes are now applied to your selected repository as unstaged local edits. Creating a PR is a separate GitHub workflow and does not update this checkout.';
+  }
+  if (result.appliedLocally) {
+    return 'Read-only Agent follow-up. The previously applied changes remain in your selected repository as unstaged local edits.';
+  }
+  if (result.verificationWarning) return result.verificationWarning;
+  if (result.changedFiles.length) {
+    return `Verified in the isolated Agent worktree: ${result.changedFiles.slice(0, 5).join(', ')}${result.changedFiles.length > 5 ? ', and more' : ''}. The selected checkout stays unchanged until you apply locally. Creating a PR is a separate GitHub workflow and does not update this checkout.`;
+  }
+  return '';
+}
+
+/** Builds the full assistant reply text (reply, error, and change note) for an Agent result. */
+function agentReplyContent(result: AgentTaskResult, justApplied: boolean): string {
+  return [result.reply.trim(), result.error, agentChangesNote(result, justApplied)]
+    .filter(Boolean).join('\n\n')
+    || 'The coding task finished. Review the workspace panel for changes and checks.';
+}
+
+/**
+ * The display text and request text used when a turn has attachments but no typed task. Defined
+ * together so the two wordings can't drift out of sync.
+ */
+function agentAttachmentFallback(media: AgentTurnMedia): { display: string; request: string } {
+  if (media.documents.length && media.images.length) {
+    return { display: 'Review the attached documents and images.', request: 'Review the attached documents and images, and explain any important information.' };
+  }
+  if (media.documents.length) {
+    return { display: documentSummaryPrompt, request: documentSummaryPrompt };
+  }
+  if (media.images.length) {
+    return { display: 'Describe the attached image(s).', request: 'Describe the attached image(s) and point out anything notable.' };
+  }
+  return { display: '', request: '' };
+}
+
 type AgentTurnMedia = {
   images: AttachedImage[];
   documents: Attachment[];
@@ -158,7 +211,7 @@ export default function App() {
       } else {
         cancelVoice();
         setClosing(true);
-        await new Promise(resolve => window.setTimeout(resolve, 240));
+        await new Promise(resolve => window.setTimeout(resolve, COLLAPSE_ANIMATION_MS));
         await api.expand(false);
         flushSync(() => { setOpen(false); setThemePreview(undefined); });
         setClosing(false);
@@ -368,24 +421,13 @@ export default function App() {
       search: !audio && (runOptions.media?.search ?? runOptions.search ?? false),
     };
     const typedTask = task.trim();
-    const displayTask = typedTask || (media.audio
-      ? 'Voice message'
-      : media.documents.length && media.images.length
-        ? 'Review the attached documents and images.'
-        : media.documents.length
-          ? documentSummaryPrompt
-          : 'Describe the attached image(s).');
+    const fallback = agentAttachmentFallback(media);
+    const displayTask = typedTask || (media.audio ? 'Voice message' : fallback.display);
     if (!typedTask && !media.audio && !media.documents.length && !media.images.length) return undefined;
     const requestContent = [
       typedTask,
       media.audio ? agentAudioPrompt : '',
-      !typedTask && !media.audio && media.documents.length && media.images.length
-        ? 'Review the attached documents and images, and explain any important information.'
-        : !typedTask && !media.audio && media.documents.length
-          ? documentSummaryPrompt
-          : !typedTask && !media.audio && media.images.length
-            ? 'Describe the attached image(s) and point out anything notable.'
-            : '',
+      !typedTask && !media.audio ? fallback.request : '',
     ].filter(Boolean).join('\n\n');
     const userMessageId = runOptions.userMessageId ?? crypto.randomUUID();
     const requestMessage: ChatRequestMessage = {
@@ -425,17 +467,7 @@ export default function App() {
       const result = retry
         ? await api.agentTask(id, input, runId, true)
         : await api.agentTask(id, input, runId);
-      const changesNote = result.readOnlySnapshot
-        ? 'Read-only inspection of your selected checkout, including its uncommitted local edits. No files were changed.'
-        : result.appliedLocally
-          ? 'Read-only Agent follow-up. The previously applied changes remain in your selected repository as unstaged local edits.'
-          : result.verificationWarning
-          ? result.verificationWarning
-          : result.changedFiles.length
-            ? `Verified in the isolated Agent worktree: ${result.changedFiles.slice(0, 5).join(', ')}${result.changedFiles.length > 5 ? ', and more' : ''}. The selected checkout stays unchanged until you apply locally. Creating a PR is a separate GitHub workflow and does not update this checkout.`
-            : '';
-      const reply = [result.reply.trim(), result.error, changesNote].filter(Boolean).join('\n\n')
-        || 'The coding task finished. Review the workspace panel for changes and checks.';
+      const reply = agentReplyContent(result, false);
       setAgentMessages(current => [...current, {
         id: crypto.randomUUID(), role: 'assistant', content: reply, sources: result.sources,
       }]);
@@ -502,13 +534,9 @@ export default function App() {
         current.forEach((message, index) => { if (message.role === 'assistant') lastAssistant = index; });
         if (lastAssistant < 0) return current;
         return current.map((message, index) => index === lastAssistant
-          ? {
-            ...message,
-            content: message.content.replace(
-              'The selected checkout stays unchanged until you apply locally. Creating a PR is a separate GitHub workflow and does not update this checkout.',
-              'The verified changes are now applied to your selected repository as unstaged local edits. Creating a PR is a separate GitHub workflow and does not update this checkout.',
-            ),
-          }
+          // Rebuild the reply text from the updated result via the shared note helper, instead of
+          // scraping a rendered sentence out of `content` — a wording change can't break this.
+          ? { ...message, content: agentReplyContent(result, true) }
           : message);
       });
     });
@@ -649,18 +677,19 @@ export default function App() {
       }
     });
   }
-  useEffect(() => { clipboardImageRef.current = () => askClipboard(true); });
-  useEffect(() => {
-    captureImageRef.current = png => {
-      flushSync(() => {
-        setConfirmQuit(false);
-        setOpen(true);
-        setView('chat');
-      });
-      document.getElementById('chat-message')?.focus();
-      void attachments.attachScreenshot(png);
-    };
-  });
+  // The clipboard-image and capture listeners are registered once (see the effect above); these
+  // refs hand them the latest handler. Assigned during render so the ref always points at the
+  // current closure without a per-render effect (and without exhaustive-deps warnings).
+  clipboardImageRef.current = () => askClipboard(true);
+  captureImageRef.current = png => {
+    flushSync(() => {
+      setConfirmQuit(false);
+      setOpen(true);
+      setView('chat');
+    });
+    document.getElementById('chat-message')?.focus();
+    void attachments.attachScreenshot(png);
+  };
 
   function resetTurnState() {
     setError('');

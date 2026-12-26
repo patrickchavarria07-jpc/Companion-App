@@ -81,7 +81,10 @@ export function ollamaBaseUrl(value?: string): string {
     // A server bound to all interfaces is reachable on loopback.
     if (url.hostname === '0.0.0.0') url.hostname = '127.0.0.1';
     if (url.hostname === '[::]') url.hostname = '[::1]';
-    if (!hasScheme && !/^[^/]*:\d+(\/|$)/.test(raw.replace(/^\[[^\]]*\]/, 'h'))) url.port = '11434';
+    // No scheme and no explicit port means the Ollama default. `url.port` is empty when the URL
+    // omits it, so this covers IPv6 literals like `[::1]:9000` and bare hosts alike without the
+    // regex gymnastics the old host:port check required.
+    if (!hasScheme && !url.port) url.port = '11434';
     return url.origin + url.pathname.replace(/\/+$/, '');
   } catch {
     throw new Error('OLLAMA_HOST is not a valid address. Use a value like 127.0.0.1:11434.');
