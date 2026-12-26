@@ -375,6 +375,17 @@ footer { position: relative; padding: 6px 12px 10px; flex: none; background: lin
 }
 .jump:hover { border-color: var(--accent); }
 .error { color: var(--error-text); background: var(--error-bg); border-radius: 8px; padding: 8px; margin-bottom: 6px; font-size: 12px; max-height: 90px; overflow: auto; overflow-wrap: anywhere; }
+.error-boundary {
+  display: flex; flex-direction: column; gap: 10px; align-items: center; justify-content: center;
+  height: 100vh; padding: 24px; text-align: center; color: var(--error-text);
+  background: var(--canvas);
+}
+.error-boundary p { color: var(--text); max-width: 360px; }
+.error-boundary pre {
+  color: var(--error-text); background: var(--error-bg); border-radius: 8px; padding: 8px;
+  font-size: 12px; max-height: 120px; overflow: auto; overflow-wrap: anywhere; white-space: pre-wrap;
+}
+.error-boundary button { cursor: pointer; }
 .agent-workspace { flex: 1; min-height: 0; overflow: auto; padding: 16px; color: var(--text); }
 .agent-workspace-heading { display: flex; align-items: center; gap: 9px; margin-bottom: 14px; }
 .agent-mark { display: grid; width: 30px; height: 30px; place-items: center; border: 1px solid var(--highlight-border); border-radius: 10px; background: var(--positive-surface); color: var(--accent); font-family: var(--font-reply); font-size: 17px; font-weight: 700; }

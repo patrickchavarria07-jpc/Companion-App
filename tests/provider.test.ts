@@ -318,6 +318,11 @@ describe('ollama helpers', () => {
     ['http://example.com', 'http://example.com'],
     ['https://example.com/ollama/', 'http://example.com'.replace('http://', 'https://') + '/ollama'],
     ['[::1]:9000', 'http://[::1]:9000'],
+    // No explicit port falls back to Ollama's default, including IPv6 literals and bare hosts.
+    ['localhost', 'http://localhost:11434'],
+    ['[::1]', 'http://[::1]:11434'],
+    ['127.0.0.1', 'http://127.0.0.1:11434'],
+    ['http://localhost', 'http://localhost'],
   ])('resolves OLLAMA_HOST=%s', (value, expected) => {
     expect(ollamaBaseUrl(value)).toBe(expected);
   });
