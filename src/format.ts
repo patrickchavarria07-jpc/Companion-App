@@ -25,7 +25,7 @@ export function toStored(message: ChatMessage): StoredMessage {
   };
 }
 
-function formatMarkdownExport(messages: ChatMessage[], title = appName + ' conversation'): string {
+export function formatMarkdownExport(messages: ChatMessage[], title = appName + ' conversation'): string {
   const lines = ['# ' + title, ''];
   for (const message of messages) {
     lines.push(message.role === 'user' ? '## You' : '## ' + appName, '');
@@ -34,7 +34,9 @@ function formatMarkdownExport(messages: ChatMessage[], title = appName + ' conve
     lines.push(message.content);
     if (message.sources?.length) {
       lines.push('', '### Web sources');
-      message.sources.forEach((source, idx) => lines.push(`${idx + 1}. [${source.title}](${source.url})`));
+      message.sources
+        .filter(source => /^(https?:|mailto:)/i.test(source.url))
+        .forEach((source, idx) => lines.push(`${idx + 1}. [${source.title}](${source.url})`));
     }
     lines.push('');
   }
