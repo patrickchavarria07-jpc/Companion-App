@@ -3,7 +3,16 @@ import { mkdir } from 'node:fs/promises';
 import { join } from 'node:path';
 import type { GitHubRepository } from '../shared/protocol';
 
-const env = { ...process.env, GH_PROMPT_DISABLED: '1', GIT_TERMINAL_PROMPT: '0', GH_HOST: 'github.com' };
+const env = (() => {
+  const result: NodeJS.ProcessEnv = { ...process.env, GH_PROMPT_DISABLED: '1', GIT_TERMINAL_PROMPT: '0', GH_HOST: 'github.com' };
+  // A launching terminal inside a hook or script must not redirect Git to another repository.
+  for (const key of Object.keys(result)) {
+    if (['GIT_DIR', 'GIT_WORK_TREE', 'GIT_INDEX_FILE', 'GIT_OBJECT_DIRECTORY', 'GIT_COMMON_DIR', 'GIT_NAMESPACE',
+      'GIT_CONFIG', 'GIT_CONFIG_COUNT', 'GIT_CONFIG_PARAMETERS', 'GIT_EXTERNAL_DIFF', 'GIT_PAGER'].includes(key)
+      || key.startsWith('GIT_CONFIG_KEY_') || key.startsWith('GIT_CONFIG_VALUE_')) delete result[key];
+  }
+  return result;
+})();
 
 function run(command: string, args: string[], cwd?: string, timeout = 30_000): Promise<string> {
   return new Promise((resolve, reject) => {
@@ -46,7 +55,7 @@ export async function listGitHubRepositories(): Promise<{ login: string; reposit
 }
 
 export async function assertGitHubRemote(path: string, name: string): Promise<void> {
-  const remote = await run('git', ['remote', 'get-url', 'origin'], path);
+  const remote = await run('git', ['-c', 'core.fsmonitor=false', 'remote', 'get-url', 'origin'], path);
   if (!githubRemoteMatches(remote, name)) throw new Error(`This folder's origin is not GitHub repository ${name}. Choose the matching checkout or clone a new copy.`);
 }
 

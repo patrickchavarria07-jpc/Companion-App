@@ -260,6 +260,19 @@ async function createWindow() {
     return { action: 'deny' };
   });
   window.webContents.on('will-navigate', event => event.preventDefault());
+  window.webContents.on('will-redirect', event => event.preventDefault());
+  if (!development) {
+    // Packaged builds get no DevTools: the keyboard shortcuts still work without a menu, and an
+    // unauthenticated local debugger would inherit the full preload bridge.
+    window.webContents.on('devtools-opened', () => { if (!created.isDestroyed()) created.webContents.closeDevTools(); });
+    window.webContents.on('before-input-event', (event, input) => {
+      if (input.type !== 'keyDown') return;
+      const modifier = input.control || input.meta;
+      if (input.key === 'F12' || (modifier && input.shift && ['i', 'j', 'c'].includes(input.key.toLowerCase()))) {
+        event.preventDefault();
+      }
+    });
+  }
   window.webContents.on('did-start-loading', resetSession);
   window.webContents.on('render-process-gone', () => {
     if (!created.isDestroyed()) created.destroy();
@@ -323,20 +336,29 @@ function createTray() {
   }
 }
 
-function trusted(event: Electron.IpcMainEvent | Electron.IpcMainInvokeEvent) {
-  return event.sender === window?.webContents && event.senderFrame !== null && event.senderFrame === event.sender.mainFrame;
-}
-
-function trustedWidgetFrame(contents: Electron.WebContents | null, isMainFrame: boolean, requestingUrl?: string) {
-  if (!contents || !isMainFrame || !window || window.isDestroyed() || contents !== window.webContents) return false;
+/** True only for Agila's own page: the packaged file:// build, or the loopback Vite dev server. */
+function trustedAppUrl(value: string): boolean {
   try {
-    const url = new URL(requestingUrl || contents.getURL());
+    const url = new URL(value);
     return development
       ? url.protocol === 'http:' && url.hostname === '127.0.0.1' && url.port === '5173'
       : url.protocol === 'file:';
   } catch {
     return false;
   }
+}
+
+function trusted(event: Electron.IpcMainEvent | Electron.IpcMainInvokeEvent) {
+  // Frame identity alone is not enough: anything that ever lands in the main frame (a stray
+  // navigation, a future embedding bug) must not inherit the privileged bridge. Pin the origin.
+  return event.sender === window?.webContents && event.senderFrame !== null
+    && event.senderFrame === event.sender.mainFrame
+    && trustedAppUrl(event.senderFrame.url || event.sender.getURL());
+}
+
+function trustedWidgetFrame(contents: Electron.WebContents | null, isMainFrame: boolean, requestingUrl?: string) {
+  if (!contents || !isMainFrame || !window || window.isDestroyed() || contents !== window.webContents) return false;
+  return trustedAppUrl(requestingUrl || contents.getURL());
 }
 
 /** Allows microphone capture only to Agila's trusted main frame; all other permissions stay denied. */
@@ -684,12 +706,12 @@ handle('buddy:agentTask', async (id, input, runId, retry) => {
         if (controller.signal.aborted || started !== session) return;
         if (window && !window.isDestroyed()) window.webContents.send('buddy:agentChunk', { runId, text });
       },
-      approveCommand: async (script, repositoryName) => {
+      approveCommand: async (script, repositoryName, command) => {
         const options: Electron.MessageBoxOptions = {
           type: 'warning',
           title: 'Allow Agent to run a project check?',
           message: `Agila Agent wants to run npm run ${script} in ${repositoryName}.`,
-          detail: 'Project scripts can execute code, access files, and use the network on this computer. Run only if you trust this repository.',
+          detail: `This script runs:\n${command}\n\nProject scripts can execute code, access files, and use the network on this computer. Run only if you trust this repository and this exact command.`,
           buttons: ['Run once', 'Cancel'],
           defaultId: 1,
           cancelId: 1,
@@ -719,7 +741,7 @@ handle('buddy:agentApplyLocally', async id => {
     type: 'warning',
     title: 'Apply reviewed changes to your local repository?',
     message: `Apply ${task.changedFiles.length} ${task.changedFiles.length === 1 ? 'file' : 'files'} from ${task.repositoryName} to your selected checkout?`,
-    detail: 'Agila will copy the reviewed diff as unstaged local changes. Nothing will be committed or pushed. Applying is blocked if the selected repository has uncommitted changes or has moved on since this workspace started.',
+    detail: `Files:\n${task.changedFiles.slice(0, 25).join('\n')}${task.changedFiles.length > 25 ? `\n…and ${task.changedFiles.length - 25} more` : ''}\n\nAgila will copy the reviewed diff as unstaged local changes. Nothing will be committed or pushed. Applying is blocked if the selected repository has uncommitted changes or has moved on since this workspace started.${task.diff.includes('[Diff truncated in preview.]') ? '\n\nWarning: the full diff is too large for the in-app preview, so you cannot review every changed line here. Review carefully before applying.' : ''}`,
     buttons: ['Apply changes locally', 'Cancel'],
     defaultId: 1,
     cancelId: 1,
@@ -741,7 +763,7 @@ handle('buddy:agentCreatePullRequest', async id => {
     type: 'warning',
     title: 'Push changes and create a pull request?',
     message: `Agila will push branch ${task.branch} from ${task.repositoryName}.`,
-    detail: 'The task changes will be committed and sent to the GitHub remote. Review the diff and PR before merging.',
+    detail: `Files:\n${task.changedFiles.slice(0, 25).join('\n')}${task.changedFiles.length > 25 ? `\n…and ${task.changedFiles.length - 25} more` : ''}\n\nThe task changes will be committed and sent to the GitHub remote. Review the diff and PR before merging.${task.diff.includes('[Diff truncated in preview.]') ? '\n\nWarning: the full diff is too large for the in-app preview. Review the pull request on GitHub before merging.' : ''}`,
     buttons: ['Push and create PR', 'Cancel'],
     defaultId: 1,
     cancelId: 1,

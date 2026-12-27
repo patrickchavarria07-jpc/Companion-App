@@ -123,7 +123,7 @@ function conciseSummary(reply: string): string {
 
 export type AgentProgressHandler = (id: string, status: string) => void;
 export type AgentTextHandler = (text: string) => void;
-export type AgentCommandApproval = (script: string, repositoryName: string) => Promise<boolean>;
+export type AgentCommandApproval = (script: string, repositoryName: string, command: string) => Promise<boolean>;
 
 type AgentConversationMessage = RequestMessage & { role: 'user' | 'assistant' };
 
@@ -185,10 +185,12 @@ function sensitivePath(relativePath: string): boolean {
   const normalized = relativePath.replace(/\\/g, '/').toLowerCase();
   const parts = normalized.split('/');
   const base = parts.at(-1) ?? '';
-  if (parts.some(part => ['.ssh', '.aws', '.azure', '.gnupg'].includes(part))) return true;
+  if (parts.some(part => ['.ssh', '.aws', '.azure', '.gnupg', '.kube'].includes(part))) return true;
+  if (base === 'config.json' && parts.includes('.docker')) return true;
   if (base === '.env' || (base.startsWith('.env.') && base !== '.env.example' && base !== '.env.sample')) return true;
-  if (['.npmrc', '.netrc', 'credentials.json', 'secrets.json', 'id_rsa', 'id_ed25519'].includes(base)) return true;
-  return ['.pem', '.key', '.p12', '.pfx', '.keystore'].includes(extname(base));
+  if (['.npmrc', '.netrc', '.git-credentials', '.envrc', '.pypirc', '.curlrc', 'credentials.json', 'secrets.json',
+    'id_rsa', 'id_ed25519', 'id_ecdsa', 'id_dsa'].includes(base)) return true;
+  return ['.pem', '.key', '.p12', '.pfx', '.keystore', '.ppk', '.kdbx'].includes(extname(base));
 }
 
 function blockedPath(relativePath: string): boolean {
@@ -311,7 +313,8 @@ async function runNpmScript(
 
   let approved: boolean;
   try {
-    approved = await approve(script, workspace.repository.name);
+    // Show the user the actual script body: a dialog that only names `npm run test` hides what runs.
+    approved = await approve(script, workspace.repository.name, String(packageJson.scripts[script]).slice(0, 500));
   } catch {
     return report('blocked', 'Agila could not ask for permission to run this project check.');
   }
@@ -364,13 +367,36 @@ function prTitle(task: string): string {
   return title || 'Changes from Agila Agent';
 }
 
+/** Environment variables that can silently redirect Git to another repository, index, or config. */
+const redirectedGitEnv = new Set([
+  'GIT_DIR', 'GIT_WORK_TREE', 'GIT_INDEX_FILE', 'GIT_OBJECT_DIRECTORY', 'GIT_COMMON_DIR', 'GIT_NAMESPACE',
+  'GIT_CONFIG', 'GIT_CONFIG_COUNT', 'GIT_CONFIG_PARAMETERS', 'GIT_EXTERNAL_DIFF', 'GIT_PAGER',
+]);
+
+/**
+ * Builds the environment for Git child processes. Agila is often launched from a terminal that may
+ * itself be inside a hook or script, so variables that redirect Git elsewhere must not leak through.
+ */
+export function agentGitEnvironment(extra: NodeJS.ProcessEnv = {}): NodeJS.ProcessEnv {
+  const env = { ...process.env, ...extra };
+  for (const key of Object.keys(env)) {
+    if (redirectedGitEnv.has(key) || key.startsWith('GIT_CONFIG_KEY_') || key.startsWith('GIT_CONFIG_VALUE_')) {
+      delete env[key];
+    }
+  }
+  env.GIT_LFS_SKIP_SMUDGE = '1';
+  return env;
+}
+
 export async function resolveAgentRepository(selectedPath: string): Promise<AgentRepository> {
   const canonicalPath = await realpath(selectedPath);
   const info = await stat(canonicalPath);
   if (!info.isDirectory()) throw new Error('Choose a Git repository folder.');
-  const { stdout: rootOutput } = await execText('git', ['rev-parse', '--show-toplevel'], canonicalPath);
+  // fsmonitor can be configured in a cloned repository's local config and would run a command of
+  // the repository's choosing; it has no place in these read-only lookups.
+  const { stdout: rootOutput } = await execText('git', ['-c', 'core.fsmonitor=false', 'rev-parse', '--show-toplevel'], canonicalPath, { env: agentGitEnvironment() });
   const root = await realpath(rootOutput.trim());
-  const { stdout: branchOutput } = await execText('git', ['branch', '--show-current'], root);
+  const { stdout: branchOutput } = await execText('git', ['-c', 'core.fsmonitor=false', 'branch', '--show-current'], root, { env: agentGitEnvironment() });
   const branch = branchOutput.trim() || '(detached HEAD)';
   return { name: basename(root), path: root, branch };
 }
@@ -388,7 +414,7 @@ export class AgentWorkspaceManager {
   private git(args: string[], cwd: string, options: { signal?: AbortSignal; timeout?: number; maxBuffer?: number; env?: NodeJS.ProcessEnv } = {}) {
     return execText('git', ['-c', `core.hooksPath=${this.disabledHooksDirectory}`, '-c', 'core.fsmonitor=false', ...args], cwd, {
       ...options,
-      env: { ...process.env, ...options.env, GIT_LFS_SKIP_SMUDGE: '1' },
+      env: agentGitEnvironment(options.env),
     });
   }
 
@@ -432,11 +458,24 @@ export class AgentWorkspaceManager {
       return this.runWorkspaceTask(existing, task.trim(), message, systemPrompt, sources, settings, key, signal, onProgress, onText, approveCommand, turnId, retry);
     }
     const { stdout: base } = await this.git(['rev-parse', 'HEAD'], repoRoot);
+    const baseCommit = base.trim();
     const { stdout: currentBranch } = await this.git(['branch', '--show-current'], repoRoot);
+    const branch = currentBranch.trim() || repository.branch || '(detached HEAD)';
+    const { stdout: status } = await this.git(['status', '--porcelain=v1', '--untracked-files=all'], repoRoot);
+    // Edits must never land directly in the selected checkout: the model can be steered by
+    // untrusted repository files, attachments, or web results, so a clean checkout gets an
+    // isolated worktree on its own branch, and a dirty checkout is inspection-only until the
+    // user commits or stashes and starts a fresh workspace.
+    const dirty = status.trim().length > 0;
+    const agentBranch = `agila/agent-${randomUUID()}`;
+    const worktreePath = join(this.workspacesDirectory, `wt-${randomUUID()}`);
+    if (!dirty) await this.git(['worktree', 'add', '-b', agentBranch, worktreePath, baseCommit], repoRoot, { timeout: 120_000 });
     const workspace: AgentWorkspace = {
-      id, turnId, repository: { ...repository, path: repoRoot }, path: repoRoot,
-      branch: currentBranch.trim() || repository.branch || '(detached HEAD)',
-      baseCommit: base.trim(), task: task.trim(), reply: '',
+      id, turnId, repository: { ...repository, path: repoRoot },
+      path: dirty ? repoRoot : worktreePath,
+      branch: dirty ? branch : agentBranch,
+      ...(dirty ? { readOnlySnapshot: true } : {}),
+      baseCommit, task: task.trim(), reply: '',
       summary: '', history: [], changedFiles: [], diff: '', diffFingerprint: '', checks: [],
     };
     this.workspaces.set(id, workspace);
@@ -556,12 +595,13 @@ export class AgentWorkspaceManager {
 
   async applyChangesLocally(id: string): Promise<AgentTaskResult> {
     const workspace = this.requireWorkspace(id);
-    if (workspace.path === workspace.repository.path) {
-      await this.refreshReview(workspace);
-      workspace.appliedLocally = true;
-      return this.toResult(workspace);
-    }
     if (workspace.readOnlySnapshot) throw new Error('This read-only inspection has no changes to apply.');
+    if (workspace.path === workspace.repository.path) {
+      // Defense in depth: a non-isolated workspace must never be treated as already applied.
+      // Workspaces are created in an isolated worktree (or read-only), so reaching this means
+      // the workspace state is inconsistent and copying its diff would be unsafe.
+      throw new Error('This Agent workspace is not isolated, so its changes cannot be applied separately. Discard it and start a new task.');
+    }
     if (workspace.appliedLocally) return this.toResult(workspace);
     if (workspace.pullRequest) throw new Error('This workspace already has a pull request. Merge it and update your checkout instead of applying the same changes twice.');
 
@@ -604,6 +644,11 @@ export class AgentWorkspaceManager {
     if (workspace.readOnlySnapshot) throw new Error('This read-only inspection has no changes to publish.');
     if (workspace.pullRequest) return workspace.pullRequest;
     if (workspace.appliedLocally) throw new Error('These changes are already in your selected repository. Commit them locally instead of publishing the same diff as a pull request.');
+    if (workspace.path === workspace.repository.path || !workspace.branch.startsWith('agila/agent-')) {
+      // Never push the user's own branch (or whatever it was swept into): publishing is only
+      // ever allowed from the isolated Agent branch created for this workspace.
+      throw new Error('Publishing is blocked because this workspace is not on an isolated Agent branch. Discard it and start a new task.');
+    }
     await this.refreshReview(workspace);
     if (!workspace.changedFiles.length) throw new Error('There are no changes to publish. Ask the agent to make a change first.');
     const sensitive = workspace.changedFiles.find(sensitivePath);
@@ -746,10 +791,13 @@ export class AgentWorkspaceManager {
       return jsonResult({ ok: true, path: relativePath, bytes: written.byteLength, verified: true, changed: !previous?.equals(written) });
     }
     if (name === 'delete_file') {
-      const { path, relativePath } = await resolveExistingFile(workspace.path, args.path);
-      await unlink(path);
+      const { relativePath } = await resolveExistingFile(workspace.path, args.path);
+      // Unlink the repository-relative path itself, not its canonical target: deleting a symlink
+      // must remove the link, never the file it points at.
+      const target = resolve(workspace.path, relativePath);
+      await unlink(target);
       try {
-        await lstat(path);
+        await lstat(target);
         throw new Error(`Could not verify that ${relativePath} was deleted.`);
       } catch (error) {
         if ((error as NodeJS.ErrnoException).code !== 'ENOENT') throw error;

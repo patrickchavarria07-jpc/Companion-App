@@ -51,8 +51,18 @@ async function selectRegion(
     },
   });
   const contents = overlay.webContents;
-  const trusted = (event: Electron.IpcMainEvent | Electron.IpcMainInvokeEvent) =>
-    event.sender === contents && event.senderFrame !== null && event.senderFrame === contents.mainFrame;
+  const trusted = (event: Electron.IpcMainEvent | Electron.IpcMainInvokeEvent) => {
+    if (!(event.sender === contents && event.senderFrame !== null && event.senderFrame === contents.mainFrame)) return false;
+    // Pin the origin too, so only the capture page itself can use this bridge.
+    try {
+      const url = new URL(event.senderFrame.url || contents.getURL());
+      return development
+        ? url.protocol === 'http:' && url.hostname === '127.0.0.1' && url.port === '5173' && url.pathname.endsWith('capture.html')
+        : url.protocol === 'file:' && url.pathname.endsWith('capture.html');
+    } catch {
+      return false;
+    }
+  };
   let frameSent = false;
   let shown = false;
   let cancel = () => {};
@@ -94,6 +104,7 @@ async function selectRegion(
           cancel();
         }
       });
+      if (!development) contents.on('devtools-opened', () => contents.closeDevTools());
       contents.setWindowOpenHandler(() => ({ action: 'deny' }));
       contents.on('will-navigate', event => event.preventDefault());
       contents.on('will-redirect', event => event.preventDefault());

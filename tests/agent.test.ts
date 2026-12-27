@@ -61,7 +61,7 @@ afterEach(async () => {
 });
 
 describe('Agent repository scope', () => {
-  it('resolves a selected folder to its Git root and creates edits directly in the checkout', async () => {
+  it('resolves a selected folder to its Git root and keeps edits in an isolated worktree', async () => {
     const manager = new AgentWorkspaceManager(userDataPath);
     streamMock.mockImplementation(async (
       _settings: ProviderSettings,
@@ -87,15 +87,22 @@ describe('Agent repository scope', () => {
     expect(result.summary).toBe('Added a small greeting helper.');
     expect(result.changedFiles).toContain('src/greeting.ts');
     expect(result.checks).toEqual([]);
-    expect(await readFile(join(repositoryPath, 'src', 'greeting.ts'), 'utf8'))
-      .toBe('export const greeting = "Hello";\n');
+    expect(result.readOnlySnapshot).toBeUndefined();
+    expect(result.branch).toMatch(/^agila\/agent-/);
+    // The selected checkout is untouched until the user applies the reviewed changes.
+    await expect(readFile(join(repositoryPath, 'src', 'greeting.ts'), 'utf8')).rejects.toThrow();
 
     const worktrees = (await readdir(join(userDataPath, 'agent-workspaces')))
       .filter(entry => !entry.startsWith('disabled-hooks-'));
-    expect(worktrees).toHaveLength(0);
+    expect(worktrees).toHaveLength(1);
+
+    const applied = await manager.applyChangesLocally(result.id);
+    expect(applied.appliedLocally).toBe(true);
+    expect(await readFile(join(repositoryPath, 'src', 'greeting.ts'), 'utf8'))
+      .toBe('export const greeting = "Hello";\n');
   });
 
-  it('keeps direct edits in the selected checkout without GitHub and refreshes review on apply', async () => {
+  it('keeps edits in the isolated worktree without GitHub and refreshes review on apply', async () => {
     await writeFile(join(repositoryPath, 'README.md'), '# Original README\n');
     git(repositoryPath, 'add', '-A');
     git(repositoryPath, 'commit', '--quiet', '-m', 'Add README');
@@ -119,9 +126,13 @@ describe('Agent repository scope', () => {
     task.message = { role: 'user', content: task.task };
     const result = await manager.runTask(task);
 
+    // Nothing has landed in the selected checkout yet.
+    expect(await readFile(join(repositoryPath, 'README.md'), 'utf8')).toBe('# Original README\n');
+    await expect(readFile(join(repositoryPath, 'src', 'agent-added.ts'), 'utf8')).rejects.toThrow();
+    const applied = await manager.applyChangesLocally(result.id);
+
     expect(await readFile(join(repositoryPath, 'README.md'), 'utf8')).toBe('2\n# Original README\n');
     expect(await readFile(join(repositoryPath, 'src', 'agent-added.ts'), 'utf8')).toBe('export const fromAgent = true;\n');
-    const applied = await manager.applyChangesLocally(result.id);
 
     expect(applied.appliedLocally).toBe(true);
     expect(applied.changedFiles).toContain('README.md');
@@ -135,7 +146,7 @@ describe('Agent repository scope', () => {
     expect(await readFile(join(repositoryPath, 'src', 'agent-added.ts'), 'utf8')).toBe('export const fromAgent = true;\n');
   });
 
-  it('refreshes review and keeps local files intact when applying in direct-edit mode', async () => {
+  it('blocks applying locally when the selected checkout has uncommitted changes, keeping local files intact', async () => {
     const manager = new AgentWorkspaceManager(userDataPath);
     streamMock.mockImplementation(async (
       _settings: ProviderSettings,
@@ -152,13 +163,12 @@ describe('Agent repository scope', () => {
     const result = await manager.runTask(await createTaskOptions());
     await writeFile(join(repositoryPath, 'local-edit.txt'), 'Keep this user work.');
 
-    const applied = await manager.applyChangesLocally(result.id);
-    expect(applied.appliedLocally).toBe(true);
-    expect(await readFile(join(repositoryPath, 'src', 'new.ts'), 'utf8')).toBe('export const added = true;\n');
+    await expect(manager.applyChangesLocally(result.id)).rejects.toThrow('uncommitted changes');
+    await expect(readFile(join(repositoryPath, 'src', 'new.ts'), 'utf8')).rejects.toThrow();
     expect(await readFile(join(repositoryPath, 'local-edit.txt'), 'utf8')).toBe('Keep this user work.');
   });
 
-  it('keeps local changes when the selected repository advances in direct-edit mode', async () => {
+  it('blocks applying locally when the selected repository advances, keeping local changes intact', async () => {
     const manager = new AgentWorkspaceManager(userDataPath);
     streamMock.mockImplementation(async (
       _settings: ProviderSettings,
@@ -177,13 +187,12 @@ describe('Agent repository scope', () => {
     git(repositoryPath, 'add', '-A');
     git(repositoryPath, 'commit', '--quiet', '-m', 'Advance selected checkout');
 
-    const applied = await manager.applyChangesLocally(result.id);
-    expect(applied.appliedLocally).toBe(true);
-    expect(await readFile(join(repositoryPath, 'src', 'new.ts'), 'utf8')).toBe('export const added = true;\n');
+    await expect(manager.applyChangesLocally(result.id)).rejects.toThrow('moved on');
+    await expect(readFile(join(repositoryPath, 'src', 'new.ts'), 'utf8')).rejects.toThrow();
     expect(await readFile(join(repositoryPath, 'src', 'local.ts'), 'utf8')).toBe('export const local = true;\n');
   });
 
-  it('verifies README edits directly in the selected checkout before returning a success result', async () => {
+  it('verifies README edits in the isolated worktree before returning a success result', async () => {
     await writeFile(join(repositoryPath, 'README.md'), '# Original README\\n');
     git(repositoryPath, 'add', '-A');
     git(repositoryPath, 'commit', '--quiet', '-m', 'Add README');
@@ -211,7 +220,8 @@ describe('Agent repository scope', () => {
     expect(result.changedFiles).toContain('README.md');
     expect(result.diff).toContain('# Updated README');
     expect(result.verificationWarning).toBeUndefined();
-    expect(await readFile(join(repositoryPath, 'README.md'), 'utf8')).toBe('# Updated README\\n');
+    // The selected checkout still holds the original until the user applies locally.
+    expect(await readFile(join(repositoryPath, 'README.md'), 'utf8')).toBe('# Original README\\n');
   });
 
   it('does not report an edit as verified when the worktree diff did not change', async () => {
@@ -281,11 +291,14 @@ describe('Agent repository scope', () => {
     expect(followUp.changedFiles).toEqual(expect.arrayContaining(['src/greeting.ts', 'src/greeting.test.ts']));
     expect(followUp.diff).toContain('src/greeting.ts');
     expect(followUp.diff).toContain('src/greeting.test.ts');
+    // Both turns edited the same isolated worktree; the checkout changes only on apply.
+    await expect(readFile(join(repositoryPath, 'src', 'greeting.ts'), 'utf8')).rejects.toThrow();
+    await manager.applyChangesLocally(followUp.id);
     expect(await readFile(join(repositoryPath, 'src', 'greeting.ts'), 'utf8')).toBe('export const greeting = "Hello";\n');
     expect(await readFile(join(repositoryPath, 'src', 'greeting.test.ts'), 'utf8')).toBe('import { greeting } from "./greeting";\n');
     const worktrees = (await readdir(join(userDataPath, 'agent-workspaces')))
       .filter(entry => !entry.startsWith('disabled-hooks-'));
-    expect(worktrees).toHaveLength(0);
+    expect(worktrees).toHaveLength(1);
     expect(streamMock).toHaveBeenCalledTimes(2);
   });
 
@@ -401,9 +414,10 @@ describe('Agent repository scope', () => {
     expect(result.changedFiles).toEqual([]);
   });
 
-  it('allows starting an edit task even when the selected repository has uncommitted changes', async () => {
+  it('keeps an edit task read-only when the selected repository has uncommitted changes', async () => {
     await writeFile(join(repositoryPath, 'uncommitted.txt'), 'Keep this user edit out of the Agent branch.');
     const manager = new AgentWorkspaceManager(userDataPath);
+    let writeResult = '';
     streamMock.mockImplementation(async (
       _settings: ProviderSettings,
       _key: string,
@@ -412,25 +426,28 @@ describe('Agent repository scope', () => {
       _tools: readonly FunctionDeclaration[],
       executeTool: AgentToolExecutor,
     ) => {
-      await executeTool('write_file', { path: 'src/edited.ts', content: 'export const edited = true;\n' }, options.signal);
+      writeResult = await executeTool('write_file', { path: 'src/edited.ts', content: 'export const edited = true;\n' }, options.signal);
       options.onText('Edited the repository directly.');
       return undefined;
     });
 
     const result = await manager.runTask(await createTaskOptions());
-    expect(result.changedFiles).toEqual(expect.arrayContaining(['uncommitted.txt', 'src/edited.ts']));
+    expect(result.readOnlySnapshot).toBe(true);
+    expect(result.changedFiles).toEqual([]);
+    expect(JSON.parse(writeResult)).toMatchObject({ ok: false });
     expect(await readFile(join(repositoryPath, 'uncommitted.txt'), 'utf8')).toBe('Keep this user edit out of the Agent branch.');
-    expect(await readFile(join(repositoryPath, 'src', 'edited.ts'), 'utf8')).toBe('export const edited = true;\n');
+    await expect(readFile(join(repositoryPath, 'src', 'edited.ts'), 'utf8')).rejects.toThrow();
     const workspaces = await readdir(join(userDataPath, 'agent-workspaces'));
     expect(workspaces.filter(entry => !entry.startsWith('disabled-hooks-'))).toEqual([]);
   });
 
-  it('allows reading and follow-up editing on a dirty checkout without closing inspection', async () => {
+  it('keeps reading and follow-up tasks read-only on a dirty checkout, leaving local edits untouched', async () => {
     await writeFile(join(repositoryPath, 'README.md'), 'Local README edits are present.\n');
     await writeFile(join(repositoryPath, 'local-note.txt'), 'Untracked local work stays safe.');
     const manager = new AgentWorkspaceManager(userDataPath);
     let availableTools: string[] = [];
     let readResult = '';
+    let writeResult = '';
     streamMock.mockImplementation(async (
       _settings: ProviderSettings,
       _key: string,
@@ -444,7 +461,7 @@ describe('Agent repository scope', () => {
         readResult = await executeTool('read_file', { path: 'README.md' }, options.signal);
         options.onText('The repository contains a README and a local note.');
       } else {
-        await executeTool('write_file', { path: 'README.md', content: 'Updated README edits.\n' }, options.signal);
+        writeResult = await executeTool('write_file', { path: 'README.md', content: 'Updated README edits.\n' }, options.signal);
         options.onText('Updated the README.');
       }
       return undefined;
@@ -454,20 +471,22 @@ describe('Agent repository scope', () => {
     task.message = { role: 'user', content: task.task };
 
     const result = await manager.runTask(task);
-    expect(availableTools).toEqual(['list_files', 'read_file', 'write_file', 'delete_file', 'run_npm_script']);
+    expect(availableTools).toEqual(['list_files', 'read_file']);
     expect(JSON.parse(readResult)).toMatchObject({ ok: true, content: 'Local README edits are present.\n' });
-    expect(result.readOnlySnapshot).toBeUndefined();
+    expect(result.readOnlySnapshot).toBe(true);
 
     const followUp = await manager.runTask({
       ...task, turnId: 'user-turn-2', task: 'Update the README',
       message: { role: 'user', content: 'Update the README' },
     });
     expect(followUp.reply).toBe('Updated the README.');
-    expect(await readFile(join(repositoryPath, 'README.md'), 'utf8')).toBe('Updated README edits.\n');
+    expect(followUp.readOnlySnapshot).toBe(true);
+    expect(JSON.parse(writeResult)).toMatchObject({ ok: false });
+    expect(await readFile(join(repositoryPath, 'README.md'), 'utf8')).toBe('Local README edits are present.\n');
     expect(await readFile(join(repositoryPath, 'local-note.txt'), 'utf8')).toBe('Untracked local work stays safe.');
 
     await manager.discard(result.id);
-    expect(await readFile(join(repositoryPath, 'README.md'), 'utf8')).toBe('Updated README edits.\n');
+    expect(await readFile(join(repositoryPath, 'README.md'), 'utf8')).toBe('Local README edits are present.\n');
     expect(await readFile(join(repositoryPath, 'local-note.txt'), 'utf8')).toBe('Untracked local work stays safe.');
   });
 
@@ -492,7 +511,7 @@ describe('Agent repository scope', () => {
     const task = await createTaskOptions();
     const result = await manager.runTask(task);
 
-    expect(task.approveCommand).toHaveBeenCalledWith('test', 'source');
+    expect(task.approveCommand).toHaveBeenCalledWith('test', 'source', 'node -e "process.exit(1)"');
     expect(result.checks).toEqual([{
       script: 'test', status: 'declined', output: 'The user declined to run this npm script.',
     }]);

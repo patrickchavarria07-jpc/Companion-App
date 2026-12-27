@@ -109,12 +109,19 @@ class OfficePackage {
   async xml(path: string): Promise<XmlElement> {
     const entry = this.entries.get(path);
     if (!entry) throw new Error('Missing Office part.');
-    this.xmlBytes += entry.uncompressedSize;
-    if (entry.uncompressedSize > maxXmlBytes || this.xmlBytes > maxTotalXmlBytes) throw tooComplex();
+    if (entry.uncompressedSize > maxXmlBytes) throw tooComplex();
     const chunks: Buffer[] = [];
+    let readBytes = 0;
     const stream = await this.zip.openReadStreamPromise(entry);
-    for await (const chunk of stream) chunks.push(chunk);
-    return parseXml(Buffer.concat(chunks, entry.uncompressedSize));
+    // Enforce the cap on bytes actually produced while inflating, not only on the size declared
+    // in the archive header: a forged header must not be able to expand without bound in memory.
+    for await (const chunk of stream) {
+      readBytes += chunk.length;
+      this.xmlBytes += chunk.length;
+      if (readBytes > maxXmlBytes || this.xmlBytes > maxTotalXmlBytes) throw tooComplex();
+      chunks.push(chunk);
+    }
+    return parseXml(Buffer.concat(chunks));
   }
 
   async relationships(part: string): Promise<Relationship[]> {
