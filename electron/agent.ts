@@ -195,6 +195,16 @@ function blockedPath(relativePath: string): boolean {
   return relativePath.split(/[\\/]/).some(part => excludedDirectories.has(part.toLowerCase()));
 }
 
+/**
+ * True when a `git diff` patch creates, deletes, or changes a symbolic link. Git represents
+ * symlinks with mode 120000; applying such a patch would recreate a symlink with an arbitrary
+ * target, bypassing the symlink guards the file-editing tools enforce. Patch contents are
+ * untrusted (they come from the model-driven worktree), so they are inspected here before apply.
+ */
+export function patchCreatesSymlink(patch: string): boolean {
+  return /^(?:new|deleted) file mode 120000|^old mode 120000|^new mode 120000/m.test(patch);
+}
+
 function safeRelativePath(input: unknown): string {
   if (typeof input !== 'string' || !input.trim() || input.length > 1024 || input.includes('\0')) {
     throw new Error('Provide a short repository-relative path.');
@@ -323,6 +333,10 @@ async function runNpmScript(
     throw error;
   }
 
+  // On Windows, npm is a `.cmd` shim that only `cmd.exe` can launch, so the command line is built as a
+  // string. The allowlist above is the primary guard; the identifier check here is defense in depth so
+  // that widening the allowlist later can never let shell metacharacters reach `cmd.exe /c`.
+  if (!/^[a-z]+$/.test(script)) return report('blocked', 'This project check is not supported by Agent mode.');
   const command = process.platform === 'win32' ? 'cmd.exe' : 'npm';
   const args = process.platform === 'win32' ? ['/d', '/s', '/c', `npm run ${script}`] : ['run', script];
   try {
@@ -586,6 +600,9 @@ export class AgentWorkspaceManager {
       { maxBuffer: 50_000_000 },
     );
     if (!patch.trim()) throw new Error('There is no patch to apply from this Agent worktree.');
+    if (patchCreatesSymlink(patch)) {
+      throw new Error('Applying is blocked because the change includes a symbolic link.');
+    }
 
     const patchPath = join(this.workspacesDirectory, `apply-${randomUUID()}.patch`);
     await writeFile(patchPath, patch, { encoding: 'utf8', mode: 0o600, flag: 'wx' });

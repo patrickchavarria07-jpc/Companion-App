@@ -2,7 +2,7 @@ import { app } from 'electron';
 import { mkdir, readdir, readFile, rename, rm, writeFile } from 'node:fs/promises';
 import { createHash, randomUUID } from 'node:crypto';
 import { join } from 'node:path';
-import { isRecord, limits } from './validation';
+import { isExternalUrl, isRecord, limits } from './validation';
 import {
   conversationTitle, imageLimits, isConversationId, maxDocumentNameLength, maxTitleLength,
   type Attachment, type Conversation, type ConversationIndex, type ConversationSummary, type HistoryAttachment,
@@ -62,6 +62,7 @@ function parseMessage(value: unknown): StoredMessage | undefined {
     safeSources = [];
     for (const item of sources) {
       if (isRecord(item) && typeof item.url === 'string' && item.url.length <= 2048 &&
+          isExternalUrl(item.url) &&
           typeof item.title === 'string' && item.title.length <= 200) {
         safeSources.push({ url: item.url, title: item.title });
       }

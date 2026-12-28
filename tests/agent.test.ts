@@ -3,7 +3,7 @@ import { mkdtemp, mkdir, readFile, readdir, rm, symlink, writeFile } from 'node:
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
-import { AgentWorkspaceManager, resolveAgentRepository } from '../electron/agent';
+import { AgentWorkspaceManager, patchCreatesSymlink, resolveAgentRepository } from '../electron/agent';
 import {
   streamWithTools,
   type AgentToolExecutor,
@@ -58,6 +58,20 @@ beforeEach(async () => {
 
 afterEach(async () => {
   await rm(tempRoot, { recursive: true, force: true });
+});
+
+describe('patchCreatesSymlink', () => {
+  it('detects symlink creation, deletion, and mode changes in git patches', () => {
+    expect(patchCreatesSymlink('diff --git a/l b/l\nnew file mode 120000\nindex 0..1\n--- /dev/null\n+++ b/l\n@@ -0,0 +1 @@\n+/etc/passwd\n')).toBe(true);
+    expect(patchCreatesSymlink('diff --git a/l b/l\ndeleted file mode 120000\n')).toBe(true);
+    expect(patchCreatesSymlink('diff --git a/l b/l\nold mode 100644\nnew mode 120000\n')).toBe(true);
+    expect(patchCreatesSymlink('diff --git a/l b/l\nold mode 120000\nnew mode 100644\n')).toBe(true);
+  });
+
+  it('allows ordinary file edits', () => {
+    expect(patchCreatesSymlink('diff --git a/a.ts b/a.ts\nnew file mode 100644\n--- /dev/null\n+++ b/a.ts\n@@ -0,0 +1 @@\n+export const x = 1;\n')).toBe(false);
+    expect(patchCreatesSymlink('diff --git a/a.ts b/a.ts\n@@ -1 +1 @@\n-old 120000 text\n+new\n')).toBe(false);
+  });
 });
 
 describe('Agent repository scope', () => {
@@ -133,6 +147,37 @@ describe('Agent repository scope', () => {
     await manager.discard(result.id);
     expect(await readFile(join(repositoryPath, 'README.md'), 'utf8')).toBe('2\n# Original README\n');
     expect(await readFile(join(repositoryPath, 'src', 'agent-added.ts'), 'utf8')).toBe('export const fromAgent = true;\n');
+  });
+
+  it('refuses to apply a worktree change that plants a symbolic link in the selected checkout', async () => {
+    const manager = new AgentWorkspaceManager(userDataPath);
+    streamMock.mockImplementation(async (
+      _settings: ProviderSettings,
+      _key: string,
+      _messages: RequestMessage[],
+      options: StreamOptions,
+    ) => {
+      options.onText('Reviewed the repository.');
+      return undefined;
+    });
+    const task = await createTaskOptions();
+    task.task = 'Inspect the repository';
+    task.message = { role: 'user', content: task.task };
+    const result = await manager.runTask(task);
+
+    // Simulate an isolated worktree that contains a planted symlink. The checkout stays clean
+    // so the apply preconditions pass and the symlink guard is the check under test.
+    const worktreePath = join(userDataPath, 'agent-workspaces', 'planted-worktree');
+    git(repositoryPath, 'worktree', 'add', '--quiet', '--detach', worktreePath, 'HEAD');
+    await writeFile(join(worktreePath, 'src', 'ok.ts'), 'export const ok = true;\n');
+    await symlink('/etc/passwd', join(worktreePath, 'planted-link'));
+    const internal = manager as unknown as { workspaces: Map<string, { path: string }> };
+    internal.workspaces.get(result.id)!.path = worktreePath;
+
+    await expect(manager.applyChangesLocally(result.id)).rejects.toThrow('symbolic link');
+    await expect(readFile(join(repositoryPath, 'planted-link'), 'utf8')).rejects.toThrow();
+    await expect(readFile(join(repositoryPath, 'src', 'ok.ts'), 'utf8')).rejects.toThrow();
+    expect(git(repositoryPath, 'status', '--porcelain')).toBe('');
   });
 
   it('refreshes review and keeps local files intact when applying in direct-edit mode', async () => {

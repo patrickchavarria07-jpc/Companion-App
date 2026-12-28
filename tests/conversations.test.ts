@@ -214,6 +214,18 @@ describe('conversation store', () => {
 });
 
 describe('parseConversation', () => {
+  it('drops restored web sources whose URL is not http(s) or mailto', () => {
+    const parsed = parseConversation({
+      ...conversation(id1),
+      messages: [{ id: 'a', role: 'assistant', content: 'x', sources: [
+        { title: 'Javascript', url: 'javascript:alert(1)' },
+        { title: 'File', url: 'file:///etc/passwd' },
+        { title: 'Ok', url: 'https://example.com' },
+      ] }],
+    });
+    expect(parsed?.messages[0]).toMatchObject({ sources: [{ title: 'Ok', url: 'https://example.com' }] });
+  });
+
   it('normalizes untrusted conversations and drops malformed fields', () => {
     expect(parseConversation(null)).toBeUndefined();
     expect(parseConversation({ ...conversation(id1), version: 1 })).toBeUndefined();
