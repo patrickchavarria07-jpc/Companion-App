@@ -1214,12 +1214,15 @@ describe('App and SettingsView', () => {
     expect(container.querySelector('.confirm-bar')?.textContent).toContain('Agent PR #101 remains on GitHub');
   });
 
-  it('recovers from a dirty-checkout edit refusal with a fresh read-only inspection', async () => {
-    vi.mocked(buddyMock.agentTask).mockRejectedValueOnce(new Error('The selected repository has uncommitted changes.'));
-    vi.mocked(buddyMock.agentTask).mockResolvedValueOnce({
+  it('opens a read-only inspection directly when the checkout has uncommitted changes', async () => {
+    const readOnlyResult = {
       id: 'read-only-inspection', repositoryName: 'Companion-App', task: 'What is in the repo?',
       reply: 'The repository contains a README and source files.', summary: 'Repository overview.', branch: 'main',
-      changedFiles: [], diff: '', checks: [], readOnlySnapshot: true,
+      changedFiles: [], diff: '', checks: [], readOnlySnapshot: true as const,
+    };
+    vi.mocked(buddyMock.agentTask).mockResolvedValueOnce(readOnlyResult);
+    vi.mocked(buddyMock.agentTask).mockResolvedValueOnce({
+      ...readOnlyResult, task: 'Summarize the README', reply: 'The README explains the project.', summary: 'README summary.',
     });
     await renderOpenedApp();
     await act(async () => {
@@ -1229,20 +1232,11 @@ describe('App and SettingsView', () => {
     await act(async () => container.querySelector<HTMLButtonElement>('.agent-repository')!.click());
     await flush();
     const textarea = container.querySelector<HTMLTextAreaElement>('textarea[aria-label="Your message"]')!;
-    await act(async () => { setInputValue(textarea, 'Add a README section'); });
-    await act(async () => { container.querySelector<HTMLButtonElement>('.composer button[type="submit"]')!.click(); });
-    await flush();
-
-    expect(container.querySelector('.agent-conversation .message.assistant')?.textContent).toContain('uncommitted changes');
-    expect(container.querySelector('.composer button[type="submit"]')?.textContent).toContain('Run task');
-    expect(container.querySelector('button[aria-label="Retry Agent task"]')).toBeNull();
-
     await act(async () => { setInputValue(textarea, 'What is in the repo?'); });
     await act(async () => { container.querySelector<HTMLButtonElement>('.composer button[type="submit"]')!.click(); });
     await flush();
 
-    expect(buddyMock.agentTask).toHaveBeenCalledTimes(2);
-    expect(vi.mocked(buddyMock.agentTask).mock.calls[0][0]).not.toBe(vi.mocked(buddyMock.agentTask).mock.calls[1][0]);
+    expect(container.querySelector('.agent-conversation .message.assistant')?.textContent).toContain('uncommitted local edits');
     expect(container.querySelector('.agent-branch')?.textContent).toContain('Read-only checkout');
     expect(container.querySelector('.agent-worktree-note')?.textContent).toContain('including uncommitted local edits');
     expect(container.querySelector('.agent-review-details summary small')?.textContent).toContain('no Agent changes');
@@ -1250,6 +1244,16 @@ describe('App and SettingsView', () => {
     expect([...container.querySelectorAll<HTMLButtonElement>('.agent-actions button')]
       .some(button => button.textContent === 'Apply changes locally' || button.textContent === 'Create PR')).toBe(false);
     expect(textarea.placeholder).toContain('read-only follow-up');
+    // A completed inspection can be retried; it simply runs read-only again.
+    expect(container.querySelector('button[aria-label="Retry Agent task"]')).not.toBeNull();
+
+    await act(async () => { setInputValue(textarea, 'Summarize the README'); });
+    await act(async () => { container.querySelector<HTMLButtonElement>('.composer button[type="submit"]')!.click(); });
+    await flush();
+
+    expect(buddyMock.agentTask).toHaveBeenCalledTimes(2);
+    expect(vi.mocked(buddyMock.agentTask).mock.calls[1][0]).toBe('read-only-inspection');
+    expect(container.querySelectorAll('.agent-conversation .message.assistant')).toHaveLength(2);
 
     await act(async () => { container.querySelector<HTMLButtonElement>('.agent-actions button')!.click(); });
     await flush();
@@ -1264,7 +1268,7 @@ describe('App and SettingsView', () => {
     await act(async () => { container.querySelector<HTMLButtonElement>('.composer button[type="submit"]')!.click(); });
     await flush();
     expect(buddyMock.agentTask).toHaveBeenCalledTimes(3);
-    expect(vi.mocked(buddyMock.agentTask).mock.calls[2][0]).not.toBe(vi.mocked(buddyMock.agentTask).mock.calls[1][0]);
+    expect(vi.mocked(buddyMock.agentTask).mock.calls[2][0]).not.toBe('read-only-inspection');
     expect(container.querySelector('.agent-context-note')).toBeTruthy();
   });
 
