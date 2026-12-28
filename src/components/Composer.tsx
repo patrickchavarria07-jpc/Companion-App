@@ -237,7 +237,7 @@ export function Composer(props: {
         {agentMode && (
           <div className="agent-scope-note">
             {!agentWorkspaceActive
-              ? 'Only this repository is in scope. Relevant code and approved check output may be sent to your selected model; running checks requires approval.'
+              ? 'Only this repository is in scope. Relevant code and approved check output may be sent to your selected model; running checks requires approval. Agent mode needs a model that supports tools (function calling).'
               : agentWorkspaceAppliedLocally
                 ? 'The changes are applied to your checkout. Read-only Agent questions remain available; commit or stash the edits, then discard this workspace before another Agent edit.'
                 : agentWorkspaceReadOnlySnapshot

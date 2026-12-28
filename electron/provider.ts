@@ -716,6 +716,41 @@ export async function streamReply(
   }
 }
 
+/**
+ * Retries once without tool declarations when a provider refuses the tool schema.
+ *
+ * Agent mode is useless without repository access, so the retry exists only to explain that: the model
+ * is told not to call tools and not to claim it read or changed anything. A fallback that still emits
+ * tool calls, or no text at all, is turned into an actionable error instead of a silent empty reply.
+ */
+async function streamWithoutTools(
+  settings: ProviderSettings, key: string, messages: RequestMessage[], options: StreamOptions,
+): Promise<Usage | undefined> {
+  const systemPrompt = [
+    settings.systemPrompt,
+    'The repository tools are unavailable because the selected model or provider does not support function calling. Do not call tools and do not claim to have inspected, changed, or verified any file. Tell the user that Agent mode needs a tool-capable model, answer only from the conversation, and keep it brief.',
+  ].filter(Boolean).join('\n\n');
+  const unsupported = () => new Error('The selected model or provider does not support the tool calls Agent mode needs. Choose a model with function calling (for example Gemini or a tool-capable Ollama, Groq, OpenRouter, or OpenAI-compatible model) and try again.');
+  let emitted = false;
+  let result: Awaited<ReturnType<typeof streamOnce>>;
+  try {
+    result = await streamOnce({ ...settings, systemPrompt }, key, messages, {
+      ...options,
+      onText: text => {
+        if (!text) return;
+        emitted = true;
+        options.onText(text);
+      },
+    }, false);
+  } catch (error) {
+    // A model that answers the retry with nothing has told us nothing useful; name the real cause.
+    if (!emitted && error instanceof Error && /returned no text/i.test(error.message)) throw unsupported();
+    throw error;
+  }
+  if (!emitted) throw unsupported();
+  return result.usage;
+}
+
 export async function streamWithTools(
   settings: ProviderSettings,
   key: string,
@@ -729,13 +764,34 @@ export async function streamWithTools(
   let history = messages;
   let usage: Usage | undefined;
   let callCount = 0;
+  let executedCalls = 0;
+  let emittedText = false;
+  // Tracked separately from the caller's callback so the fallback cannot replay text already shown.
+  const tracked: StreamOptions = {
+    ...options,
+    onText: text => {
+      if (!text) return;
+      emittedText = true;
+      options.onText(text);
+    },
+  };
   const maxRounds = 12;
   const maxToolCalls = 24;
   const maxResultCharacters = 24_000;
 
   for (let round = 0; round < maxRounds; round++) {
     options.signal.throwIfAborted();
-    const result = await streamOnce(settings, key, history, options, tools);
+    let result: Awaited<ReturnType<typeof streamOnce>>;
+    try {
+      result = await streamOnce(settings, key, history, tracked, tools);
+    } catch (error) {
+      // Only fall back on the first round, before any tool ran or any text reached the reader, so a
+      // later rejection cannot turn work already reported into a contradictory plain answer.
+      if (round === 0 && executedCalls === 0 && !emittedText && isToolRejection(error)) {
+        return await streamWithoutTools(settings, key, messages, options);
+      }
+      throw error;
+    }
     usage = result.usage ?? usage;
     if (!result.toolCalls.length) return usage;
     if (callCount + result.toolCalls.length > maxToolCalls || round === maxRounds - 1) {
@@ -751,6 +807,7 @@ export async function streamWithTools(
         responses.push(JSON.stringify({ ok: false, error: 'Tool arguments must be a JSON object.' }));
         continue;
       }
+      executedCalls++;
       try {
         const response = await executeTool(call.name, args, options.signal);
         responses.push(response.length > maxResultCharacters

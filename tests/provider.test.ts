@@ -570,6 +570,85 @@ describe('streamWithTools', () => {
   });
 });
 
+describe('streamWithTools without provider tool support', () => {
+  const tool = {
+    name: 'read_file', description: 'Read a repository file.',
+    parameters: { type: 'object', properties: { path: { type: 'string' } }, required: ['path'] },
+  };
+  const toolRejection = () => new Response(
+    JSON.stringify({ error: { message: 'tools are not supported for this model' } }),
+    { status: 400, headers: { 'content-type': 'application/json' } },
+  );
+
+  it('retries once without tool declarations and explains that repository access is unavailable', async () => {
+    let calls = 0;
+    const fetchMock = mockFetch(() => {
+      calls++;
+      if (calls === 1) return toolRejection();
+      return streamOf([
+        openAiChunk('Repository tools are unavailable with this model, so I could not read any files.', 'stop'),
+        'data: [DONE]\n\n',
+      ]);
+    });
+    const execute = vi.fn(async () => JSON.stringify({ ok: true, content: 'unused' }));
+    let text = '';
+    await streamWithTools(settings('groq'), key, messages, {
+      signal: new AbortController().signal,
+      onText: chunk => { text += chunk; },
+    }, [tool], execute);
+
+    expect(text).toContain('Repository tools are unavailable');
+    expect(execute).not.toHaveBeenCalled();
+    expect(fetchMock).toHaveBeenCalledTimes(2);
+    const first = JSON.parse(String(fetchMock.mock.calls[0][1].body)) as { tools?: unknown };
+    const second = JSON.parse(String(fetchMock.mock.calls[1][1].body)) as { tools?: unknown; messages: { role: string; content: string }[] };
+    expect(first.tools).toBeDefined();
+    expect(second.tools).toBeUndefined();
+    expect(second.messages[0].content).toContain('tool-capable model');
+  });
+
+  it('reports an actionable error when the tool-free retry produces no text', async () => {
+    let calls = 0;
+    mockFetch(() => {
+      calls++;
+      if (calls === 1) return toolRejection();
+      return streamOf([openAiChunk('', 'stop'), 'data: [DONE]\n\n']);
+    });
+    const execute = vi.fn(async () => JSON.stringify({ ok: true }));
+
+    await expect(streamWithTools(settings('groq'), key, messages, {
+      signal: new AbortController().signal,
+      onText: () => {},
+    }, [tool], execute)).rejects.toThrow('does not support the tool calls Agent mode needs');
+    expect(execute).not.toHaveBeenCalled();
+  });
+
+  it('does not fall back after a tool already ran', async () => {
+    let calls = 0;
+    mockFetch(() => {
+      calls++;
+      if (calls === 1) {
+        const requestTool = {
+          choices: [{ delta: { tool_calls: [{
+            index: 0, id: 'call-1', type: 'function',
+            function: { name: 'read_file', arguments: '{"path":"src/example.ts"}' },
+          }] }, finish_reason: 'tool_calls' }],
+        };
+        return streamOf(['data: ' + JSON.stringify(requestTool) + '\n\n', 'data: [DONE]\n\n']);
+      }
+      return toolRejection();
+    });
+    const execute = vi.fn(async () => JSON.stringify({ ok: true, content: 'export const answer = 42;' }));
+
+    await expect(streamWithTools(settings('groq'), key, messages, {
+      signal: new AbortController().signal,
+      onText: () => {},
+    }, [tool], execute)).rejects.toThrow('tools are not supported');
+    expect(execute).toHaveBeenCalledTimes(1);
+    expect(calls).toBe(2);
+  });
+});
+
 describe('usage reporting', () => {
   it('reports OpenAI token usage from the final packet', async () => {
     const payload = openAiChunk('Hello', 'stop') +

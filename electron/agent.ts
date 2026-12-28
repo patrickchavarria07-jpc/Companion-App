@@ -123,7 +123,7 @@ function conciseSummary(reply: string): string {
 
 export type AgentProgressHandler = (id: string, status: string) => void;
 export type AgentTextHandler = (text: string) => void;
-export type AgentCommandApproval = (script: string, repositoryName: string) => Promise<boolean>;
+export type AgentCommandApproval = (script: string, repositoryName: string, lifecycleHooks: string[]) => Promise<boolean>;
 
 type AgentConversationMessage = RequestMessage & { role: 'user' | 'assistant' };
 
@@ -187,8 +187,12 @@ function sensitivePath(relativePath: string): boolean {
   const base = parts.at(-1) ?? '';
   if (parts.some(part => ['.ssh', '.aws', '.azure', '.gnupg'].includes(part))) return true;
   if (base === '.env' || (base.startsWith('.env.') && base !== '.env.example' && base !== '.env.sample')) return true;
-  if (['.npmrc', '.netrc', 'credentials.json', 'secrets.json', 'id_rsa', 'id_ed25519'].includes(base)) return true;
-  return ['.pem', '.key', '.p12', '.pfx', '.keystore'].includes(extname(base));
+  if ([
+    '.npmrc', '.netrc', '.git-credentials', '.envrc', '.htpasswd', 'credentials', 'credentials.json',
+    'secrets.json', 'google-services.json', 'id_rsa', 'id_dsa', 'id_ecdsa', 'id_ed25519',
+  ].includes(base)) return true;
+  if (/^id_(?:rsa|dsa|ecdsa|ed25519)_sk$/.test(base)) return true;
+  return ['.pem', '.key', '.p12', '.pfx', '.keystore', '.jks', '.kdbx', '.ovpn'].includes(extname(base));
 }
 
 function blockedPath(relativePath: string): boolean {
@@ -319,9 +323,13 @@ async function runNpmScript(
     }
   }
 
+  // `npm run <script>` also executes `pre<script>` / `post<script>`, so the user is told about every
+  // command that will run rather than only the one the model named.
+  const lifecycleHooks = [`pre${script}`, `post${script}`]
+    .filter(name => typeof packageJson.scripts?.[name] === 'string');
   let approved: boolean;
   try {
-    approved = await approve(script, workspace.repository.name);
+    approved = await approve(script, workspace.repository.name, lifecycleHooks);
   } catch {
     return report('blocked', 'Agila could not ask for permission to run this project check.');
   }
@@ -339,6 +347,7 @@ async function runNpmScript(
   if (!/^[a-z]+$/.test(script)) return report('blocked', 'This project check is not supported by Agent mode.');
   const command = process.platform === 'win32' ? 'cmd.exe' : 'npm';
   const args = process.platform === 'win32' ? ['/d', '/s', '/c', `npm run ${script}`] : ['run', script];
+  const hookNote = lifecycleHooks.length ? `Lifecycle hooks run by this check: ${lifecycleHooks.join(', ')}.\n\n` : '';
   try {
     const result = await execText(command, args, workspace.path, {
       signal,
@@ -351,13 +360,13 @@ async function runNpmScript(
         npm_config_cache: join(dirname(workspace.path), 'npm-cache'),
       },
     });
-    return report('passed', result.stdout + result.stderr);
+    return report('passed', hookNote + result.stdout + result.stderr);
   } catch (error) {
     if (signal.aborted) {
       report('cancelled', 'The task was cancelled while the project check was running.');
       throw error;
     }
-    return report('failed', error instanceof Error ? error.message : 'The npm script failed.');
+    return report('failed', hookNote + (error instanceof Error ? error.message : 'The npm script failed.'));
   }
 }
 
@@ -372,6 +381,17 @@ function toolStatus(name: string): string {
   }
 }
 
+/**
+ * Every GitHub CLI call runs without an interactive prompt, so a missing login fails instead of hanging.
+ * Built per call so a PATH or token change made after startup is respected.
+ */
+const githubCliEnv = (): NodeJS.ProcessEnv => ({ ...process.env, GH_PROMPT_DISABLED: '1', GIT_TERMINAL_PROMPT: '0' });
+
+/** True for an https or ssh remote on github.com, the only host the publishing flow supports. */
+function isGitHubRemote(remote: string): boolean {
+  return /^(?:https:\/\/github\.com\/|ssh:\/\/git@github\.com\/|git@github\.com:)[^\s?#]+$/i.test(remote.trim());
+}
+
 function prTitle(task: string): string {
   const firstLine = task.split(/\r?\n/, 1)[0].replace(/\s+/g, ' ').trim();
   const title = firstLine.length > 90 ? firstLine.slice(0, 87) + '…' : firstLine;
@@ -382,9 +402,10 @@ export async function resolveAgentRepository(selectedPath: string): Promise<Agen
   const canonicalPath = await realpath(selectedPath);
   const info = await stat(canonicalPath);
   if (!info.isDirectory()) throw new Error('Choose a Git repository folder.');
-  const { stdout: rootOutput } = await execText('git', ['rev-parse', '--show-toplevel'], canonicalPath);
+  const localEnv: NodeJS.ProcessEnv = { ...process.env, GIT_TERMINAL_PROMPT: '0' };
+  const { stdout: rootOutput } = await execText('git', ['rev-parse', '--show-toplevel'], canonicalPath, { env: localEnv });
   const root = await realpath(rootOutput.trim());
-  const { stdout: branchOutput } = await execText('git', ['branch', '--show-current'], root);
+  const { stdout: branchOutput } = await execText('git', ['branch', '--show-current'], root, { env: localEnv });
   const branch = branchOutput.trim() || '(detached HEAD)';
   return { name: basename(root), path: root, branch };
 }
@@ -402,7 +423,7 @@ export class AgentWorkspaceManager {
   private git(args: string[], cwd: string, options: { signal?: AbortSignal; timeout?: number; maxBuffer?: number; env?: NodeJS.ProcessEnv } = {}) {
     return execText('git', ['-c', `core.hooksPath=${this.disabledHooksDirectory}`, '-c', 'core.fsmonitor=false', ...args], cwd, {
       ...options,
-      env: { ...process.env, ...options.env, GIT_LFS_SKIP_SMUDGE: '1' },
+      env: { ...process.env, ...options.env, GIT_LFS_SKIP_SMUDGE: '1', GIT_TERMINAL_PROMPT: '0', GH_PROMPT_DISABLED: '1' },
     });
   }
 
@@ -594,11 +615,7 @@ export class AgentWorkspaceManager {
       throw new Error('The selected repository has uncommitted changes. Commit or stash them before applying; no Agent changes were copied.');
     }
 
-    const { stdout: patch } = await this.git(
-      ['diff', '--binary', '--no-ext-diff', '--no-textconv', workspace.baseCommit, '--'],
-      workspace.path,
-      { maxBuffer: 50_000_000 },
-    );
+    const patch = await this.worktreePatch(workspace, 50_000_000);
     if (!patch.trim()) throw new Error('There is no patch to apply from this Agent worktree.');
     if (patchCreatesSymlink(patch)) {
       throw new Error('Applying is blocked because the change includes a symbolic link.');
@@ -625,6 +642,14 @@ export class AgentWorkspaceManager {
     if (!workspace.changedFiles.length) throw new Error('There are no changes to publish. Ask the agent to make a change first.');
     const sensitive = workspace.changedFiles.find(sensitivePath);
     if (sensitive) throw new Error('Publishing is blocked because the change includes a sensitive file path.');
+    const workflow = workspace.changedFiles.find(file => /^\.github\/workflows\//i.test(file));
+    if (workflow) {
+      throw new Error(`Publishing is blocked because the change includes the GitHub Actions workflow ${workflow}. A pushed workflow file can run with repository permissions, so review it and push it yourself.`);
+    }
+    // Everything that can fail is checked before the commit, so a failed publish never leaves a stray
+    // commit behind in the selected checkout.
+    await this.requireGitHubOrigin(workspace);
+    await execText('gh', ['auth', 'status'], workspace.path, { timeout: 30_000, env: githubCliEnv() });
 
     const title = prTitle(workspace.task);
     const { stdout: status } = await this.git(['status', '--porcelain=v1', '--untracked-files=all'], workspace.path);
@@ -643,7 +668,6 @@ export class AgentWorkspaceManager {
       workspace.committed = true;
     }
 
-    await execText('gh', ['auth', 'status'], workspace.path, { timeout: 30_000 });
     await this.git(['push', '--set-upstream', 'origin', workspace.branch], workspace.path, { timeout: 120_000 });
     const body = [
       '## Summary',
@@ -662,7 +686,7 @@ export class AgentWorkspaceManager {
       '',
       'Created from Agila Agent mode.',
     ].join('\n').slice(0, 12_000);
-    const { stdout } = await execText('gh', ['pr', 'create', '--title', title, '--body', body], workspace.path, { timeout: 120_000 });
+    const { stdout } = await execText('gh', ['pr', 'create', '--title', title, '--body', body], workspace.path, { timeout: 120_000, env: githubCliEnv() });
     const url = stdout.trim().split(/\r?\n/).find(line => /^https:\/\/github\.com\/.+\/pull\/\d+\/?$/.test(line.trim()))?.trim();
     const number = url ? Number(url.match(/\/pull\/(\d+)/)?.[1]) : NaN;
     if (!url || !Number.isSafeInteger(number) || number < 1) throw new Error('GitHub CLI created a pull request but did not return a recognizable URL. Check your repository in GitHub.');
@@ -674,7 +698,7 @@ export class AgentWorkspaceManager {
     const workspace = this.requireWorkspace(id);
     if (!workspace.pullRequest) throw new Error('Create a pull request before merging.');
     if (workspace.merged) return;
-    await execText('gh', ['pr', 'merge', String(workspace.pullRequest.number), '--squash'], workspace.path, { timeout: 120_000 });
+    await execText('gh', ['pr', 'merge', String(workspace.pullRequest.number), '--squash'], workspace.path, { timeout: 120_000, env: githubCliEnv() });
     workspace.merged = true;
   }
 
@@ -713,6 +737,14 @@ export class AgentWorkspaceManager {
       const canonicalStart = await realpath(start);
       if (!isWithin(workspace.path, canonicalStart)) throw new Error('Symbolic links outside the selected repository are not accessible.');
       if (!(await stat(canonicalStart)).isDirectory()) throw new Error('That path is not a directory.');
+      const visible = await this.gitVisiblePaths(workspace.path);
+      const visibleDirectories = new Set<string>();
+      if (visible) {
+        for (const file of visible) {
+          const parts = file.split('/');
+          for (let index = 1; index < parts.length; index++) visibleDirectories.add(parts.slice(0, index).join('/'));
+        }
+      }
       const files: { path: string; bytes: number }[] = [];
       const visit = async (folder: string, depth: number) => {
         if (depth > 9 || files.length >= maxListedFiles) return;
@@ -723,8 +755,11 @@ export class AgentWorkspaceManager {
           const child = join(folder, entry.name);
           const rel = relative(workspace.path, child).split(sep).join('/');
           if (blockedPath(rel) || sensitivePath(rel)) continue;
-          if (entry.isDirectory()) await visit(child, depth + 1);
-          else if (entry.isFile()) {
+          if (entry.isDirectory()) {
+            if (visible && !visibleDirectories.has(rel)) continue;
+            await visit(child, depth + 1);
+          } else if (entry.isFile()) {
+            if (visible && !visible.has(rel)) continue;
             const info = await stat(child);
             files.push({ path: rel, bytes: info.size });
             if (files.length >= maxListedFiles) return;
@@ -736,6 +771,9 @@ export class AgentWorkspaceManager {
     }
     if (name === 'read_file') {
       const { path, relativePath } = await resolveExistingFile(workspace.path, args.path);
+      if (await this.ignoredPath(workspace.path, relativePath)) {
+        throw new Error('This file is excluded by .gitignore and is not backed by Git. Commit it first if the Agent should read it.');
+      }
       const info = await stat(path);
       if (info.size > maxFileBytes) throw new Error('That file is too large for Agent mode to read.');
       const buffer = await readFile(path);
@@ -750,6 +788,9 @@ export class AgentWorkspaceManager {
     }
     if (name === 'write_file') {
       const { path, relativePath } = await resolveWritableFile(workspace.path, args.path);
+      if (await this.ignoredPath(workspace.path, relativePath)) {
+        throw new Error('This path is excluded by .gitignore, so the change could not be reviewed or applied. Choose a tracked path.');
+      }
       if (typeof args.content !== 'string') throw new Error('File content must be text.');
       const expected = Buffer.from(args.content, 'utf8');
       if (expected.byteLength > maxWriteBytes) throw new Error('The file is too large for a single Agent edit.');
@@ -764,6 +805,9 @@ export class AgentWorkspaceManager {
     }
     if (name === 'delete_file') {
       const { path, relativePath } = await resolveExistingFile(workspace.path, args.path);
+      if (await this.ignoredPath(workspace.path, relativePath)) {
+        throw new Error('This path is excluded by .gitignore and is not tracked, so deleting it could not be reviewed. Delete it yourself if needed.');
+      }
       await unlink(path);
       try {
         await lstat(path);
@@ -777,13 +821,87 @@ export class AgentWorkspaceManager {
     return jsonResult({ ok: false, error: 'Unknown agent tool.' });
   }
 
+  /** Refuses to publish to a remote that is not github.com; the PR flow only supports GitHub. */
+  private async requireGitHubOrigin(workspace: AgentWorkspace): Promise<void> {
+    let remote: string;
+    try {
+      remote = (await this.git(['remote', 'get-url', 'origin'], workspace.path)).stdout.trim();
+    } catch {
+      throw new Error('This repository has no origin remote, so there is nowhere to publish. Add one that points at GitHub, or apply the change locally.');
+    }
+    if (!isGitHubRemote(remote)) {
+      throw new Error('This repository’s origin is not a github.com remote. Agila publishes pull requests only to GitHub; apply the change locally and push it yourself.');
+    }
+  }
+
+  /**
+   * Paths Git would show: tracked files plus untracked files that no ignore rule excludes.
+   * Agent tools use this so build output, local caches, and untracked secrets that happen to have
+   * ordinary names are neither listed nor sent to the model. Returns undefined when Git cannot
+   * answer (for example after the checkout was moved), and then only the fixed blocklists apply.
+   */
+  private async gitVisiblePaths(root: string): Promise<Set<string> | undefined> {
+    try {
+      const { stdout } = await this.git(['ls-files', '-z', '--cached', '--others', '--exclude-standard'], root, { maxBuffer: 8_000_000 });
+      return new Set(stdout.split('\0').filter(Boolean));
+    } catch {
+      return undefined;
+    }
+  }
+
+  /** True when an ignore file excludes the path and Git does not track it. */
+  private async ignoredPath(root: string, relativePath: string): Promise<boolean> {
+    try {
+      await this.git(['check-ignore', '-q', '--', relativePath], root);
+    } catch {
+      return false;
+    }
+    try {
+      await this.git(['ls-files', '--error-unmatch', '--', relativePath], root);
+      return false;
+    } catch {
+      return true;
+    }
+  }
+
+  /**
+   * Runs a Git command against a scratch index seeded from the workspace base commit.
+   *
+   * `git diff` only reports untracked files through an intent-to-add entry, so a review or patch needs
+   * `add -N`. Pointing `GIT_INDEX_FILE` at a throwaway file keeps that bookkeeping out of the user's own
+   * index, which the previous implementation silently polluted with intent-to-add entries.
+   */
+  private async withScratchIndex<T>(workspace: AgentWorkspace, work: (env: NodeJS.ProcessEnv) => Promise<T>): Promise<T> {
+    const indexPath = join(this.workspacesDirectory, `review-index-${randomUUID()}`);
+    const env = { GIT_INDEX_FILE: indexPath };
+    try {
+      await mkdir(this.workspacesDirectory, { recursive: true });
+      await this.git(['read-tree', workspace.baseCommit], workspace.path, { env });
+      await this.git(['add', '-N', '--', '.'], workspace.path, { env }).catch(() => {});
+      return await work(env);
+    } finally {
+      await rm(indexPath, { force: true }).catch(() => {});
+      await rm(`${indexPath}.lock`, { force: true }).catch(() => {});
+    }
+  }
+
+  /** Binary-safe patch of everything in the workspace that differs from the base commit. */
+  private worktreePatch(workspace: AgentWorkspace, maxBuffer: number): Promise<string> {
+    return this.withScratchIndex(workspace, async env => (await this.git(
+      ['diff', '--binary', '--no-ext-diff', '--no-textconv', '--'],
+      workspace.path,
+      { env, maxBuffer },
+    )).stdout);
+  }
+
   private async refreshReview(workspace: AgentWorkspace): Promise<void> {
-    await this.git(['add', '-N', '--', '.'], workspace.path).catch(() => {});
-    const { stdout: status } = await this.git(['status', '--porcelain=v1', '--untracked-files=all'], workspace.path);
-    workspace.changedFiles = status.split(/\r?\n/).filter(Boolean).map(line => line.slice(3)).slice(0, maxListedFiles);
-    const { stdout: diff } = await this.git(['diff', '--no-ext-diff', '--no-textconv', '--unified=3', '--'], workspace.path, { maxBuffer: 2_000_000 });
-    workspace.diffFingerprint = createHash('sha256').update(status).update('\0').update(diff).digest('hex');
-    workspace.diff = diff.length > maxDiffCharacters ? diff.slice(0, maxDiffCharacters) + '\n[Diff truncated in preview.]' : diff;
+    await this.withScratchIndex(workspace, async env => {
+      const { stdout: status } = await this.git(['status', '--porcelain=v1', '--untracked-files=all'], workspace.path, { env });
+      workspace.changedFiles = status.split(/\r?\n/).filter(Boolean).map(line => line.slice(3)).slice(0, maxListedFiles);
+      const { stdout: diff } = await this.git(['diff', '--no-ext-diff', '--no-textconv', '--unified=3', '--'], workspace.path, { env, maxBuffer: 2_000_000 });
+      workspace.diffFingerprint = createHash('sha256').update(status).update('\0').update(diff).digest('hex');
+      workspace.diff = diff.length > maxDiffCharacters ? diff.slice(0, maxDiffCharacters) + '\n[Diff truncated in preview.]' : diff;
+    });
   }
 
   private toResult(workspace: AgentWorkspace): AgentTaskResult {
