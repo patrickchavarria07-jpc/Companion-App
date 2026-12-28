@@ -617,7 +617,7 @@ describe('App and SettingsView', () => {
 
   it('shows the Agila identity, simplified welcome, and reply label', async () => {
     await renderOpenedApp();
-    expect(container.querySelector('.identity h1')?.textContent).toBe('Agila');
+    expect(container.querySelector('.identity h1')?.textContent).toMatch(/^Agila v\d+\.\d+\.\d+$/);
     expect(container.querySelector('.identity h1')?.getAttribute('title')).toBe('Always-on Guide, Insight & Logical Assistant');
     expect(container.querySelector('.welcome h2')?.textContent).toBe('What’s on your mind?');
     expect(container.querySelector('.welcome .tagline')).toBeNull();
@@ -954,7 +954,7 @@ describe('App and SettingsView', () => {
       model: 'qwen2.5-7b-instruct',
       customBaseUrl: 'http://127.0.0.1:1234/v1',
     }));
-    expect(container.querySelector('.identity span')?.textContent).toBe('OpenAI-compatible · qwen2.5-7b-instruct');
+    expect(container.querySelector('.identity > span')?.textContent).toBe('OpenAI-compatible · qwen2.5-7b-instruct');
   });
 
   it('downscales dropped images in the renderer and shows them above the composer until sent', async () => {
@@ -1176,7 +1176,7 @@ describe('App and SettingsView', () => {
     expect(container.querySelector('.agent-check pre')?.textContent).toContain('Found no type errors.');
     expect(container.querySelector<HTMLButtonElement>('.agent-repository')?.disabled).toBe(false);
     expect(container.querySelector<HTMLButtonElement>('.agent-repository')?.getAttribute('aria-label')).toContain('Switch repository');
-    expect(container.querySelector('.identity span')?.textContent).toContain(makeSettings().model);
+    expect(container.querySelector('.identity > span')?.textContent).toContain(makeSettings().model);
     expect(textarea.readOnly).toBe(false);
     const continueButton = () => [...container.querySelectorAll<HTMLButtonElement>('button')]
       .find(button => button.textContent === 'Continue task')!;
