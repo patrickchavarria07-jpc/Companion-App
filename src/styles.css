@@ -249,6 +249,7 @@ button:focus-visible, input:focus-visible, textarea:focus-visible, select:focus-
 .bar-bot .bot { transform: scale(.65); margin-inline: -5px; }
 .identity { flex: 1; min-width: 0; }
 .identity h1 { font-size: 15px; margin: 0 0 2px; }
+.app-version { color: var(--muted); font-size: 11px; font-weight: 400; margin-left: 4px; }
 .identity span { display: block; color: var(--muted); font-size: 11px; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 .icon, .primary, .secondary, .danger-btn {
   border: 1px solid transparent; border-radius: 9px; color: inherit; background: transparent;
