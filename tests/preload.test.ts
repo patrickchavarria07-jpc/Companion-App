@@ -67,6 +67,10 @@ describe('Agent streaming preload bridge', () => {
     expect(invoke).toHaveBeenLastCalledWith('buddy:chooseAgentRepository', 'workspace-1');
     await buddy.agentApplyLocally('workspace-1');
     expect(invoke).toHaveBeenLastCalledWith('buddy:agentApplyLocally', 'workspace-1');
+    await buddy.agentRevertFile('workspace-1', 'src/one.ts');
+    expect(invoke).toHaveBeenLastCalledWith('buddy:agentRevertFile', 'workspace-1', 'src/one.ts');
+    await buddy.agentRefreshPullRequest('workspace-1');
+    expect(invoke).toHaveBeenLastCalledWith('buddy:agentRefreshPullRequest', 'workspace-1');
   });
 });
 

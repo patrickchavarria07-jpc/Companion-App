@@ -30,6 +30,8 @@ Agila (Always-on Guide, Insight & Logical Assistant, formerly Research Buddy) is
 | `electron/pdf-process.ts`, `pdf-worker.ts`, `pdf.ts` | Parse PDFs with `pdf.js`, packed CMaps, and span-gap reconstruction. |
 | `electron/office-worker.ts`, `office.ts` | Extract readable Word, Excel, and PowerPoint content from bounded Office XML parts. Package relationships resolve to entries in the attached file. |
 | `electron/provider.ts`, `stream.ts` | Build provider requests (including Gemini's native `audio/webm` inlineData and any OpenAI-compatible base URL via `customEndpoint`), stream bounded SSE/NDJSON replies, unwrap array/object errors, map status codes, and enforce a two-minute idle timeout. |
+| `electron/agent.ts` | Agent mode: resolves the selected checkout, runs every editing task in an isolated `git worktree`, enforces the file/exec tool surface, prepares the review, and applies or publishes the reviewed diff. Described in [Agent mode](#agent-mode). |
+| `electron/github.ts` | GitHub CLI helpers shared by the repository picker and Agent publishing: remote detection and `gh` invocation without interactive prompts. |
 | `electron/web-search.ts` | Queries Tavily with bounded excerpts, contextualizing short follow-ups and condensing >400-char prompts. |
 | `electron/settings.ts` | Serialized atomic reads/writes of `settings.json` in userData, encrypting provider and Tavily API keys with `safeStorage` and surfacing recovery notices when corrupt files are reset. Saved system prompts (`SavedPrompt`, global across providers, ≤ 20) are validated here. `composeSystemPrompt` (shared) builds the effective prompt: the built-in `defaultPrompt` followed by the active prompt's text, or that text alone when `replace` is set. Legacy per-provider `systemPrompt` values are migrated once to `replace` prompts. |
 | `electron/conversations.ts` | Conversation store in `userData/conversations/`: one `c-<id>.json` per conversation plus an `index.json` of summaries (rebuilt from the files if missing or corrupt). Serialized atomic writes, untrusted-JSON normalization, id validation (ids are file names), and one-time migration of the legacy single `history.json`. Attachment *text* is intentionally not persisted (it stays in memory only, like the security model assumes); only message text, attachment names, and image names and sizes survive a restart. Image pixels are never written to disk. |
@@ -72,6 +74,13 @@ Handlers accept calls only from the relevant window's main frame and treat every
 | `buddy:clipboardImage` | main → renderer | — when the global shortcut finds an image (no text) on the clipboard; the renderer then invokes `buddy:clipboardImage` to fetch it |
 | `buddy:open` | main → renderer | `open: boolean` when the tray menu or global shortcut expands or collapses the window |
 | `buddy:voiceShortcut` | main → renderer | — toggles push-to-talk; the renderer records audio and sends it through `buddy:chat` |
+| `buddy:chooseAgentRepository`, `buddy:chooseGitHubRepository` | invoke | workspace id → `AgentRepository \| null`; opening a folder (or linking/cloning a repository) scopes Agent mode and asks before discarding an existing workspace |
+| `buddy:agentTask` | invoke | task id, `AgentTaskInput`, run id, `retry?` → `AgentTaskResult`; the only channel that writes files, and only inside the workspace worktree |
+| `buddy:agentApplyLocally` | invoke | task id → `AgentTaskResult \| null` after a confirmation dialog; copies the reviewed patch into the checkout as unstaged edits |
+| `buddy:agentRevertFile` | invoke | task id, path → `AgentTaskResult`; restores one file in the worktree from the base commit |
+| `buddy:agentCreatePullRequest`, `buddy:agentRefreshPullRequest`, `buddy:agentMergePullRequest` | invoke | task id → `AgentPullRequest` / updated `AgentPullRequest` / merged state; publishing and merging each show a dialog first |
+| `buddy:agentDiscard` | invoke | task id → removes the worktree and its `agila/…` branch |
+| `buddy:agentProgress`, `buddy:agentChunk` | main → renderer | progress text and streamed reply text for the active run id |
 
 ## Chat flow
 
@@ -82,6 +91,49 @@ Handlers accept calls only from the relevant window's main frame and treat every
 5. Push-to-talk records WebM in the sandboxed renderer (at most two minutes/15 MiB). The base64 payload is size- and signature-validated in main, sent only with the latest user turn as Gemini `inlineData`, and never persisted; audio requests use low thinking and a 512-token reply cap, with voice-specific guidance when Gemini times out, returns no text, or rejects the audio.
 6. `streamReply` builds the provider request, streams the reply, and forwards each piece as `buddy:chunk` (batched per animation frame in the renderer).
 7. The handler resolves with the full text, plus an `error` if the reply failed, was cut off, or was blocked. Partial text is kept.
+
+## Agent mode
+
+Agent mode is a separate surface from chat: the model gets a small file/exec tool surface scoped to one
+Git repository, and every state change is reviewed by the user before it leaves the app.
+
+**Workspace lifecycle.** `buddy:agentTask` resolves the selected folder to its Git root
+(`resolveAgentRepository`) and records the branch and `HEAD` as the workspace base. A clean checkout gets
+`git worktree add -b agila/<slug>-<id8> <userData>/agent-workspaces/<id> <base>`, so the model reads and
+writes a real checkout that shares the repository's object database but is not the user's checkout. A
+checkout with uncommitted changes is inspected **read-only** instead: the workspace points at the checkout
+and only reading tools are offered. Each workspace writes a `{repository, worktree, branch}` record beside
+the worktree so `pruneStaleWorkspaces` (called at startup) can remove worktrees and `agila/…` branches left
+by a previous run; records are validated before anything is deleted.
+
+**Tool surface.** `list_files` and `read_file` read; `write_file` and `delete_file` write inside the
+worktree; `git_status`, `git_log`, and `git_diff` read history; `run_npm_script` runs one of
+`test`, `typecheck`, `lint`, or `build` after a per-run approval dialog that names the `pre`/`post` hooks
+npm will also execute. Paths are repository-relative, canonicalised, and confined to the workspace; `.git`,
+dependency, build and cache directories are excluded, as are known secret filenames and anything
+`.gitignore` excludes but Git does not track. Writes are re-read and compared before they count as done.
+The loop is bounded (12 rounds, 24 tool calls) and abortable.
+
+**Review.** `refreshReview` seeds a scratch index (`GIT_INDEX_FILE`) from the base commit, lists changed
+paths with `git status --porcelain=v1 -z` (verbatim filenames, no C-quoting), and takes both a combined
+patch and one `git diff` per file. Every diff is taken **against the base commit**, not the index: the
+scratch index records intent-to-add, which also stages deletions, so an index diff would silently drop
+them. Each `AgentChangedFile` carries its status, line counts, and patch, which the review panel shows
+per file with a revert action. Reverting restores one path from the base commit (or deletes a file the
+Agent created) inside the worktree only.
+
+**Apply and publish.** "Apply changes locally" checks that the checkout is still at the workspace base
+commit and still clean, checks the patch with `git apply --check`, refuses symlink-creating patches, then
+applies it as unstaged edits. "Create PR" checks the GitHub remote and `gh` login, commits inside the
+worktree (generated directories excluded from staging), pushes only `agila/…`, and runs
+`gh pr create --head <agent branch> --base <user branch>`. It then re-reads the pull request with
+`gh pr view` for `state`, `mergeable`, and the status-check rollup. Merging re-reads that state first and
+refuses on a closed, conflicting, or red pull request; after `gh pr merge --squash` it confirms the merge
+with GitHub instead of assuming it landed.
+
+**Data leaving the machine.** Repository snippets returned by tools, and the output of an approved check,
+travel to the user's configured model provider. Nothing is uploaded by the tools themselves, and no
+network request is made on the model's behalf.
 
 ## Security model
 
@@ -94,7 +146,9 @@ Handlers accept calls only from the relevant window's main frame and treat every
 
 ## Testing
 
-Logic lives in modules that don't import Electron (`chat.ts`, `provider.ts`, `validation.ts`, `documents.ts`, `pdf.ts`, `web-search.ts`, `window-state.ts`, `icon.ts`), while `settings.ts`, `conversations.ts`, and `pdf-process.ts` run against mocked `electron` modules and `src/` runs against `happy-dom` in Vitest (`tests/`).
+Logic lives in modules that don't import Electron (`chat.ts`, `provider.ts`, `validation.ts`, `documents.ts`, `pdf.ts`, `web-search.ts`, `window-state.ts`, `icon.ts`), while `settings.ts`, `conversations.ts`, and `pdf-process.ts` run against mocked `electron` modules and `src/` runs against `happy-dom` in Vitest (`tests/`). Agent mode is covered end to end in
+`tests/agent.test.ts`, which builds real repositories (including a bare `origin` and a stub `gh`) to assert
+worktree isolation, per-file review and revert, prune-on-restart, and the apply/publish refusals.
 
 ### Calculator round trips
 

@@ -49,6 +49,8 @@ const buddy: Buddy = {
     : ipcRenderer.invoke('buddy:agentTask', id, input, runId, retry),
   agentApplyLocally: id => ipcRenderer.invoke('buddy:agentApplyLocally', id),
   agentCreatePullRequest: id => ipcRenderer.invoke('buddy:agentCreatePullRequest', id),
+  agentRevertFile: (id, path) => ipcRenderer.invoke('buddy:agentRevertFile', id, path),
+  agentRefreshPullRequest: id => ipcRenderer.invoke('buddy:agentRefreshPullRequest', id),
   agentMergePullRequest: id => ipcRenderer.invoke('buddy:agentMergePullRequest', id),
   agentDiscard: id => ipcRenderer.invoke('buddy:agentDiscard', id),
   onAgentProgress: callback => subscribe('buddy:agentProgress', callback),

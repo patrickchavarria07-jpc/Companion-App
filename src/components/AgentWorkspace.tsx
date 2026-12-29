@@ -1,4 +1,8 @@
-import type { AgentRepository, AgentTaskResult } from '../../shared/protocol';
+import type { AgentChangedFile, AgentRepository, AgentTaskResult } from '../../shared/protocol';
+
+const fileStatusLabels: Record<AgentChangedFile['status'], string> = {
+  added: 'Added', modified: 'Modified', deleted: 'Deleted', renamed: 'Renamed',
+};
 
 export function AgentWorkspace(props: {
   repository: AgentRepository | null;
@@ -7,12 +11,24 @@ export function AgentWorkspace(props: {
   status: string;
   error: string;
   onApplyLocally: () => void;
+  onRevertFile: (path: string) => void;
+  onRefreshPullRequest: () => void;
   onCreatePullRequest: () => void;
   onMergePullRequest: () => void;
   onDiscard: () => void;
 }) {
-  const { repository, result, busy, status, error, onApplyLocally, onCreatePullRequest, onMergePullRequest, onDiscard } = props;
+  const {
+    repository, result, busy, status, error,
+    onApplyLocally, onRevertFile, onRefreshPullRequest, onCreatePullRequest, onMergePullRequest, onDiscard,
+  } = props;
   const checkLabels = { passed: 'Passed', failed: 'Failed', blocked: 'Not run', declined: 'Declined', cancelled: 'Cancelled' } as const;
+  // Reverting edits the isolated worktree, so it is only meaningful before applying or publishing.
+  const canRevert = Boolean(result) && !result?.readOnlySnapshot && !result?.appliedLocally && !result?.pullRequest;
+  const mergeBlocked = Boolean(result?.pullRequest) && (
+    result?.pullRequest?.state === 'CLOSED'
+    || result?.pullRequest?.mergeable === 'CONFLICTING'
+    || Boolean(result?.pullRequest?.checks?.failed)
+  );
 
   return (
     <section className="agent-workspace" aria-label="Agent workspace">
@@ -73,7 +89,12 @@ export function AgentWorkspace(props: {
               <button type="button" className="secondary" disabled={busy} onClick={onCreatePullRequest}>Create PR</button>
             )}
             {result.pullRequest && !result.merged && (
-              <button type="button" className="primary" disabled={busy} onClick={onMergePullRequest}>Merge PR #{result.pullRequest.number}</button>
+              <button
+                type="button" className="primary" disabled={busy || mergeBlocked} onClick={onMergePullRequest}
+                title={mergeBlocked
+                  ? 'GitHub reports this pull request is closed, has conflicts, or has failing checks. Resolve it on GitHub first.'
+                  : 'Merge this pull request on GitHub after re-checking its state.'}
+              >Merge PR #{result.pullRequest.number}</button>
             )}
             <button type="button" className="secondary" disabled={busy}
               title={result.readOnlySnapshot
@@ -84,9 +105,34 @@ export function AgentWorkspace(props: {
             </button>
           </div>
           <div className="agent-changes">
-            <strong>{result.changedFiles.length} {result.changedFiles.length === 1 ? 'file' : 'files'} changed</strong>
-            {result.changedFiles.length > 0 && (
-              <ul>{result.changedFiles.map(file => <li key={file}><code>{file}</code></li>)}</ul>
+            <strong>{result.files.length} {result.files.length === 1 ? 'file' : 'files'} changed</strong>
+            {result.files.length > 0 && (
+              <ul className="agent-file-list">
+                {result.files.map(file => (
+                  <li className="agent-file" key={file.path}>
+                    <details>
+                      <summary>
+                        <span className={`agent-file-status is-${file.status}`}>{fileStatusLabels[file.status]}</span>
+                        <code title={file.from ? `${file.from} → ${file.path}` : file.path}>
+                          {file.from ? `${file.from} → ${file.path}` : file.path}
+                        </code>
+                        <span className="agent-file-counts" aria-label={`${file.additions} added, ${file.deletions} removed`}>
+                          <span className="added">+{file.additions}</span>
+                          <span className="removed">−{file.deletions}</span>
+                        </span>
+                      </summary>
+                      {file.diff
+                        ? <pre>{file.diff}</pre>
+                        : <p className="agent-file-empty">No text diff for this file (binary or unchanged content).</p>}
+                      {canRevert && (
+                        <button type="button" className="secondary agent-file-revert" disabled={busy} onClick={() => onRevertFile(file.path)}>
+                          Revert this file
+                        </button>
+                      )}
+                    </details>
+                  </li>
+                ))}
+              </ul>
             )}
           </div>
           {result.diff ? (
@@ -99,6 +145,13 @@ export function AgentWorkspace(props: {
               ? 'Read-only inspection: file changes and project scripts are disabled.'
               : 'No file changes yet. You can refine the task or discard this workspace.'}</p>
           )}
+          <p className="agent-diff-help">
+            {result.readOnlySnapshot
+              ? ''
+              : canRevert
+                ? 'Each file shows its own diff. Reverting restores that file in the isolated worktree from the commit this workspace started at; your checkout is never touched.'
+                : 'Per-file diffs stay available for review after applying or publishing; reverting is disabled once the change has left this worktree.'}
+          </p>
           <div className="agent-checks">
             <strong>Project checks</strong>
             {result.checks.length > 0 ? result.checks.map((check, index) => (
@@ -113,8 +166,24 @@ export function AgentWorkspace(props: {
           </div>
           {result.pullRequest && (
             <div className="agent-pr-card" role="status">
-              <span>{result.merged ? `PR #${result.pullRequest.number} merged` : `PR #${result.pullRequest.number} is open`}</span>
-              <a href={result.pullRequest.url} target="_blank" rel="noreferrer">Open pull request ↗</a>
+              <span>
+                {result.merged || result.pullRequest.state === 'MERGED'
+                  ? `PR #${result.pullRequest.number} merged`
+                  : result.pullRequest.state === 'CLOSED'
+                    ? `PR #${result.pullRequest.number} closed`
+                    : `PR #${result.pullRequest.number} is open`}
+                {result.pullRequest.mergeable === 'CONFLICTING' ? ' · merge conflicts' : ''}
+                {result.pullRequest.mergeable === 'MERGEABLE' ? ' · mergeable' : ''}
+                {result.pullRequest.checks
+                  ? ` · checks: ${result.pullRequest.checks.passed} passed, ${result.pullRequest.checks.failed} failed, ${result.pullRequest.checks.pending} pending`
+                  : ''}
+              </span>
+              <span className="agent-pr-actions">
+                <a href={result.pullRequest.url} target="_blank" rel="noreferrer">Open pull request ↗</a>
+                {!result.merged && (
+                  <button type="button" className="secondary" disabled={busy} onClick={onRefreshPullRequest}>Refresh status</button>
+                )}
+              </span>
             </div>
           )}
           <p className="agent-discard-help">{result.readOnlySnapshot

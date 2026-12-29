@@ -757,6 +757,37 @@ handle('buddy:agentCreatePullRequest', async id => {
   if (response.response !== 0) throw new Error('Pull request creation cancelled.');
   return agentWorkspaces.createPullRequest(id);
 });
+handle('buddy:agentRevertFile', async (id, path) => {
+  if (!isRequestId(id)) throw new Error('Invalid Agent task ID.');
+  if (typeof path !== 'string' || !path || path.length > 500) throw new Error('Invalid file path.');
+  const task = agentWorkspaces.getResult(id);
+  if (!task) throw new Error('This Agent workspace is no longer available.');
+  if (task.readOnlySnapshot) throw new Error('This read-only inspection has no Agent changes to revert.');
+  if (task.appliedLocally) throw new Error('These changes are already in your selected checkout. Undo them there with your own Git tools.');
+  if (task.pullRequest) throw new Error('This workspace already has a pull request. Change the files in the pull request instead.');
+  if (!task.changedFiles.includes(path)) throw new Error('That file is not part of this Agent change, so there is nothing to revert.');
+  const options: Electron.MessageBoxOptions = {
+    type: 'warning',
+    title: 'Revert this file in the Agent worktree?',
+    message: `Restore ${path} from the commit this workspace started at?`,
+    detail: 'Only the isolated Agent worktree changes. Your selected checkout, any applied changes, and any pull request stay exactly as they are.',
+    buttons: ['Revert file', 'Cancel'],
+    defaultId: 1,
+    cancelId: 1,
+    noLink: true,
+  };
+  const response = window && !window.isDestroyed()
+    ? await dialog.showMessageBox(window, options)
+    : await dialog.showMessageBox(options);
+  if (response.response !== 0) throw new Error('Revert cancelled.');
+  return agentWorkspaces.revertFile(id, path);
+});
+handle('buddy:agentRefreshPullRequest', async id => {
+  if (!isRequestId(id)) throw new Error('Invalid Agent task ID.');
+  const task = agentWorkspaces.getResult(id);
+  if (!task?.pullRequest) throw new Error('Create a pull request before refreshing it.');
+  return agentWorkspaces.refreshPullRequest(id);
+});
 handle('buddy:agentMergePullRequest', async id => {
   if (!isRequestId(id)) throw new Error('Invalid Agent task ID.');
   const task = agentWorkspaces.getResult(id);
@@ -764,8 +795,15 @@ handle('buddy:agentMergePullRequest', async id => {
   const options: Electron.MessageBoxOptions = {
     type: 'warning',
     title: `Merge pull request #${task.pullRequest.number}?`,
-    message: `Merge “${task.pullRequest.title}” into the repository's default branch?`,
-    detail: 'This will merge the remote pull request using GitHub CLI. Check the PR and its CI results first.',
+    message: `Merge “${task.pullRequest.title}” into the repository's base branch?`,
+    detail: [
+      'This merges the remote pull request on GitHub with a squash commit.',
+      task.pullRequest.mergeable === 'CONFLICTING' ? 'GitHub currently reports a merge conflict, so the merge will be refused.' : '',
+      task.pullRequest.checks
+        ? `Status checks: ${task.pullRequest.checks.passed} passed, ${task.pullRequest.checks.failed} failed, ${task.pullRequest.checks.pending} pending.`
+        : '',
+      'Agila re-checks the pull request state, conflicts, and failing checks before merging.',
+    ].filter(Boolean).join('\n'),
     buttons: ['Merge pull request', 'Cancel'],
     defaultId: 1,
     cancelId: 1,

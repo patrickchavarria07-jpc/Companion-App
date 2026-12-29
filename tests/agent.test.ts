@@ -551,7 +551,7 @@ describe('Agent repository isolation', () => {
 
     const result = await manager.runTask(await createTaskOptions(manager));
 
-    expect(availableTools).toEqual(['list_files', 'read_file']);
+    expect(availableTools).toEqual(['list_files', 'read_file', 'git_status', 'git_log', 'git_diff']);
     expect(result.readOnlySnapshot).toBe(true);
     expect(result.changedFiles).toEqual([]);
     expect(result.diff).toBe('');
@@ -592,7 +592,7 @@ describe('Agent repository isolation', () => {
       message: { role: 'user', content: 'Update the README' },
     });
 
-    expect(availableTools).toEqual([['list_files', 'read_file'], ['list_files', 'read_file']]);
+    expect(availableTools).toEqual([['list_files', 'read_file', 'git_status', 'git_log', 'git_diff'], ['list_files', 'read_file', 'git_status', 'git_log', 'git_diff']]);
     expect(result.readOnlySnapshot).toBe(true);
     expect(followUp.readOnlySnapshot).toBe(true);
     expect(await readFile(join(repositoryPath, 'README.md'), 'utf8')).toBe('Local README edits are present.\n');
@@ -919,5 +919,324 @@ describe('Agent repository isolation', () => {
     expect(git(repositoryPath, 'branch', '--list', result.branch)).toBe('');
     expect(await worktreeEntries()).toEqual([]);
     expect(await readdir(join(userDataPath, 'agent-workspaces'))).not.toContain(`${result.id}.json`);
+  });
+});
+
+describe('Agent per-file review and git tools', () => {
+  /** Installs a fake `gh` whose `pr view` output the test can rewrite between calls. */
+  async function installFakeGitHub(initialView: unknown) {
+    const bin = join(tempRoot, 'bin');
+    const argsFile = join(tempRoot, 'gh-args.txt');
+    const viewFile = join(tempRoot, 'gh-pr-view.json');
+    await mkdir(bin, { recursive: true });
+    await writeFile(viewFile, JSON.stringify(initialView));
+    await writeFile(join(bin, 'gh'), [
+      '#!/bin/sh',
+      '{ printf "%s\\n" "$*" | tr "\\n" " "; echo; } >> "$GH_ARGS_FILE"',
+      'if [ "$1" = "pr" ] && [ "$2" = "view" ]; then cat "$GH_PR_VIEW_FILE"; exit 0; fi',
+      'if [ "$1" = "pr" ] && [ "$2" = "create" ]; then echo "https://github.com/example/source/pull/7"; exit 0; fi',
+      'exit 0',
+      '',
+    ].join('\n'));
+    await chmod(join(bin, 'gh'), 0o755);
+    const previousPath = process.env.PATH;
+    process.env.PATH = `${bin}:${previousPath}`;
+    process.env.GH_ARGS_FILE = argsFile;
+    process.env.GH_PR_VIEW_FILE = viewFile;
+    return {
+      async calls() {
+        try {
+          return (await readFile(argsFile, 'utf8')).trim().split('\n').filter(Boolean);
+        } catch {
+          return [];
+        }
+      },
+      async setView(value: unknown) {
+        await writeFile(viewFile, JSON.stringify(value));
+      },
+      restore() {
+        process.env.PATH = previousPath;
+        delete process.env.GH_ARGS_FILE;
+        delete process.env.GH_PR_VIEW_FILE;
+      },
+    };
+  }
+
+  it('reviews each changed file separately, with verbatim paths and its own diff', async () => {
+    await writeFile(join(repositoryPath, 'src', 'remove-me.ts'), 'export const removeMe = true;\n');
+    git(repositoryPath, 'add', '-A');
+    git(repositoryPath, 'commit', '--quiet', '-m', 'Add a file the Agent will delete');
+    const manager = new AgentWorkspaceManager(userDataPath);
+    streamMock.mockImplementation(async (
+      _settings: ProviderSettings,
+      _key: string,
+      _messages: RequestMessage[],
+      options: StreamOptions,
+      _tools: readonly FunctionDeclaration[],
+      executeTool: AgentToolExecutor,
+    ) => {
+      await executeTool('write_file', { path: 'my notes.txt', content: 'export const notes = 1;\n' }, options.signal);
+      await executeTool('write_file', { path: 'src/base.ts', content: 'export const base = false;\n' }, options.signal);
+      await executeTool('delete_file', { path: 'src/remove-me.ts' }, options.signal);
+      options.onText('Rewrote the sources.');
+      return undefined;
+    });
+
+    const result = await manager.runTask(await createTaskOptions(manager));
+
+    // Paths arrive verbatim: no C-style quoting around the space, and no `old -> new` arrow.
+    expect(result.changedFiles).toEqual(['my notes.txt', 'src/base.ts', 'src/remove-me.ts']);
+    const files = new Map(result.files.map(file => [file.path, file]));
+    expect(files.get('my notes.txt')).toMatchObject({ status: 'added', additions: 1, deletions: 0 });
+    expect(files.get('src/base.ts')).toMatchObject({ status: 'modified', additions: 1, deletions: 1 });
+    expect(files.get('src/remove-me.ts')).toMatchObject({ status: 'deleted', additions: 0, deletions: 1 });
+    expect(files.get('my notes.txt')!.diff).toContain('diff --git a/my notes.txt b/my notes.txt');
+    expect(files.get('my notes.txt')!.diff).toContain('+export const notes = 1;');
+    expect(files.get('src/base.ts')!.diff).toContain('-export const base = true;');
+    // The combined diff used by the summary and PR body is still available.
+    expect(result.diff).toContain('diff --git a/src/base.ts b/src/base.ts');
+  });
+
+  it('reverts one file in the worktree without touching the checkout', async () => {
+    const manager = new AgentWorkspaceManager(userDataPath);
+    streamMock.mockImplementation(async (
+      _settings: ProviderSettings,
+      _key: string,
+      _messages: RequestMessage[],
+      options: StreamOptions,
+      _tools: readonly FunctionDeclaration[],
+      executeTool: AgentToolExecutor,
+    ) => {
+      await executeTool('write_file', { path: 'src/extra.ts', content: 'export const extra = true;\n' }, options.signal);
+      await executeTool('write_file', { path: 'src/base.ts', content: 'export const base = false;\n' }, options.signal);
+      options.onText('Added an extra module.');
+      return undefined;
+    });
+
+    const result = await manager.runTask(await createTaskOptions(manager));
+    const worktreePath = workspaceOf(manager, result.id).path;
+    expect(result.changedFiles).toEqual(['src/base.ts', 'src/extra.ts']);
+
+    const withoutExtra = await manager.revertFile(result.id, 'src/extra.ts');
+    expect(withoutExtra.changedFiles).toEqual(['src/base.ts']);
+    await expect(readFile(join(worktreePath, 'src', 'extra.ts'), 'utf8')).rejects.toThrow();
+    expect(withoutExtra.files).toHaveLength(1);
+
+    const restored = await manager.revertFile(result.id, 'src/base.ts');
+    expect(restored.changedFiles).toEqual([]);
+    expect(restored.diff).toBe('');
+    expect(await readFile(join(worktreePath, 'src', 'base.ts'), 'utf8')).toBe('export const base = true;\n');
+
+    // The user's checkout and branch never saw any of this, and a stale revert is refused.
+    expect(git(repositoryPath, 'status', '--porcelain')).toBe('');
+    expect(git(repositoryPath, 'branch', '--show-current')).toBe('main');
+    expect(git(worktreePath, 'branch', '--show-current')).toBe(result.branch);
+    await expect(manager.revertFile(result.id, 'src/base.ts')).rejects.toThrow('nothing to revert');
+    await expect(manager.revertFile(result.id, 'not-changed.ts')).rejects.toThrow('nothing to revert');
+  });
+
+  it('applies a deletion and an addition to the checkout in one patch', async () => {
+    await writeFile(join(repositoryPath, 'src', 'obsolete.ts'), 'export const obsolete = true;\n');
+    git(repositoryPath, 'add', '-A');
+    git(repositoryPath, 'commit', '--quiet', '-m', 'Add a module that will be replaced');
+    const manager = new AgentWorkspaceManager(userDataPath);
+    streamMock.mockImplementation(async (
+      _settings: ProviderSettings,
+      _key: string,
+      _messages: RequestMessage[],
+      options: StreamOptions,
+      _tools: readonly FunctionDeclaration[],
+      executeTool: AgentToolExecutor,
+    ) => {
+      await executeTool('delete_file', { path: 'src/obsolete.ts' }, options.signal);
+      await executeTool('write_file', { path: 'src/replacement.ts', content: 'export const replacement = true;\n' }, options.signal);
+      options.onText('Replaced the obsolete module.');
+      return undefined;
+    });
+
+    const result = await manager.runTask(await createTaskOptions(manager));
+    // Deletions are part of the reviewed diff; the scratch index used to hide them.
+    expect(result.diff).toContain('deleted file mode');
+    expect(result.files.find(file => file.path === 'src/obsolete.ts')).toMatchObject({ status: 'deleted', deletions: 1 });
+
+    const applied = await manager.applyChangesLocally(result.id);
+
+    expect(applied.appliedLocally).toBe(true);
+    expect(await readFile(join(repositoryPath, 'src', 'replacement.ts'), 'utf8')).toBe('export const replacement = true;\n');
+    await expect(readFile(join(repositoryPath, 'src', 'obsolete.ts'), 'utf8')).rejects.toThrow();
+    const status = git(repositoryPath, 'status', '--porcelain').split('\n');
+    expect(status).toContain('?? src/replacement.ts');
+    expect(status.some(line => line.trim().endsWith('src/obsolete.ts'))).toBe(true);
+  });
+
+  it('refuses to revert once the change has been applied or published', async () => {
+    const manager = new AgentWorkspaceManager(userDataPath);
+    streamMock.mockImplementation(async (
+      _settings: ProviderSettings,
+      _key: string,
+      _messages: RequestMessage[],
+      options: StreamOptions,
+      _tools: readonly FunctionDeclaration[],
+      executeTool: AgentToolExecutor,
+    ) => {
+      await executeTool('write_file', { path: 'src/applied.ts', content: 'export const applied = true;\n' }, options.signal);
+      options.onText('Added a file.');
+      return undefined;
+    });
+    const result = await manager.runTask(await createTaskOptions(manager));
+    await manager.applyChangesLocally(result.id);
+    await expect(manager.revertFile(result.id, 'src/applied.ts')).rejects.toThrow('already in your selected checkout');
+  });
+
+  it('lets the Agent read Git history and diffs, including untracked files', async () => {
+    const manager = new AgentWorkspaceManager(userDataPath);
+    const toolResults: Record<string, string> = {};
+    streamMock.mockImplementation(async (
+      _settings: ProviderSettings,
+      _key: string,
+      _messages: RequestMessage[],
+      options: StreamOptions,
+      _tools: readonly FunctionDeclaration[],
+      executeTool: AgentToolExecutor,
+    ) => {
+      await executeTool('write_file', { path: 'src/base.ts', content: 'export const base = false;\n' }, options.signal);
+      await executeTool('write_file', { path: 'src/untracked.ts', content: 'export const untracked = true;\n' }, options.signal);
+      toolResults.status = await executeTool('git_status', {}, options.signal);
+      toolResults.log = await executeTool('git_log', { limit: 5 }, options.signal);
+      toolResults.diff = await executeTool('git_diff', { path: 'src/base.ts' }, options.signal);
+      toolResults.untracked = await executeTool('git_diff', {}, options.signal);
+      toolResults.staged = await executeTool('git_diff', { staged: true }, options.signal);
+      toolResults.logClamped = await executeTool('git_log', { limit: 9_999 }, options.signal);
+      options.onText('Inspected the history.');
+      return undefined;
+    });
+
+    const result = await manager.runTask(await createTaskOptions(manager));
+
+    expect(JSON.parse(toolResults.status)).toMatchObject({ ok: true, branch: result.branch });
+    expect(JSON.parse(toolResults.status).status).toContain('src/base.ts');
+    expect(JSON.parse(toolResults.log).commits).toContain('Initial commit');
+    const diff = JSON.parse(toolResults.diff);
+    expect(diff).toMatchObject({ ok: true, path: 'src/base.ts' });
+    expect(diff.diff).toContain('-export const base = true;');
+    expect(diff.diff).toContain('+export const base = false;');
+    // Untracked files appear because the diff runs against a scratch index seeded from the base commit.
+    expect(JSON.parse(toolResults.untracked).diff).toContain('src/untracked.ts');
+    expect(JSON.parse(toolResults.staged).diff).toBe('');
+    expect(JSON.parse(toolResults.logClamped).commits).toContain('Initial commit');
+  });
+
+  it('offers the read-only git tools in a dirty-checkout inspection', async () => {
+    await writeFile(join(repositoryPath, 'local-work.txt'), 'a local draft\n');
+    const manager = new AgentWorkspaceManager(userDataPath);
+    let statusResult = '';
+    streamMock.mockImplementation(async (
+      _settings: ProviderSettings,
+      _key: string,
+      _messages: RequestMessage[],
+      options: StreamOptions,
+      _tools: readonly FunctionDeclaration[],
+      executeTool: AgentToolExecutor,
+    ) => {
+      statusResult = await executeTool('git_status', {}, options.signal);
+      await executeTool('git_log', {}, options.signal);
+      await executeTool('git_diff', {}, options.signal);
+      options.onText('Read the checkout state.');
+      return undefined;
+    });
+
+    const result = await manager.runTask(await createTaskOptions(manager));
+
+    expect(result.readOnlySnapshot).toBe(true);
+    expect(JSON.parse(statusResult)).toMatchObject({ ok: true, branch: 'main' });
+    expect(JSON.parse(statusResult).status).toContain('local-work.txt');
+  });
+
+  it('reads mergeability and checks back from GitHub, and skips a merge GitHub already finished', async () => {
+    git(repositoryPath, 'remote', 'set-url', 'origin', 'https://github.com/example/source.git');
+    git(repositoryPath, 'remote', 'set-url', '--push', 'origin', originPath);
+    const fake = await installFakeGitHub({
+      number: 7, url: 'https://github.com/example/source/pull/7', title: 'Add src/agent.ts',
+      state: 'OPEN', mergeable: 'MERGEABLE',
+      statusCheckRollup: [{ conclusion: 'SUCCESS' }, { state: 'SUCCESS' }],
+    });
+    try {
+      const manager = new AgentWorkspaceManager(userDataPath);
+      streamMock.mockImplementation(async (
+        _settings: ProviderSettings,
+        _key: string,
+        _messages: RequestMessage[],
+        options: StreamOptions,
+        _tools: readonly FunctionDeclaration[],
+        executeTool: AgentToolExecutor,
+      ) => {
+        await executeTool('write_file', { path: 'src/agent.ts', content: 'export const agent = true;\n' }, options.signal);
+        options.onText('Added src/agent.ts.');
+        return undefined;
+      });
+      const task = await createTaskOptions(manager);
+      task.task = 'Add src/agent.ts';
+      task.message = { role: 'user', content: task.task };
+      const result = await manager.runTask(task);
+
+      const pullRequest = await manager.createPullRequest(result.id);
+      expect(pullRequest).toMatchObject({
+        number: 7, state: 'OPEN', mergeable: 'MERGEABLE', checks: { passed: 2, failed: 0, pending: 0 },
+      });
+
+      // GitHub later reports the pull request merged; refreshing must follow the source of truth.
+      await fake.setView({ number: 7, url: pullRequest.url, title: pullRequest.title, state: 'MERGED', mergeable: 'UNKNOWN' });
+      const refreshed = await manager.refreshPullRequest(result.id);
+      expect(refreshed.state).toBe('MERGED');
+      expect(manager.getResult(result.id)?.merged).toBe(true);
+      await manager.mergePullRequest(result.id);
+      expect((await fake.calls()).filter(call => call.startsWith('pr merge'))).toEqual([]);
+    } finally {
+      fake.restore();
+    }
+  });
+
+  it('refuses to merge a conflicting or red pull request', async () => {
+    git(repositoryPath, 'remote', 'set-url', 'origin', 'https://github.com/example/source.git');
+    git(repositoryPath, 'remote', 'set-url', '--push', 'origin', originPath);
+    const fake = await installFakeGitHub({
+      number: 7, url: 'https://github.com/example/source/pull/7', title: 'Add src/agent.ts',
+      state: 'OPEN', mergeable: 'CONFLICTING', statusCheckRollup: [{ conclusion: 'SUCCESS' }],
+    });
+    try {
+      const manager = new AgentWorkspaceManager(userDataPath);
+      streamMock.mockImplementation(async (
+        _settings: ProviderSettings,
+        _key: string,
+        _messages: RequestMessage[],
+        options: StreamOptions,
+        _tools: readonly FunctionDeclaration[],
+        executeTool: AgentToolExecutor,
+      ) => {
+        await executeTool('write_file', { path: 'src/agent.ts', content: 'export const agent = true;\n' }, options.signal);
+        options.onText('Added src/agent.ts.');
+        return undefined;
+      });
+      const task = await createTaskOptions(manager);
+      task.task = 'Add src/agent.ts';
+      task.message = { role: 'user', content: task.task };
+      const result = await manager.runTask(task);
+      await manager.createPullRequest(result.id);
+
+      await expect(manager.mergePullRequest(result.id)).rejects.toThrow('merge conflicts');
+      expect((await fake.calls()).filter(call => call.startsWith('pr merge'))).toEqual([]);
+
+      // A red check is refused too, so a merge cannot quietly land on an unreviewed failure.
+      await fake.setView({
+        number: 7, url: 'https://github.com/example/source/pull/7', title: 'Add src/agent.ts',
+        state: 'OPEN', mergeable: 'MERGEABLE',
+        statusCheckRollup: [{ conclusion: 'SUCCESS' }, { conclusion: 'FAILURE' }],
+      });
+      await expect(manager.mergePullRequest(result.id)).rejects.toThrow('failing check');
+      expect((await fake.calls()).filter(call => call.startsWith('pr merge'))).toEqual([]);
+      expect(manager.getResult(result.id)?.merged).toBeFalsy();
+    } finally {
+      fake.restore();
+    }
   });
 });
