@@ -712,6 +712,8 @@ handle('buddy:agentTask', async (id, input, runId, retry) => {
 });
 handle('buddy:agentApplyLocally', async id => {
   if (!isRequestId(id)) throw new Error('Invalid Agent task ID.');
+  // A running task owns the worktree; mutating it mid-run (apply, revert, publish, discard) would race it.
+  if (stream || extraction) throw new Error('Wait for the current operation to finish.');
   const task = agentWorkspaces.getResult(id);
   if (!task) throw new Error('This Agent workspace is no longer available.');
   if (task.readOnlySnapshot) throw new Error('This read-only inspection has no changes to apply.');
@@ -736,6 +738,8 @@ handle('buddy:agentApplyLocally', async id => {
 });
 handle('buddy:agentCreatePullRequest', async id => {
   if (!isRequestId(id)) throw new Error('Invalid Agent task ID.');
+  // A running task owns the worktree; mutating it mid-run (apply, revert, publish, discard) would race it.
+  if (stream || extraction) throw new Error('Wait for the current operation to finish.');
   const task = agentWorkspaces.getResult(id);
   if (!task) throw new Error('This Agent workspace is no longer available.');
   if (task.readOnlySnapshot) throw new Error('This read-only inspection has no changes to publish.');
@@ -758,6 +762,8 @@ handle('buddy:agentCreatePullRequest', async id => {
 });
 handle('buddy:agentRevertFile', async (id, path) => {
   if (!isRequestId(id)) throw new Error('Invalid Agent task ID.');
+  // A running task owns the worktree; mutating it mid-run (apply, revert, publish, discard) would race it.
+  if (stream || extraction) throw new Error('Wait for the current operation to finish.');
   if (typeof path !== 'string' || !path || path.length > 500) throw new Error('Invalid file path.');
   const task = agentWorkspaces.getResult(id);
   if (!task) throw new Error('This Agent workspace is no longer available.');
@@ -789,6 +795,8 @@ handle('buddy:agentRefreshPullRequest', async id => {
 });
 handle('buddy:agentMergePullRequest', async id => {
   if (!isRequestId(id)) throw new Error('Invalid Agent task ID.');
+  // A running task owns the worktree; mutating it mid-run (apply, revert, publish, discard) would race it.
+  if (stream || extraction) throw new Error('Wait for the current operation to finish.');
   const task = agentWorkspaces.getResult(id);
   if (!task?.pullRequest) throw new Error('Create a pull request before merging.');
   const options: Electron.MessageBoxOptions = {
@@ -816,6 +824,8 @@ handle('buddy:agentMergePullRequest', async id => {
 });
 handle('buddy:agentDiscard', async id => {
   if (!isRequestId(id)) throw new Error('Invalid Agent task ID.');
+  // A running task owns the worktree; mutating it mid-run (apply, revert, publish, discard) would race it.
+  if (stream || extraction) throw new Error('Wait for the current operation to finish.');
   const task = agentWorkspaces.getResult(id);
   if (!task) throw new Error('This Agent workspace is no longer available.');
   const options: Electron.MessageBoxOptions = {

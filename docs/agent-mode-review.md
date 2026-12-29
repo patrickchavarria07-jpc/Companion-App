@@ -31,6 +31,14 @@
   actually offers. Writing the tests also showed that a missing runner surfaced as a raw `spawn … ENOENT`
   failure, because `execText` reports the child's message and keeps the errno on the cause.
 
+**Post-implementation audit (2026-12-28):** every phase was re-checked against `main` by probing the code with
+adversarial repositories, not by re-reading the phase write-ups. Three defects were found and fixed: the
+sensitive-path blocklist did not cover the Git tools (so `git_diff`/`git_status` could send an untracked `.env`
+to the provider and show it in the review panel), startup pruning could delete an `agila/…` branch in a
+repository that never owned the worktree, and the mutation IPC calls could race a running task. Details,
+reproductions, and the items checked and cleared (including the pathspec-wildcard assumption, which does not
+reproduce) are in `docs/agent-mode-audit.md`.
+
 Remaining: the smaller P2 items left open below (squash-only merge, workspace cap, per-turn token usage,
 `AGENTS.md`-style conventions nested below the repository root, capability hints for tool-less models).
 
