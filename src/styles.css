@@ -530,8 +530,12 @@ footer { position: relative; padding: 6px 12px 10px; flex: none; background: lin
 .model-menu-footer button:hover:not(:disabled) { color: var(--text); }
 .composer-tokens { flex: none; color: var(--muted); font-size: 11px; white-space: nowrap; }
 .mode-switch { display: inline-flex; align-items: center; gap: 2px; margin-left: auto; flex: none; height: 26px; padding: 2px; border: 1px solid var(--edge); border-radius: 10px; background: var(--input); }
-.mode-switch button { padding: 4px 9px; border: 1px solid transparent; border-radius: 7px; background: transparent; color: var(--muted); font-size: 10px; font-weight: 650; }
-.mode-switch button.is-selected { border-color: var(--edge); background: var(--surface); color: var(--text); }
+/* Segments fill the track's content box exactly (height: 100% of the 20px inside the 26px
+   track's border+padding). The old padding-based height (~22px+) overflowed the track, so the
+   selected segment's border merged with the track border at the top/bottom edges. The selected
+   segment needs no border of its own — the fill alone marks it, with no nested ring. */
+.mode-switch button { display: inline-flex; align-items: center; justify-content: center; height: 100%; padding: 0 9px; border: 1px solid transparent; border-radius: 7px; background: transparent; color: var(--muted); font-size: 10px; font-weight: 650; line-height: 1; }
+.mode-switch button.is-selected { background: var(--surface); color: var(--text); }
 /* Icon + short label ("Repo" until chosen, then the repository name). Content-sized and capped
    so the model pill and Chat/Agent switch always keep their share of the single row; only long
    names ellipsize (name span below, full path in the button's tooltip). */
