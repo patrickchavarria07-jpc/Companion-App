@@ -539,6 +539,25 @@ describe('App and SettingsView', () => {
     expect(container.querySelector('.model-dropdown')).toBeNull();
   });
 
+  it('changes the model from the composer pill menu and saves it without opening Settings', async () => {
+    await renderOpenedApp();
+    expect(container.querySelector('.model-pill-label')?.textContent).toContain(models.gemini);
+
+    await act(async () => container.querySelector<HTMLButtonElement>('.model-pill')!.click());
+    const options = [...container.querySelectorAll<HTMLButtonElement>('.model-menu li[role="option"] button')];
+    expect(options.map(option => option.textContent)).toEqual(geminiModelOptions);
+    expect(container.querySelector('.model-dropdown')).toBeNull();
+
+    await act(async () => options.find(option => option.textContent === 'gemini-3.5-flash-lite')!.click());
+    await flush();
+    expect(buddyMock.save).toHaveBeenCalledWith(expect.objectContaining({
+      provider: 'gemini', model: 'gemini-3.5-flash-lite', apiKey: '', clearKey: false,
+    }));
+    expect(container.querySelector('.settings')).toBeNull();
+    expect(container.querySelector('.model-pill-label')?.textContent).toContain('gemini-3.5-flash-lite');
+    expect(container.querySelector('.model-menu')).toBeNull();
+  });
+
   it('splits settings into pages and keeps Save available on each', async () => {
     await renderOpenedApp();
     await openSettings();

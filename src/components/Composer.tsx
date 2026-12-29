@@ -1,4 +1,4 @@
-import { useRef, useState } from 'react';
+import { useEffect, useRef, useState } from 'react';
 import { documentSummaryPrompt, supportedExtensions, type AgentRepository, type Attachment, type AudioPayload, type KeySource } from '../../shared/protocol';
 import type { AttachedImage, CaptureAction } from '../types';
 
@@ -58,7 +58,13 @@ export function Composer(props: {
   modelLabel?: string;
   /** Formatted token usage for the last chat reply, shown beside the model pill. */
   usageLabel?: string;
-  /** Opens Settings, where the provider/model are changed; omitted renders the pill inert. */
+  /** Models offered in the pill's menu: provider suggestions plus any custom current model. */
+  modelOptions?: string[];
+  /** Currently selected model id, highlighted in the pill menu. */
+  selectedModel?: string;
+  /** Picks (and persists) a model from the pill menu. Without it, the pill opens Settings. */
+  onSelectModel?: (model: string) => void;
+  /** Opens Settings (provider, API keys, custom models); also the pill menu's footer action. */
   onOpenModelSettings?: () => void;
   onJump: () => void;
   onSend: (text: string, search: boolean, audio?: AudioPayload) => void;
@@ -84,7 +90,7 @@ export function Composer(props: {
     hidden, draft, onDraft, files, images, busy, sending, copyingCapture, attaching, error, status, showJump, searchKeySource,
     voiceEnabled, voiceAudio, voiceRecording, voiceStarting, voiceProcessing,
     agentMode, agentBusy, agentRepository, canInteractWithAgent, agentWorkspaceActive, agentWorkspaceAppliedLocally, agentWorkspaceReadOnlySnapshot, hasMessages,
-    modelLabel, usageLabel, onOpenModelSettings,
+    modelLabel, usageLabel, modelOptions = [], selectedModel, onSelectModel, onOpenModelSettings,
     onJump, onSend, onAgentModeChange, onChooseAgentRepository, onOpenGitHubPicker, onAgentSend,
     onVoiceStart, onVoiceStop, onVoiceCancel, onRemoveVoice, onStop, onAttach, onRemoveFile, onRemoveImage,
     onClipboard, onCapture, onCaptureAction, onExport, onNewChat,
@@ -112,9 +118,13 @@ export function Composer(props: {
     ? (Boolean(draft.trim()) || hasAttachments || Boolean(voiceAudio)) && Boolean(agentRepository) && canInteractWithAgent
     : Boolean(draft.trim()) || hasAttachments || Boolean(voiceAudio);
   const picker = useRef<HTMLInputElement>(null);
+  const modelPillRef = useRef<HTMLButtonElement>(null);
+  const [modelMenuOpen, setModelMenuOpen] = useState(false);
   const noSearchKey = searchKeySource === 'none';
   const [searchEnabled, setSearchEnabled] = useState(false);
   const useSearch = searchEnabled && !noSearchKey;
+  // A menu left open while a send/save starts would be stale (and its controls disabled).
+  useEffect(() => { if (composerBusy) setModelMenuOpen(false); }, [composerBusy]);
 
   function submit() {
     if (composerBusy || !canSend) return;
@@ -240,18 +250,61 @@ export function Composer(props: {
         <div className="composer-mode-bar">
           <div className="composer-mode-primary">
             {modelLabel && (
-              <button
-                type="button"
-                className="model-pill"
-                disabled={composerBusy || !onOpenModelSettings}
-                onClick={() => onOpenModelSettings?.()}
-                title={`${modelLabel} · Change model in Settings`}
-                aria-label={`Model: ${modelLabel}. Open Settings to change it.`}
+              <span
+                className="model-menu-wrap"
+                onBlur={event => {
+                  if (!(event.relatedTarget instanceof Node) || !event.currentTarget.contains(event.relatedTarget)) {
+                    setModelMenuOpen(false);
+                  }
+                }}
+                onKeyDown={event => { if (event.key === 'Escape') setModelMenuOpen(false); }}
               >
-                <span className="model-pill-spark" aria-hidden="true">✦</span>
-                <span className="model-pill-label">{modelLabel}</span>
-                {onOpenModelSettings && <span className="model-pill-chevron" aria-hidden="true">⌄</span>}
-              </button>
+                <button
+                  type="button"
+                  ref={modelPillRef}
+                  className="model-pill"
+                  disabled={composerBusy || (!onSelectModel && !onOpenModelSettings)}
+                  aria-haspopup={onSelectModel ? 'listbox' : undefined}
+                  aria-expanded={onSelectModel ? modelMenuOpen : undefined}
+                  onClick={() => { if (onSelectModel) setModelMenuOpen(open => !open); else onOpenModelSettings?.(); }}
+                  title={onSelectModel ? `${modelLabel} · Choose model` : `${modelLabel} · Change model in Settings`}
+                  aria-label={onSelectModel ? `Model: ${modelLabel}. Choose a different model.` : `Model: ${modelLabel}. Open Settings to change it.`}
+                >
+                  <span className="model-pill-spark" aria-hidden="true">✦</span>
+                  <span className="model-pill-label">{modelLabel}</span>
+                  {(onSelectModel || onOpenModelSettings) && <span className="model-pill-chevron" aria-hidden="true">⌄</span>}
+                </button>
+                {onSelectModel && modelMenuOpen && (
+                  <ul className="model-menu" role="listbox" aria-label="Models">
+                    <li className="model-menu-header" role="presentation"><span>{modelLabel.split(' · ')[0]}</span></li>
+                    {modelOptions.length ? modelOptions.map(model => (
+                      <li key={model} role="option" aria-selected={model === selectedModel}>
+                        <button
+                          type="button"
+                          className={model === selectedModel ? 'is-selected' : ''}
+                          disabled={composerBusy}
+                          onClick={() => {
+                            setModelMenuOpen(false);
+                            onSelectModel(model);
+                            modelPillRef.current?.focus();
+                          }}
+                        >{model}</button>
+                      </li>
+                    )) : (
+                      <li className="model-menu-empty"><span>No model set</span></li>
+                    )}
+                    {onOpenModelSettings && (
+                      <li className="model-menu-footer">
+                        <button
+                          type="button"
+                          disabled={composerBusy}
+                          onClick={() => { setModelMenuOpen(false); onOpenModelSettings(); }}
+                        >Model settings…</button>
+                      </li>
+                    )}
+                  </ul>
+                )}
+              </span>
             )}
             {usageLabel && <span className="composer-tokens" title={`Token usage for the last reply: ${usageLabel}`}>· {usageLabel}</span>}
             {agentMode && (
