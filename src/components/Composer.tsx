@@ -54,7 +54,6 @@ export function Composer(props: {
   canInteractWithAgent: boolean;
   agentWorkspaceActive: boolean;
   agentWorkspaceAppliedLocally: boolean;
-  agentWorkspaceReadOnlySnapshot: boolean;
   hasMessages: boolean;
   /** `Provider · model` shown in the composer's model pill; omitted hides the pill. */
   modelLabel?: string;
@@ -91,7 +90,7 @@ export function Composer(props: {
   const {
     hidden, draft, onDraft, files, images, busy, sending, copyingCapture, attaching, error, status, showJump, searchKeySource,
     voiceEnabled, voiceAudio, voiceRecording, voiceStarting, voiceProcessing,
-    agentMode, agentBusy, agentRepository, canInteractWithAgent, agentWorkspaceActive, agentWorkspaceAppliedLocally, agentWorkspaceReadOnlySnapshot, hasMessages,
+    agentMode, agentBusy, agentRepository, canInteractWithAgent, agentWorkspaceActive, agentWorkspaceAppliedLocally, hasMessages,
     modelLabel, usageLabel, modelOptions = [], selectedModel, onSelectModel, onOpenModelSettings,
     onJump, onSend, onAgentModeChange, onChooseAgentRepository, onOpenGitHubPicker, onAgentSend,
     onVoiceStart, onVoiceStop, onVoiceCancel, onRemoveVoice, onStop, onAttach, onRemoveFile, onRemoveImage,
@@ -101,7 +100,7 @@ export function Composer(props: {
   const voiceBusy = voiceRecording || voiceStarting || voiceProcessing;
   const composerBusy = busy || voiceBusy || agentBusy;
   const agentWorkspaceLocked = agentMode && agentWorkspaceActive && !canInteractWithAgent;
-  const agentReadOnlyFollowUp = agentWorkspaceReadOnlySnapshot || agentWorkspaceAppliedLocally;
+  const agentReadOnlyFollowUp = agentWorkspaceAppliedLocally;
   const agentSubmitLabel = !agentWorkspaceActive
     ? 'Run task'
     : !canInteractWithAgent
@@ -111,11 +110,9 @@ export function Composer(props: {
     ? 'Run task in the selected repository'
     : agentWorkspaceAppliedLocally
       ? 'Ask a read-only question about the changes already applied to your checkout'
-      : agentWorkspaceReadOnlySnapshot
-        ? 'Continue the read-only inspection of the current checkout'
-        : canInteractWithAgent
-          ? 'Continue in the current isolated workspace'
-          : 'Discard the local workspace before starting a new task';
+      : canInteractWithAgent
+        ? 'Continue in the current isolated workspace'
+        : 'Discard the local workspace before starting a new task';
   const canSend = agentMode
     ? (Boolean(draft.trim()) || hasAttachments || Boolean(voiceAudio)) && Boolean(agentRepository) && canInteractWithAgent
     : Boolean(draft.trim()) || hasAttachments || Boolean(voiceAudio);
@@ -151,11 +148,9 @@ export function Composer(props: {
     ? 'Only this repository is in scope. Relevant code and approved check output may be sent to your selected model; running checks requires approval. Agent mode needs a model that supports tools (function calling).'
     : agentWorkspaceAppliedLocally
       ? 'The changes are applied to your checkout. Read-only Agent questions remain available; commit or stash the edits, then discard this workspace before another Agent edit.'
-      : agentWorkspaceReadOnlySnapshot
-        ? 'Read-only follow-ups inspect the current checkout, including local edits. Close this inspection, then commit or stash before starting an Agent edit.'
-        : canInteractWithAgent
-          ? 'Follow-ups stay in this isolated workspace. Switch repository to choose another; Agila will ask before removing this local workspace.'
-          : 'A pull request already exists. Switching removes only this local worktree; the pull request stays on GitHub.';
+      : canInteractWithAgent
+        ? 'Follow-ups stay in this isolated workspace. Switch repository to choose another; Agila will ask before removing this local workspace.'
+        : 'A pull request already exists. Switching removes only this local worktree; the pull request stays on GitHub.';
 
   return (
     <footer hidden={hidden}>
@@ -359,7 +354,7 @@ export function Composer(props: {
             : agentMode && agentWorkspaceActive
               ? agentWorkspaceAppliedLocally
                 ? 'Ask a read-only question about the applied changes…'
-                : agentWorkspaceReadOnlySnapshot ? 'Ask a read-only follow-up about this checkout…' : 'Describe a follow-up task for this workspace…'
+                : 'Describe a follow-up task for this workspace…'
               : agentMode ? 'Describe a task for this repository…'
                 : voiceAudio ? 'Add a note to your voice message…'
                   : images.length ? 'Ask about the image… (or just press Send)' : 'Message Agila…'}

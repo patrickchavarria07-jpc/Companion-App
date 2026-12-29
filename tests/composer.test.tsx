@@ -19,7 +19,7 @@ beforeEach(() => {
     searchKeySource: 'saved', voiceEnabled: true, voiceAudio: null, voiceRecording: false, voiceStarting: false,
     voiceProcessing: false, agentMode: false, agentBusy: false, agentRepository: null,
     canInteractWithAgent: true, agentWorkspaceActive: false, agentWorkspaceAppliedLocally: false,
-    agentWorkspaceReadOnlySnapshot: false, hasMessages: false,
+    hasMessages: false,
     modelLabel: 'Gemini · gemini-3.5-flash-lite', usageLabel: '914 tokens',
     modelOptions: ['gemini-3.8-flash', 'gemini-3.5-flash-lite', 'gemini-custom-x'], selectedModel: 'gemini-3.5-flash-lite',
     onSelectModel: vi.fn(), onOpenModelSettings: vi.fn(),
@@ -190,13 +190,13 @@ describe('unified composer', () => {
 
     await render({
       agentMode: true, agentWorkspaceActive: true, canInteractWithAgent: true,
-      agentWorkspaceAppliedLocally: false, agentWorkspaceReadOnlySnapshot: true,
+      agentWorkspaceAppliedLocally: false,
       agentRepository: { name: 'Companion-App', path: '/work/Companion-App', branch: 'main' },
     });
     expect(input().readOnly).toBe(false);
-    expect(input().placeholder).toContain('read-only follow-up');
-    expect(container.querySelector<HTMLButtonElement>('.agent-scope-info')?.title).toContain('including local edits');
-    expect(send().getAttribute('aria-label')).toContain('Ask Agent');
+    expect(input().placeholder).toContain('Describe a follow-up task');
+    expect(container.querySelector<HTMLButtonElement>('.agent-scope-info')?.title).toContain('Follow-ups stay in this isolated workspace');
+    expect(send().getAttribute('aria-label')).toContain('Continue task');
   });
 
   it('keeps normal chat inputs available in Agent mode and forwards web search with the task', async () => {

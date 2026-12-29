@@ -337,7 +337,11 @@ function cleanDetail(message: string, key: string): string {
 export function providerError(code: number | string | undefined, message = '', key = ''): Error {
   const status = Number(code);
   const detail = cleanDetail(message, key);
-  const error = (text: string) => new Error(detail ? text + '\nProvider message: ' + detail : text);
+  // Keep the HTTP status on the error so callers can tell transient overload (503) from real failures.
+  const error = (text: string) => Object.assign(
+    new Error(detail ? text + '\nProvider message: ' + detail : text),
+    { status },
+  );
   if (status === 429) return error('Rate limit reached. Wait a moment or choose another model in Settings.');
   if (status === 401 || status === 403 || /API_KEY_INVALID|API key not valid/i.test(message)) {
     return error('The provider rejected access. Check your API key and model permissions in Settings.');
@@ -630,6 +634,52 @@ function toolTurn(
  * The loop is bounded, and the tool is optional: a model without tool support never sees it, and a
  * provider that rejects the tool definition falls back to a plain reply rather than failing the turn.
  */
+/** HTTP status carried by providerError errors, when the provider sent one. */
+function providerStatus(error: unknown): number | undefined {
+  if (!(error instanceof Error)) return undefined;
+  const status = (error as { status?: unknown }).status;
+  return typeof status === 'number' && Number.isFinite(status) ? status : undefined;
+}
+
+function abortableDelay(milliseconds: number, signal: AbortSignal): Promise<void> {
+  return new Promise((resolve, reject) => {
+    if (signal.aborted) {
+      reject(signal.reason ?? new Error('Aborted'));
+      return;
+    }
+    const timer = setTimeout(() => {
+      signal.removeEventListener('abort', onAbort);
+      resolve();
+    }, milliseconds);
+    const onAbort = () => {
+      clearTimeout(timer);
+      reject(signal.reason ?? new Error('Aborted'));
+    };
+    signal.addEventListener('abort', onAbort, { once: true });
+  });
+}
+
+/**
+ * One streaming request with automatic retries on transient overload (HTTP 503 — the provider's
+ * "high demand, try again later" response). Retries only while the caller says nothing from this
+ * attempt has reached the user (`canRetry`), so a retry can never duplicate streamed text; the
+ * request itself is side-effect free (tool execution happens only after a successful response).
+ */
+async function streamOnceWithRetry(
+  settings: ProviderSettings, key: string, messages: RequestMessage[], options: StreamOptions,
+  tools: boolean | readonly FunctionDeclaration[], canRetry: () => boolean,
+): Promise<Awaited<ReturnType<typeof streamOnce>>> {
+  const delays = [700, 1500, 3000];
+  for (let attempt = 0; ; attempt++) {
+    try {
+      return await streamOnce(settings, key, messages, options, tools);
+    } catch (error) {
+      if (providerStatus(error) !== 503 || !canRetry() || attempt >= delays.length) throw error;
+      await abortableDelay(delays[attempt], options.signal);
+    }
+  }
+}
+
 async function runLoop(
   settings: ProviderSettings, key: string, messages: RequestMessage[], options: StreamOptions, tools: boolean,
 ): Promise<Usage | undefined> {
@@ -661,7 +711,7 @@ async function runLoop(
     } };
     let result: Awaited<ReturnType<typeof streamOnce>>;
     try {
-      result = await streamOnce(effectiveSettings, key, history, turnOptions, toolsEnabled);
+      result = await streamOnceWithRetry(effectiveSettings, key, history, turnOptions, toolsEnabled, () => !emitted && !finalText);
     } catch (error) {
       // Preserve partial text on genuine provider errors; never emit buffered text after cancellation.
       if (finalText && !options.signal.aborted) { emitted = true; options.onText(finalText); }
@@ -767,11 +817,15 @@ export async function streamWithTools(
   let executedCalls = 0;
   let emittedText = false;
   // Tracked separately from the caller's callback so the fallback cannot replay text already shown.
+  // Per-round emission flag: a 503 retry replays only the current round's request, so it is safe
+  // exactly while this round has shown the user nothing yet.
+  let roundEmitted = false;
   const tracked: StreamOptions = {
     ...options,
     onText: text => {
       if (!text) return;
       emittedText = true;
+      roundEmitted = true;
       options.onText(text);
     },
   };
@@ -802,9 +856,10 @@ export async function streamWithTools(
 
   for (let round = 0; round < maxRounds; round++) {
     options.signal.throwIfAborted();
+    roundEmitted = false;
     let result: Awaited<ReturnType<typeof streamOnce>>;
     try {
-      result = await streamOnce(settings, key, history, tracked, tools);
+      result = await streamOnceWithRetry(settings, key, history, tracked, tools, () => !roundEmitted);
     } catch (error) {
       // Only fall back on the first round, before any tool ran or any text reached the reader, so a
       // later rejection cannot turn work already reported into a contradictory plain answer.
