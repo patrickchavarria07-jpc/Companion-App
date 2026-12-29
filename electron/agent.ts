@@ -2,7 +2,7 @@ import { createHash, randomUUID } from 'node:crypto';
 import { execFile } from 'node:child_process';
 import { lstat, mkdir, readdir, readFile, realpath, rm, stat, symlink, unlink, writeFile } from 'node:fs/promises';
 import { basename, dirname, extname, isAbsolute, join, relative, resolve, sep } from 'node:path';
-import { fitConversation, imageLimits, type AgentCheckResult, type AgentPullRequest, type AgentRepository, type AgentTaskResult, type WebSource } from '../shared/protocol';
+import { fitConversation, imageLimits, type AgentChangedFile, type AgentCheckResult, type AgentPullRequest, type AgentPullRequestState, type AgentRepository, type AgentTaskResult, type WebSource } from '../shared/protocol';
 import { streamWithTools, type ChatImage, type FunctionDeclaration, type ProviderSettings, type RequestMessage } from './provider';
 
 const maxTaskCharacters = 6_000;
@@ -25,6 +25,55 @@ const agentBranchPrefix = 'agila/';
 const reviewExclusions = [...excludedDirectories]
   .flatMap(directory => [`:(exclude,glob)${directory}/**`, `:(exclude,glob)**/${directory}/**`]);
 const reviewPathspec = ['.', ...reviewExclusions];
+/** Per-file review caps: enough to judge a change without sending megabytes to the renderer. */
+const maxPerFileDiffCharacters = 20_000;
+const maxDetailedFiles = 40;
+const maxGitToolOutput = 20_000;
+/** Tools that only read, so a read-only inspection and an applied workspace may use them. */
+const readOnlyTools = new Set(['list_files', 'read_file', 'git_status', 'git_log', 'git_diff']);
+
+type StatusEntry = Pick<AgentChangedFile, 'path' | 'status' | 'from'>;
+
+/**
+ * Parses `git status --porcelain=v1 -z`, which keeps filenames verbatim (spaces, quotes, newlines) instead
+ * of the C-quoted short format the review used to show as `"my draft.txt"` and `old -> new`.
+ *
+ * Rename detection is disabled for review, but the `-z` order is still handled: the new path first, then
+ * the original path on its own NUL-terminated field.
+ */
+function parseStatusEntries(stdout: string): StatusEntry[] {
+  const fields = stdout.split('\0');
+  const entries: StatusEntry[] = [];
+  for (let index = 0; index < fields.length; index++) {
+    const field = fields[index];
+    if (field.length < 4) continue;
+    const code = field.slice(0, 2);
+    const path = field.slice(3);
+    const rename = code.includes('R') || code.includes('C');
+    const from = rename ? fields[++index] : undefined;
+    const status: StatusEntry['status'] = rename
+      ? 'renamed'
+      : code === '??' || code.includes('A')
+        ? 'added'
+        : code.includes('D')
+          ? 'deleted'
+          : 'modified';
+    if (!path) continue;
+    entries.push({ path, status, ...(from ? { from } : {}) });
+  }
+  return entries;
+}
+
+/** Adds and removes line counts for one file's patch, ignoring the `+++`/`---` header lines. */
+function patchLineCounts(patch: string): { additions: number; deletions: number } {
+  let additions = 0;
+  let deletions = 0;
+  for (const line of patch.split('\n')) {
+    if (line.startsWith('+') && !line.startsWith('+++')) additions++;
+    else if (line.startsWith('-') && !line.startsWith('---')) deletions++;
+  }
+  return { additions, deletions };
+}
 
 export const agentTools: FunctionDeclaration[] = [
   {
@@ -74,9 +123,33 @@ export const agentTools: FunctionDeclaration[] = [
       required: ['script'],
     },
   },
+  {
+    name: 'git_status',
+    description: 'Show the current branch and the changed paths in the Agent worktree, including untracked files. Read-only.',
+    parameters: { type: 'object', properties: {} },
+  },
+  {
+    name: 'git_log',
+    description: 'Show recent commits, newest first: short hash, date, author, and subject. Read-only.',
+    parameters: {
+      type: 'object',
+      properties: { limit: { type: 'number', description: 'How many commits to show, 1–20. Defaults to 10.' } },
+    },
+  },
+  {
+    name: 'git_diff',
+    description: 'Show the uncommitted diff in the Agent worktree, optionally for one path and optionally staged. Read-only.',
+    parameters: {
+      type: 'object',
+      properties: {
+        path: { type: 'string', description: 'Optional repository-relative file or directory.' },
+        staged: { type: 'boolean', description: 'Show staged changes instead of worktree changes.' },
+      },
+    },
+  },
 ];
 
-const readOnlyAgentTools = agentTools.filter(tool => tool.name === 'list_files' || tool.name === 'read_file');
+const readOnlyAgentTools = agentTools.filter(tool => readOnlyTools.has(tool.name));
 
 export const agentSystemPrompt = `You are Agila Agent, a coding assistant working only inside a user-selected Git repository. Editing tasks use a separate temporary Git worktree; read-only inspections may use the current checkout when it has uncommitted local edits.
 
@@ -157,6 +230,8 @@ type AgentWorkspace = {
   summary: string;
   history: AgentConversationMessage[];
   changedFiles: string[];
+  /** Per-file review details, rebuilt from Git on every review refresh. */
+  files: AgentChangedFile[];
   diff: string;
   diffFingerprint: string;
   checks: AgentCheckResult[];
@@ -531,7 +606,7 @@ export class AgentWorkspaceManager {
     const workspace: AgentWorkspace = {
       id, turnId, repository: { ...repository, path: repoRoot }, path: repoRoot,
       branch, baseBranch: branch, baseCommit: base.trim(), task: task.trim(), reply: '',
-      summary: '', history: [], changedFiles: [], diff: '', diffFingerprint: '', checks: [],
+      summary: '', history: [], changedFiles: [], files: [], diff: '', diffFingerprint: '', checks: [],
     };
     this.workspaces.set(id, workspace);
     if (status.trim()) {
@@ -866,14 +941,87 @@ export class AgentWorkspaceManager {
     const number = url ? Number(url.match(/\/pull\/(\d+)/)?.[1]) : NaN;
     if (!url || !Number.isSafeInteger(number) || number < 1) throw new Error('GitHub CLI created a pull request but did not return a recognizable URL. Check your repository in GitHub.');
     workspace.pullRequest = { number, url, title };
+    // Ask GitHub for the state and mergeability it actually sees; the command succeeding is not a promise
+    // that the pull request is open or free of conflicts.
+    await this.refreshPullRequest(id).catch(() => workspace.pullRequest!);
     return workspace.pullRequest;
+  }
+
+  /**
+   * Reads one pull request's live state. `mergeable` stays `UNKNOWN` while GitHub computes it, and the
+   * status-check rollup is reduced to counts so the UI can warn without downloading every check.
+   */
+  private async readPullRequest(workspace: AgentWorkspace, number: number): Promise<AgentPullRequest> {
+    const { stdout } = await execText('gh', [
+      'pr', 'view', String(number), '--json', 'number,url,title,state,mergeable,statusCheckRollup',
+    ], workspace.path, { timeout: 60_000, env: githubCliEnv() });
+    let parsed: {
+      number?: unknown; url?: unknown; title?: unknown; state?: unknown; mergeable?: unknown;
+      statusCheckRollup?: { conclusion?: unknown; state?: unknown }[];
+    };
+    try {
+      parsed = JSON.parse(stdout);
+    } catch {
+      throw new Error('GitHub CLI returned an unreadable pull request. Check the pull request on GitHub.');
+    }
+    const state = typeof parsed.state === 'string' && /^(OPEN|MERGED|CLOSED)$/.test(parsed.state)
+      ? parsed.state as AgentPullRequestState
+      : 'UNKNOWN';
+    const mergeable = typeof parsed.mergeable === 'string' && /^(MERGEABLE|CONFLICTING|UNKNOWN)$/.test(parsed.mergeable)
+      ? parsed.mergeable as 'MERGEABLE' | 'CONFLICTING' | 'UNKNOWN'
+      : 'UNKNOWN';
+    const checks = { passed: 0, failed: 0, pending: 0 };
+    for (const check of Array.isArray(parsed.statusCheckRollup) ? parsed.statusCheckRollup : []) {
+      const verdict = String(check?.conclusion ?? check?.state ?? '').toUpperCase();
+      if (['SUCCESS', 'NEUTRAL', 'SKIPPED'].includes(verdict)) checks.passed++;
+      else if (['FAILURE', 'ERROR', 'TIMED_OUT', 'CANCELLED', 'ACTION_REQUIRED', 'STARTUP_FAILURE'].includes(verdict)) checks.failed++;
+      else checks.pending++;
+    }
+    const reported = checks.passed + checks.failed + checks.pending > 0;
+    return {
+      number: typeof parsed.number === 'number' ? parsed.number : number,
+      url: typeof parsed.url === 'string' && parsed.url ? parsed.url : workspace.pullRequest?.url ?? '',
+      title: typeof parsed.title === 'string' && parsed.title ? parsed.title : workspace.pullRequest?.title ?? prTitle(workspace.task),
+      state,
+      mergeable,
+      ...(reported ? { checks } : {}),
+    };
+  }
+
+  /** Re-reads the pull request so the panel reports GitHub's current state instead of a guess. */
+  async refreshPullRequest(id: string): Promise<AgentPullRequest> {
+    const workspace = this.requireWorkspace(id);
+    if (!workspace.pullRequest) throw new Error('Create a pull request before refreshing it.');
+    const pullRequest = await this.readPullRequest(workspace, workspace.pullRequest.number);
+    workspace.pullRequest = pullRequest;
+    if (pullRequest.state === 'MERGED') workspace.merged = true;
+    return pullRequest;
   }
 
   async mergePullRequest(id: string): Promise<void> {
     const workspace = this.requireWorkspace(id);
     if (!workspace.pullRequest) throw new Error('Create a pull request before merging.');
     if (workspace.merged) return;
+    const before = await this.readPullRequest(workspace, workspace.pullRequest.number).catch(() => undefined);
+    if (before) {
+      workspace.pullRequest = before;
+      if (before.state === 'CLOSED') throw new Error('GitHub reports this pull request is closed, so it cannot be merged. Open a new pull request instead.');
+      if (before.state === 'MERGED') { workspace.merged = true; return; }
+      if (before.mergeable === 'CONFLICTING') {
+        throw new Error('GitHub reports this pull request has merge conflicts. Resolve them before merging.');
+      }
+      if (before.checks?.failed) {
+        throw new Error(`GitHub reports ${before.checks.failed} failing ${before.checks.failed === 1 ? 'check' : 'checks'} on this pull request. Fix or review them, then merge on GitHub if you still want to proceed.`);
+      }
+    }
     await execText('gh', ['pr', 'merge', String(workspace.pullRequest.number), '--squash'], workspace.path, { timeout: 120_000, env: githubCliEnv() });
+    // Confirm with GitHub rather than assuming the merge landed.
+    const after = await this.readPullRequest(workspace, workspace.pullRequest.number).catch(() => undefined);
+    if (after) {
+      workspace.pullRequest = after;
+      if (after.state === 'MERGED') { workspace.merged = true; return; }
+      if (after.state === 'OPEN') throw new Error('GitHub accepted the merge but still reports the pull request as open. Refresh the pull request status in a moment.');
+    }
     workspace.merged = true;
   }
 
@@ -902,7 +1050,7 @@ export class AgentWorkspaceManager {
     approveCommand: AgentCommandApproval,
   ): Promise<string> {
     signal.throwIfAborted();
-    if ((workspace.readOnlySnapshot || workspace.appliedLocally) && name !== 'list_files' && name !== 'read_file') {
+    if ((workspace.readOnlySnapshot || workspace.appliedLocally) && !readOnlyTools.has(name)) {
       return jsonResult({ ok: false, error: 'This Agent follow-up is read-only; file edits and project scripts are disabled.' });
     }
     if (name === 'list_files') {
@@ -992,6 +1140,55 @@ export class AgentWorkspaceManager {
       }
       return jsonResult({ ok: true, path: relativePath, deleted: true, verified: true });
     }
+    if (name === 'git_status') {
+      const { stdout: branch } = await this.git(['branch', '--show-current'], workspace.path, { signal, timeout: 30_000 });
+      const { stdout: status } = await this.git(
+        ['-c', 'status.renames=false', 'status', '--porcelain=v1', '--untracked-files=all', '--', ...reviewPathspec],
+        workspace.path,
+        { signal, timeout: 30_000, maxBuffer: 4_000_000 },
+      );
+      return jsonResult({
+        ok: true,
+        branch: branch.trim() || '(detached HEAD)',
+        status: status.slice(0, maxGitToolOutput),
+        truncated: status.length > maxGitToolOutput,
+      });
+    }
+    if (name === 'git_log') {
+      const requested = typeof args.limit === 'number' && Number.isFinite(args.limit) ? Math.trunc(args.limit) : 10;
+      const limit = Math.min(20, Math.max(1, requested));
+      const { stdout } = await this.git(
+        ['log', `--max-count=${limit}`, '--date=short', '--pretty=format:%h %ad %an: %s'],
+        workspace.path,
+        { signal, timeout: 30_000, maxBuffer: 2_000_000 },
+      );
+      return jsonResult({ ok: true, commits: stdout.slice(0, maxGitToolOutput), truncated: stdout.length > maxGitToolOutput });
+    }
+    if (name === 'git_diff') {
+      const staged = args.staged === true;
+      const relativePath = args.path === undefined || args.path === '' ? undefined : safeRelativePath(args.path);
+      if (relativePath && (blockedPath(relativePath) || sensitivePath(relativePath))) {
+        throw new Error('This generated, dependency, or sensitive path is excluded from Agent mode.');
+      }
+      const pathspec = relativePath ? ['--', relativePath] : ['--', ...reviewPathspec];
+      // Without `staged`, compare against the workspace base commit so deletions and untracked files show.
+      const diffArgs = [
+        'diff', '--no-ext-diff', '--no-textconv', '--no-renames', '--unified=3',
+        ...(staged ? ['--cached'] : [workspace.baseCommit]),
+        ...pathspec,
+      ];
+      // Untracked files only appear through an intent-to-add entry, so review a scratch index seeded from
+      // the base commit. That also keeps the Agent's own staging area out of the picture.
+      const stdout = staged
+        ? (await this.git(diffArgs, workspace.path, { signal, timeout: 30_000, maxBuffer: 4_000_000 })).stdout
+        : await this.withScratchIndex(workspace, async env => (await this.git(diffArgs, workspace.path, { env, signal, timeout: 30_000, maxBuffer: 4_000_000 })).stdout);
+      return jsonResult({
+        ok: true,
+        ...(relativePath ? { path: relativePath } : {}),
+        diff: stdout.slice(0, maxGitToolOutput),
+        truncated: stdout.length > maxGitToolOutput,
+      });
+    }
     if (name === 'run_npm_script') return runNpmScript(workspace, args.script, signal, approveCommand);
     return jsonResult({ ok: false, error: 'Unknown agent tool.' });
   }
@@ -1051,6 +1248,8 @@ export class AgentWorkspaceManager {
     const env = { GIT_INDEX_FILE: indexPath };
     try {
       await mkdir(this.workspacesDirectory, { recursive: true });
+      // `add -N` is what makes untracked files appear in a diff at all; every diff taken under this index
+      // is therefore taken against `workspace.baseCommit`, never against the index itself.
       await this.git(['read-tree', workspace.baseCommit], workspace.path, { env });
       await this.git(['add', '-N', '--', ...reviewPathspec], workspace.path, { env }).catch(() => {});
       return await work(env);
@@ -1063,7 +1262,9 @@ export class AgentWorkspaceManager {
   /** Binary-safe patch of everything in the workspace that differs from the base commit. */
   private worktreePatch(workspace: AgentWorkspace, maxBuffer: number): Promise<string> {
     return this.withScratchIndex(workspace, async env => (await this.git(
-      ['diff', '--binary', '--no-ext-diff', '--no-textconv', '--', ...reviewPathspec],
+      // Diffing against the base commit rather than the index matters: the scratch index records
+      // intent-to-add, which also stages deletions, so an index diff would hide them.
+      ['diff', '--binary', '--no-ext-diff', '--no-textconv', workspace.baseCommit, '--', ...reviewPathspec],
       workspace.path,
       { env, maxBuffer },
     )).stdout);
@@ -1071,15 +1272,96 @@ export class AgentWorkspaceManager {
 
   private async refreshReview(workspace: AgentWorkspace): Promise<void> {
     await this.withScratchIndex(workspace, async env => {
-      const { stdout: status } = await this.git(['status', '--porcelain=v1', '--untracked-files=all', '--', ...reviewPathspec], workspace.path, { env });
-      workspace.changedFiles = status.split(/\r?\n/).filter(Boolean)
-        .map(line => line.slice(3))
-        .filter(path => !blockedPath(path) && !sensitivePath(path))
+      // `-z` keeps paths verbatim; renames are disabled so a move reads as one deletion plus one addition,
+      // which is what the per-file review and revert below can act on.
+      const { stdout: status } = await this.git(
+        ['-c', 'status.renames=false', 'status', '--porcelain=v1', '-z', '--untracked-files=all', '--', ...reviewPathspec],
+        workspace.path,
+        { env, maxBuffer: 4_000_000 },
+      );
+      const entries = parseStatusEntries(status)
+        .filter(entry => !blockedPath(entry.path) && !sensitivePath(entry.path))
+        .filter(entry => !entry.from || (!blockedPath(entry.from) && !sensitivePath(entry.from)))
         .slice(0, maxListedFiles);
-      const { stdout: diff } = await this.git(['diff', '--no-ext-diff', '--no-textconv', '--unified=3', '--', ...reviewPathspec], workspace.path, { env, maxBuffer: 2_000_000 });
+      workspace.files = await this.describeChanges(workspace, entries, env);
+      workspace.changedFiles = workspace.files.map(file => file.path);
+      const { stdout: diff } = await this.git(
+        ['diff', '--no-ext-diff', '--no-textconv', '--no-renames', '--unified=3', workspace.baseCommit, '--', ...reviewPathspec],
+        workspace.path,
+        { env, maxBuffer: 2_000_000 },
+      );
       workspace.diffFingerprint = createHash('sha256').update(status).update('\0').update(diff).digest('hex');
       workspace.diff = diff.length > maxDiffCharacters ? diff.slice(0, maxDiffCharacters) + '\n[Diff truncated in preview.]' : diff;
     });
+  }
+
+  /** One `git diff` per path, so the renderer can show and revert files independently of the whole patch. */
+  private async describeChanges(workspace: AgentWorkspace, entries: StatusEntry[], env: NodeJS.ProcessEnv): Promise<AgentChangedFile[]> {
+    const files: AgentChangedFile[] = [];
+    for (const [index, entry] of entries.entries()) {
+      if (index >= maxDetailedFiles) {
+        files.push({ ...entry, additions: 0, deletions: 0, diff: '' });
+        continue;
+      }
+      let patch = '';
+      try {
+        patch = (await this.git(
+          ['diff', '--no-ext-diff', '--no-textconv', '--no-renames', '--unified=3', workspace.baseCommit, '--', entry.path],
+          workspace.path,
+          { env, maxBuffer: 2_000_000 },
+        )).stdout;
+      } catch {
+        // A path Git cannot diff (for example a file removed between status and diff) is still listed.
+      }
+      const { additions, deletions } = patchLineCounts(patch);
+      files.push({
+        ...entry,
+        additions,
+        deletions,
+        diff: patch.length > maxPerFileDiffCharacters ? patch.slice(0, maxPerFileDiffCharacters) + '\n[Diff truncated for this file.]' : patch,
+      });
+    }
+    return files;
+  }
+
+  /**
+   * Undoes one file's change inside the isolated worktree by restoring it from the workspace base commit,
+   * or deleting it when the Agent created it. Nothing touches the selected checkout.
+   */
+  async revertFile(id: string, path: string): Promise<AgentTaskResult> {
+    const workspace = this.requireWorkspace(id);
+    if (workspace.readOnlySnapshot) throw new Error('This read-only inspection has no Agent changes to revert.');
+    if (workspace.appliedLocally) {
+      throw new Error('These changes are already in your selected checkout. Undo them there with your own Git tools.');
+    }
+    if (workspace.pullRequest) throw new Error('This workspace already has a pull request. Change the files in the pull request instead.');
+    const relativePath = safeRelativePath(path);
+    if (blockedPath(relativePath) || sensitivePath(relativePath)) {
+      throw new Error('This generated, dependency, or sensitive path is excluded from Agent mode.');
+    }
+    await this.refreshReview(workspace);
+    if (!workspace.changedFiles.includes(relativePath)) {
+      throw new Error('That file is not part of this Agent change, so there is nothing to revert.');
+    }
+    const inBase = await this.git(['cat-file', '-e', `${workspace.baseCommit}:${relativePath}`], workspace.path, { timeout: 30_000 })
+      .then(() => true, () => false);
+    if (inBase) {
+      await this.git(['checkout', workspace.baseCommit, '--', relativePath], workspace.path, { timeout: 60_000 });
+    } else {
+      // Files the Agent created have nothing to restore, so they are removed — one regular file, never a
+      // directory and never through a symbolic link.
+      const candidate = resolve(workspace.path, relativePath);
+      if (!isWithin(workspace.path, candidate)) throw new Error('Paths must stay inside the selected repository.');
+      const info = await lstat(candidate).catch(() => undefined);
+      if (info && !info.isFile() && !info.isSymbolicLink()) throw new Error('Only files can be reverted.');
+      if (info) await unlink(candidate);
+    }
+    await this.refreshReview(workspace);
+    if (!workspace.files.length) {
+      workspace.verificationWarning = undefined;
+      workspace.error = undefined;
+    }
+    return this.toResult(workspace);
   }
 
   private toResult(workspace: AgentWorkspace): AgentTaskResult {
@@ -1091,6 +1373,7 @@ export class AgentWorkspaceManager {
       summary: workspace.summary,
       branch: workspace.branch,
       changedFiles: [...workspace.changedFiles],
+      files: workspace.files.map(file => ({ ...file })),
       diff: workspace.diff,
       checks: workspace.checks.map(check => ({ ...check })),
       ...(workspace.sources?.length ? { sources: workspace.sources.map(source => ({ ...source })) } : {}),

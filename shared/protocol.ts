@@ -313,8 +313,31 @@ export type AgentRepository = { name: string; path: string; branch: string };
 export type GitHubRepository = { name: string; private: boolean };
 export type AgentProgress = { id: string; runId: string; status: string };
 export type AgentChunk = { runId: string; text: string };
-export type AgentPullRequest = { number: number; url: string; title: string };
+export type AgentPullRequestState = 'OPEN' | 'MERGED' | 'CLOSED' | 'UNKNOWN';
+export type AgentPullRequest = {
+  number: number;
+  url: string;
+  title: string;
+  /** Latest state GitHub reports, refreshed with `gh pr view` rather than assumed from a command succeeding. */
+  state?: AgentPullRequestState;
+  /** GitHub's mergeability verdict; `UNKNOWN` while GitHub is still computing it. */
+  mergeable?: 'MERGEABLE' | 'CONFLICTING' | 'UNKNOWN';
+  /** Status-check counts from the pull request, when GitHub reports any. */
+  checks?: { passed: number; failed: number; pending: number };
+};
 export type AgentCheckResult = { script: string; status: 'passed' | 'failed' | 'blocked' | 'declined' | 'cancelled'; output: string };
+
+/** One file changed in the Agent worktree, with the patch for that file so review does not need the whole diff. */
+export type AgentChangedFile = {
+  path: string;
+  status: 'added' | 'modified' | 'deleted' | 'renamed';
+  /** The original path when Git reported a rename. */
+  from?: string;
+  additions: number;
+  deletions: number;
+  /** Unified diff for this path only, capped; empty when the file list was truncated for size. */
+  diff: string;
+};
 export type AgentTaskResult = {
   id: string;
   repositoryName: string;
@@ -324,7 +347,10 @@ export type AgentTaskResult = {
   /** Concise summary of the latest Agent reply, used in the PR body (not accumulated across turns). */
   summary: string;
   branch: string;
+  /** Paths of every changed file, in review order. */
   changedFiles: string[];
+  /** Per-file review details: status, line counts, and that file's patch for reverting or reading closely. */
+  files: AgentChangedFile[];
   diff: string;
   checks: AgentCheckResult[];
   /** Web sources for the latest Agent turn, if web search was enabled. */
@@ -474,7 +500,11 @@ export interface Buddy {
   agentApplyLocally(id: string): Promise<AgentTaskResult | null>;
   /** Commits the reviewed worktree changes, pushes its branch, and opens a GitHub pull request. */
   agentCreatePullRequest(id: string): Promise<AgentPullRequest>;
-  /** Merges the task's pull request only after an explicit confirmation dialog. */
+  /** Restores one changed file in the isolated worktree to the workspace base commit, then re-reviews. */
+  agentRevertFile(id: string, path: string): Promise<AgentTaskResult>;
+  /** Re-reads a pull request's state, mergeability, and status checks from GitHub. */
+  agentRefreshPullRequest(id: string): Promise<AgentPullRequest>;
+  /** Merges the task's pull request only after an explicit confirmation dialog and a mergeability check. */
   agentMergePullRequest(id: string): Promise<void>;
   /** Removes the task's isolated worktree and local branch after confirmation. */
   agentDiscard(id: string): Promise<void>;

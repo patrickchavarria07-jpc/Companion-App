@@ -515,6 +515,21 @@ export default function App() {
     });
   }
 
+  /**
+   * Rebuilds the latest Agent reply from an updated result. The change note is derived, not scraped out of
+   * rendered text, so a wording change cannot desynchronise the transcript.
+   */
+  function rewriteAgentReply(result: AgentTaskResult, justApplied: boolean) {
+    setAgentMessages(current => {
+      let lastAssistant = -1;
+      current.forEach((message, index) => { if (message.role === 'assistant') lastAssistant = index; });
+      if (lastAssistant < 0) return current;
+      return current.map((message, index) => index === lastAssistant
+        ? { ...message, content: agentReplyContent(result, justApplied) }
+        : message);
+    });
+  }
+
   function applyAgentChangesLocally() {
     if (!agentResult || agentResult.appliedLocally || agentResult.pullRequest) return;
     const id = agentResult.id;
@@ -524,16 +539,29 @@ export default function App() {
       setAgentResult(current => current?.id === id ? result : current);
       setAgentMode(true);
       setAgentError('');
-      setAgentMessages(current => {
-        let lastAssistant = -1;
-        current.forEach((message, index) => { if (message.role === 'assistant') lastAssistant = index; });
-        if (lastAssistant < 0) return current;
-        return current.map((message, index) => index === lastAssistant
-          // Rebuild the reply text from the updated result via the shared note helper, instead of
-          // scraping a rendered sentence out of `content` — a wording change can't break this.
-          ? { ...message, content: agentReplyContent(result, true) }
-          : message);
-      });
+      rewriteAgentReply(result, true);
+    });
+  }
+
+  function revertAgentFile(path: string) {
+    if (!agentResult || agentResult.readOnlySnapshot || agentResult.appliedLocally || agentResult.pullRequest) return;
+    const id = agentResult.id;
+    void runAgentAction(async () => {
+      const result = await api.agentRevertFile(id, path);
+      setAgentResult(current => current?.id === id ? result : current);
+      setAgentError('');
+      rewriteAgentReply(result, false);
+    });
+  }
+
+  function refreshAgentPullRequest() {
+    if (!agentResult?.pullRequest) return;
+    const id = agentResult.id;
+    void runAgentAction(async () => {
+      const pullRequest = await api.agentRefreshPullRequest(id);
+      setAgentResult(current => current?.id === id
+        ? { ...current, pullRequest, ...(pullRequest.state === 'MERGED' ? { merged: true } : {}) }
+        : current);
     });
   }
 
@@ -911,7 +939,7 @@ export default function App() {
               <small>{agentResult?.readOnlySnapshot
                 ? 'Read-only · no Agent changes'
                 : agentResult
-                  ? `${agentResult.changedFiles.length} files · ${agentResult.checks.length} checks${agentResult.pullRequest ? ` · PR #${agentResult.pullRequest.number}` : ''}`
+                  ? `${agentResult.changedFiles.length} files · ${agentResult.checks.length} checks${agentResult.pullRequest ? ` · PR #${agentResult.pullRequest.number}${agentResult.pullRequest.state ? ` ${agentResult.pullRequest.state.toLowerCase()}` : ''}${agentResult.pullRequest.checks?.failed ? ` · ${agentResult.pullRequest.checks.failed} failing` : ''}` : ''}`
                   : 'Isolated worktree'}</small>
             </summary>
             <AgentWorkspace
@@ -921,6 +949,8 @@ export default function App() {
               status={agentProgress}
               error=""
               onApplyLocally={applyAgentChangesLocally}
+              onRevertFile={revertAgentFile}
+              onRefreshPullRequest={refreshAgentPullRequest}
               onCreatePullRequest={createAgentPullRequest}
               onMergePullRequest={mergeAgentPullRequest}
               onDiscard={discardAgentWorkspace}

@@ -7,7 +7,7 @@
 
 **Verdict:** the happy path works, but the safety model the UI and documentation promise does not exist in the code. Agent edits land directly in the user's checkout, and **Create PR** commits and pushes the user's own branch, sweeping in unrelated work. That combination is a data-loss and privacy risk, and the product actively tells the user the opposite. I would not run this against a repository that matters until P0 is fixed.
 
-**Status:** all three P0 findings and the Phase 0 items are fixed on this branch.
+**Status:** all three P0 findings and Phases 0–2 of the remediation plan are implemented on this branch.
 
 - **Phase 0** (review, secrets, publishing preflight): scratch review index, tool-rejection fallback,
   lifecycle-hook disclosure, no prompt-hanging git/gh, workflow-publish block, wider secret blocklist
@@ -16,9 +16,16 @@
   the read-only inspection the docs describe; publishing commits inside the worktree, pushes only the
   agent branch, and opens the PR with `--head`/`--base`; discarding and app startup remove leftover
   worktrees and branches; approved checks share the checkout's `node_modules`.
+- **Phase 2** (review and lifecycle): per-file review with line counts and a per-file revert, verbatim
+  filenames from `git status -z`, `git_status`/`git_log`/`git_diff` read tools, pull-request state,
+  mergeability, and check counts re-read from GitHub with a refresh action, merges refused on conflicts,
+  failing checks, or a closed PR and confirmed by re-reading state, and an Agent section in
+  `docs/ARCHITECTURE.md`. Testing this surfaced a further defect: the scratch index stages deletions, so
+  `git diff` against the index silently dropped deleted files from the review **and from the applied
+  patch**; every diff now runs against the base commit.
 
-Remaining from the plan: Phase 2 (per-file review with revert, git read tools, mergeability checks, and
-the missing Agent section in `docs/ARCHITECTURE.md`), plus the Phase 3 tool-surface work.
+Remaining: the Phase 3 tool-surface work, and the smaller P2 items left open below (squash-only merge,
+workspace cap, per-turn token usage, non-npm check runners, capability hints for tool-less models).
 
 ---
 
@@ -102,12 +109,22 @@ Additional defects in the same path:
 
 ## P2 — Medium and polish
 
-10. **PR lifecycle:** squash-only merge (`:677`); no mergeability/CI/state check; remote branch never deleted; the local checkout is never updated after merge; `merged` is assumed from the command succeeding rather than re-reading PR state.
-11. **Review UX:** whole-diff only (60,000-character cap, no per-file or per-hunk view), no file-content preview, no revert of applied edits. `changedFiles` is raw porcelain (`line.slice(3)`), so paths with spaces arrive quoted (`"my draft.txt"`) and renames render as `old -> new`.
+10. **PR lifecycle:** ~~no mergeability/CI/state check~~ (fixed in Phase 2: refresh + pre-merge checks);
+    still squash-only, the remote branch is never deleted, the local checkout is not updated after a
+    merge, and nothing offers to delete the merged branch.
+11. **Review UX:** ~~whole-diff only, no per-file view, no revert, C-quoted and `old -> new` paths~~ (fixed in
+    Phase 2: per-file patches with counts and revert, `git status -z` paths, renames reported as a
+    deletion plus an addition so revert and apply act on one path). Applied local edits still have no
+    one-click undo, and there is no hunk-level review.
 12. **Session gaps:** a cap of 4 workspaces with no workspace manager, only an error message (`:436`); checks accumulate across turns; agent turns report no token usage (`AgentTaskResult` has no `usage`, unlike chat); reopening a saved agent transcript shows old messages while the model context starts empty — documented, but there is no banner saying so until a read-only inspection is discarded.
-13. **Tool surface:** 5 tools total. No search/grep, no multi-file read, no git read tools (`status`/`log`/`diff`), `.gitignore`-unaware listing, depth 9 / 800-file cap, 24 tool calls / 12 rounds, 28,000-character reads, 128 KB writes. Checks are npm-only, so Rust/Python/Go/Deno repos cannot run anything. No `AGENTS.md`-style convention discovery.
+13. **Tool surface:** ~~no git read tools~~ (added in Phase 2: `git_status`, `git_log`, `git_diff`). Still no
+    search/grep, no multi-file read, no `AGENTS.md`-style convention discovery, depth 9 / 800-file cap,
+    24 tool calls / 12 rounds, 28,000-character reads, 128 KB writes, and npm-only checks, so
+    Rust/Python/Go/Deno repositories cannot run anything.
 14. **No capability gating:** Settings accepts any model for Agent mode and nothing warns that the selected model may not support tools; the failure only appears at task time (made worse by #5).
-15. **Documentation:** `docs/ARCHITECTURE.md` has no Agent section at all — the `buddy:agent*` IPC channels, apply/publish flow, and the security model for file and exec tools are undocumented, and the document claims to cover "processes, IPC channels, and the security model". `README.md:33` is wrong per #1.
+15. **Documentation:** ~~`docs/ARCHITECTURE.md` has no Agent section~~ (fixed in Phase 2: module table rows,
+    the `buddy:agent*` channels, and an Agent mode section covering the workspace lifecycle, tool surface,
+    review, apply/publish, and what leaves the machine). `README.md:33` was corrected with Phase 1.
 
 ---
 

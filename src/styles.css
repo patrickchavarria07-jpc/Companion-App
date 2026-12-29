@@ -412,6 +412,23 @@ footer { position: relative; padding: 6px 12px 10px; flex: none; background: lin
 .agent-verification-warning { color: var(--warn); }
 .agent-changes { padding: 10px 11px; border: 1px solid var(--edge); border-radius: 10px; background: var(--surface); font-size: 11px; }
 .agent-changes ul { display: grid; gap: 4px; max-height: 110px; overflow: auto; margin: 7px 0 0; padding-left: 16px; color: var(--muted); }
+.agent-file-list { max-height: 260px; padding-left: 0 !important; list-style: none; }
+.agent-file { border: 1px solid var(--edge); border-radius: 8px; background: var(--input); }
+.agent-file summary { display: flex; align-items: baseline; gap: 7px; cursor: pointer; padding: 6px 8px; }
+.agent-file summary code { flex: 1; min-width: 0; overflow-wrap: anywhere; color: var(--text); font-family: var(--font-mono); font-size: 10px; }
+.agent-file-status { flex: none; padding: 1px 5px; border-radius: 5px; background: var(--surface); color: var(--muted); font-size: 9px; font-weight: 700; letter-spacing: .04em; text-transform: uppercase; }
+.agent-file-status.is-added { color: var(--accent); }
+.agent-file-status.is-deleted { color: var(--error-text); }
+.agent-file-counts { display: flex; flex: none; gap: 4px; font-family: var(--font-mono); font-size: 9px; }
+.agent-file-counts .added { color: var(--accent); }
+.agent-file-counts .removed { color: var(--error-text); }
+.agent-file pre { max-height: 220px; overflow: auto; margin: 0; padding: 8px; border-top: 1px solid var(--edge); color: var(--soft-text); font: 9px/1.45 var(--font-mono); white-space: pre; }
+.agent-file-empty { margin: 0; padding: 7px 8px; border-top: 1px solid var(--edge); color: var(--muted); font-size: 10px; }
+.agent-file-revert { margin: 0 8px 8px; font-size: 10px; }
+.agent-diff-help { margin: 0; color: var(--muted); font-size: 10px; line-height: 1.45; }
+.agent-pr-card > span:first-child { min-width: 0; overflow-wrap: anywhere; }
+.agent-pr-actions { display: flex; flex: none; align-items: center; gap: 8px; }
+.agent-pr-actions button { font-size: 10px; }
 .agent-diff { overflow: hidden; border: 1px solid var(--edge); border-radius: 10px; background: var(--input); }
 .agent-diff summary { cursor: pointer; padding: 8px 10px; color: var(--muted); font-size: 11px; font-weight: 650; }
 .agent-diff pre { max-height: 280px; overflow: auto; margin: 0; padding: 9px 10px; border-top: 1px solid var(--edge); color: var(--soft-text); font: 10px/1.5 var(--font-mono); white-space: pre; }

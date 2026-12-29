@@ -4,7 +4,7 @@ import { createRoot, type Root } from 'react-dom/client';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import {
   defaultPrompt, models,
-  type AgentChunk, type AgentProgress, type AgentTaskInput, type Buddy, type Conversation, type ConversationSummary, type Provider, type Settings, type StreamEvent,
+  type AgentChunk, type AgentProgress, type AgentChangedFile, type AgentTaskInput, type Buddy, type Conversation, type ConversationSummary, type Provider, type Settings, type StreamEvent,
 } from '../shared/protocol';
 
 (globalThis as Record<string, unknown>).IS_REACT_ACT_ENVIRONMENT = true;
@@ -72,6 +72,14 @@ let captureImageListeners: ((png: Uint8Array) => void)[] = [];
 let agentProgressListeners: ((event: AgentProgress) => void)[] = [];
 let agentChunkListeners: ((chunk: AgentChunk) => void)[] = [];
 
+/** Per-file review details; the panel renders these, and every fixture below keeps them in step. */
+function agentFiles(paths: string[]): AgentChangedFile[] {
+  return paths.map(path => ({
+    path, status: 'modified' as const, additions: 3, deletions: 1,
+    diff: `diff --git a/${path} b/${path}\n-index a/${path}\n+index b/${path}\n`,
+  }));
+}
+
 const buddyMock: Buddy = {
   expand: vi.fn(async () => {}),
   drag: vi.fn(),
@@ -105,16 +113,26 @@ const buddyMock: Buddy = {
     agentChunkListeners.forEach(callback => callback({ runId, text: 'Updated the requested code.' }));
     return {
       id, repositoryName: 'Companion-App', task: input.task, reply: 'Updated the requested code.', summary: 'Updated the requested code.', branch: 'agila/agent-test',
-      changedFiles: ['src/example.ts'], diff: 'diff --git a/src/example.ts b/src/example.ts',
+      changedFiles: ['src/example.ts'], files: agentFiles(['src/example.ts']), diff: 'diff --git a/src/example.ts b/src/example.ts',
       checks: [{ script: 'typecheck', status: 'passed' as const, output: 'Found no type errors.' }],
     };
   }),
   agentApplyLocally: vi.fn(async (id: string) => ({
     id, repositoryName: 'Companion-App', task: 'Add 2 at the beginning of README.md', reply: 'Updated the requested code.',
-    summary: 'Updated the requested code.', branch: 'agila/agent-test', changedFiles: ['src/example.ts'],
+    summary: 'Updated the requested code.', branch: 'agila/agent-test', changedFiles: ['src/example.ts'], files: agentFiles(['src/example.ts']),
     diff: 'diff --git a/src/example.ts b/src/example.ts', checks: [], appliedLocally: true,
   })),
   agentCreatePullRequest: vi.fn(async () => ({ number: 101, url: 'https://github.com/example/repo/pull/101', title: 'Agent task' })),
+  agentRevertFile: vi.fn(async (id: string) => ({
+    id, repositoryName: 'Companion-App', task: 'Add 2 at the beginning of README.md', reply: 'Updated the requested code.',
+    summary: 'Updated the requested code.', branch: 'agila/agent-test', changedFiles: ['src/one.ts'],
+    files: [{ path: 'src/one.ts', status: 'modified' as const, additions: 2, deletions: 1, diff: 'diff --git a/src/one.ts b/src/one.ts' }],
+    diff: 'diff --git a/src/one.ts b/src/one.ts', checks: [],
+  })),
+  agentRefreshPullRequest: vi.fn(async () => ({
+    number: 101, url: 'https://github.com/example/repo/pull/101', title: 'Agent task',
+    state: 'OPEN' as const, mergeable: 'MERGEABLE' as const, checks: { passed: 2, failed: 0, pending: 0 },
+  })),
   agentMergePullRequest: vi.fn(async () => {}),
   agentDiscard: vi.fn(async () => {}),
   onAgentProgress: callback => {
@@ -1121,7 +1139,7 @@ describe('App and SettingsView', () => {
     vi.mocked(buddyMock.agentTask).mockResolvedValueOnce({
       id: 'inspection', repositoryName: 'Companion-App', task: 'Explain this repository',
       reply: 'It is a desktop app.', summary: 'Repository overview', branch: 'main',
-      changedFiles: [], diff: '', checks: [], readOnlySnapshot: true,
+      changedFiles: [], files: agentFiles([]), diff: '', checks: [], readOnlySnapshot: true,
     });
     await renderOpenedApp();
     await act(async () => [...container.querySelectorAll<HTMLButtonElement>('.mode-switch button')]
@@ -1218,7 +1236,7 @@ describe('App and SettingsView', () => {
     const readOnlyResult = {
       id: 'read-only-inspection', repositoryName: 'Companion-App', task: 'What is in the repo?',
       reply: 'The repository contains a README and source files.', summary: 'Repository overview.', branch: 'main',
-      changedFiles: [], diff: '', checks: [], readOnlySnapshot: true as const,
+      changedFiles: [], files: agentFiles([]), diff: '', checks: [], readOnlySnapshot: true as const,
     };
     vi.mocked(buddyMock.agentTask).mockResolvedValueOnce(readOnlyResult);
     vi.mocked(buddyMock.agentTask).mockResolvedValueOnce({
@@ -1318,7 +1336,7 @@ describe('App and SettingsView', () => {
     vi.mocked(buddyMock.agentTask).mockResolvedValueOnce({
       id: taskId, repositoryName: 'Companion-App', task: 'Can you explain what changed?',
       reply: 'The README now starts with the requested line.', summary: 'Explained the README edit.',
-      branch: 'agila/agent-test', changedFiles: ['src/example.ts'],
+      branch: 'agila/agent-test', changedFiles: ['src/example.ts'], files: agentFiles(['src/example.ts']),
       diff: 'diff --git a/src/example.ts b/src/example.ts', checks: [], appliedLocally: true,
     });
     expect(container.querySelector('.composer button[type="submit"]')?.textContent).toContain('Ask Agent');
@@ -1342,7 +1360,7 @@ describe('App and SettingsView', () => {
     vi.mocked(buddyMock.agentTask).mockResolvedValueOnce({
       id: 'agent-no-diff', repositoryName: 'Companion-App', task: 'Update the README',
       reply: 'I updated README.md.', summary: 'I updated README.md.', branch: 'agila/agent-test',
-      changedFiles: [], diff: '', checks: [],
+      changedFiles: [], files: agentFiles([]), diff: '', checks: [],
       verificationWarning: 'No new file changes were detected in the isolated worktree, so I cannot verify that this edit was applied.',
     });
     await renderOpenedApp();
@@ -1551,5 +1569,97 @@ describe('App and SettingsView', () => {
     await act(async () => { clipboardBtn.click(); });
     await flush();
     expect(container.querySelector('[role="alert"]')?.textContent).toContain('take a screenshot');
+  });
+
+  it('reviews each changed file, reverts one, and keeps the transcript in step', async () => {
+    vi.mocked(buddyMock.agentTask).mockResolvedValueOnce({
+      id: 'workspace-review', repositoryName: 'Companion-App', task: 'Refactor the helpers',
+      reply: 'Refactored both helpers.', summary: 'Refactored both helpers.', branch: 'agila/companion-app-1',
+      changedFiles: ['src/one.ts', 'src/two.ts'],
+      files: [
+        { path: 'src/one.ts', status: 'modified', additions: 2, deletions: 1, diff: 'diff --git a/src/one.ts b/src/one.ts\n-old helper\n+new helper' },
+        { path: 'src/two.ts', status: 'added', additions: 5, deletions: 0, diff: 'diff --git a/src/two.ts b/src/two.ts\n+export const two = 2;' },
+      ],
+      diff: 'diff --git a/src/one.ts b/src/one.ts',
+      checks: [],
+    });
+    await renderOpenedApp();
+    await act(async () => {
+      [...container.querySelectorAll<HTMLButtonElement>('.mode-switch button')]
+        .find(button => button.textContent === 'Agent')!.click();
+    });
+    await act(async () => container.querySelector<HTMLButtonElement>('.agent-repository')!.click());
+    await flush();
+    const textarea = container.querySelector<HTMLTextAreaElement>('textarea[aria-label="Your message"]')!;
+    await act(async () => { setInputValue(textarea, 'Refactor the helpers'); });
+    await act(async () => { container.querySelector<HTMLButtonElement>('.composer button[type="submit"]')!.click(); });
+    await flush();
+
+    const files = [...container.querySelectorAll('.agent-file')];
+    expect(files).toHaveLength(2);
+    expect(files[0].querySelector('.agent-file-status')?.textContent).toBe('Modified');
+    expect(files[1].querySelector('.agent-file-status')?.textContent).toBe('Added');
+    expect(files[0].querySelector('.agent-file-counts')?.textContent).toContain('+2');
+    expect(files[0].querySelector('.agent-file-counts')?.textContent).toContain('−1');
+    expect(files[1].querySelector('.agent-file pre')?.textContent).toContain('export const two = 2;');
+
+    // Reverting acts on one file, through the API, and rewrites the derived change note.
+    const revertButtons = [...container.querySelectorAll<HTMLButtonElement>('.agent-file-revert')];
+    expect(revertButtons).toHaveLength(2);
+    await act(async () => revertButtons[1].click());
+    await flush();
+    expect(buddyMock.agentRevertFile).toHaveBeenCalledWith('workspace-review', 'src/two.ts');
+    const remaining = [...container.querySelectorAll('.agent-file')];
+    expect(remaining).toHaveLength(1);
+    expect(remaining[0].textContent).toContain('src/one.ts');
+    // The reply text is rebuilt from the new result rather than patched as a string.
+    expect(Array.from(container.querySelectorAll('.agent-conversation .message.assistant')).at(-1)?.textContent)
+      .toContain('Verified in the isolated Agent worktree: src/one.ts');
+  });
+
+  it('shows GitHub pull request status and refreshes it on demand', async () => {
+    vi.mocked(buddyMock.agentTask).mockResolvedValueOnce({
+      id: 'workspace-pr', repositoryName: 'Companion-App', task: 'Add the helper',
+      reply: 'Added the helper.', summary: 'Added the helper.', branch: 'agila/companion-app-2',
+      changedFiles: ['src/helper.ts'],
+      files: [{ path: 'src/helper.ts', status: 'added', additions: 3, deletions: 0, diff: 'diff --git a/src/helper.ts b/src/helper.ts\n+export const helper = 1;' }],
+      diff: 'diff --git a/src/helper.ts b/src/helper.ts',
+      checks: [],
+      pullRequest: {
+        number: 42, url: 'https://github.com/example/repo/pull/42', title: 'Add the helper',
+        state: 'OPEN', mergeable: 'CONFLICTING', checks: { passed: 1, failed: 0, pending: 0 },
+      },
+    });
+    await renderOpenedApp();
+    await act(async () => {
+      [...container.querySelectorAll<HTMLButtonElement>('.mode-switch button')]
+        .find(button => button.textContent === 'Agent')!.click();
+    });
+    await act(async () => container.querySelector<HTMLButtonElement>('.agent-repository')!.click());
+    await flush();
+    const textarea = container.querySelector<HTMLTextAreaElement>('textarea[aria-label="Your message"]')!;
+    await act(async () => { setInputValue(textarea, 'Add the helper'); });
+    await act(async () => { container.querySelector<HTMLButtonElement>('.composer button[type="submit"]')!.click(); });
+    await flush();
+
+    const card = () => container.querySelector('.agent-pr-card')?.textContent ?? '';
+    expect(card()).toContain('PR #42 is open');
+    expect(card()).toContain('merge conflicts');
+    expect(card()).toContain('checks: 1 passed, 0 failed, 0 pending');
+    // Conflicts block the merge button, and a published change cannot be reverted in the worktree.
+    const mergeButton = [...container.querySelectorAll<HTMLButtonElement>('button')]
+      .find(button => button.textContent === 'Merge PR #42')!;
+    expect(mergeButton.disabled).toBe(true);
+    expect(container.querySelectorAll('.agent-file-revert')).toHaveLength(0);
+
+    const refresh = [...container.querySelectorAll<HTMLButtonElement>('button')]
+      .find(button => button.textContent === 'Refresh status')!;
+    await act(async () => refresh.click());
+    await flush();
+
+    expect(buddyMock.agentRefreshPullRequest).toHaveBeenCalledWith('workspace-pr');
+    expect(card()).toContain('mergeable');
+    expect(card()).not.toContain('merge conflicts');
+    expect(card()).toContain('checks: 2 passed, 0 failed, 0 pending');
   });
 });
