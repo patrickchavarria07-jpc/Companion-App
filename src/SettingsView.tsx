@@ -68,6 +68,8 @@ export function SettingsView({
   const [activePromptId, setActivePromptId] = useState<string | null>(initial?.activePromptId ?? null);
   const [section, setSection] = useState<Section>('chat');
   const [dirty, setDirty] = useState(false);
+  /** Back was pressed with unsaved changes: ask whether to save them before leaving. */
+  const [confirmLeave, setConfirmLeave] = useState(false);
   const [working, setWorking] = useState(false);
   const [error, setError] = useState('');
   // Gemini suggestions live in the Model field's own dropdown (the native <datalist> arrow
@@ -120,9 +122,8 @@ export function SettingsView({
     }
   }
 
-  async function save(event: FormEvent) {
-    event.preventDefault();
-    if (!provider || !active || working) return;
+  async function saveSettings(): Promise<boolean> {
+    if (!provider || !active || working) return false;
     setWorking(true);
     setError('');
     try {
@@ -143,16 +144,53 @@ export function SettingsView({
         dismissReset: true,
       });
       onSave(saved);
+      return true;
     } catch (err) {
       setError(errorText(err));
+      return false;
     } finally {
       setWorking(false);
     }
   }
 
+  function save(event: FormEvent) {
+    event.preventDefault();
+    void saveSettings();
+  }
+
+  /** Back to chat: straight there when clean, but ask first when edits would be lost. */
+  function goBack() {
+    if (!dirty) onCancel?.();
+    else setConfirmLeave(true);
+  }
+
   return (
     <section className="settings" aria-label="Settings">
-      <h2>Settings</h2>
+      <div className="settings-head">
+        <button type="button" className="secondary settings-back" onClick={goBack}>
+          <svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2.2" strokeLinecap="round" strokeLinejoin="round" aria-hidden="true"><path d="M19 12H5m7 7-7-7 7-7" /></svg>
+          Back
+        </button>
+        <h2>Settings</h2>
+      </div>
+      {confirmLeave && (
+        <div className="confirm-bar" role="alert">
+          <span>You have unsaved changes. Save them before going back?</span>
+          <div className="confirm-actions">
+            <button type="button" className="primary" disabled={working}
+              onClick={() => void saveSettings().then(saved => { if (saved) setConfirmLeave(false); })}>
+              Save changes
+            </button>
+            <button type="button" className="secondary" disabled={working}
+              onClick={() => { setConfirmLeave(false); onCancel?.(); }}>
+              Discard
+            </button>
+            <button type="button" className="secondary" disabled={working} onClick={() => setConfirmLeave(false)}>
+              Keep editing
+            </button>
+          </div>
+        </div>
+      )}
       {wasReset && (
         <div className="error" role="alert">
           Your settings file was unreadable and was reset to defaults. Re-enter any saved API keys and save.
@@ -371,13 +409,17 @@ export function SettingsView({
               )}
             </div>
           </fieldset>
-          <div className="settings-actions">
-            {dirty && <span className="hint">Unsaved changes</span>}
-            <button className="primary" disabled={working}>{working ? 'Working…' : 'Save settings'}</button>
-            {onCancel && (
-              <button type="button" className="secondary" disabled={working} onClick={onCancel}>Cancel</button>
-            )}
-          </div>
+          {/* Save/Cancel only exist while there is something to save or cancel; a clean
+              Settings exits via Back (or the header gear) with no dead buttons. */}
+          {dirty && (
+            <div className="settings-actions">
+              <span className="hint">Unsaved changes</span>
+              <button className="primary" disabled={working}>{working ? 'Working…' : 'Save settings'}</button>
+              {onCancel && (
+                <button type="button" className="secondary" disabled={working} onClick={onCancel}>Cancel</button>
+              )}
+            </div>
+          )}
         </form>
       )}
     </section>
