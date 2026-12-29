@@ -563,7 +563,7 @@ footer { position: relative; padding: 6px 12px 7px; flex: none; background: line
    so the model pill and Chat/Agent switch always keep their share of the single row; only long
    names ellipsize (name span below, full path in the button's tooltip). */
 .agent-repository { display: inline-flex; flex: 0 1 auto; min-width: 0; max-width: 42%; height: 26px; align-items: center; gap: 5px; overflow: hidden; padding: 5px 8px; border: 1px solid var(--edge); border-radius: 9px; background: var(--surface); color: var(--text); font-size: 10px; white-space: nowrap; }
-.agent-repository-icon { display: block; width: 18px; height: 18px; flex: none; }
+.agent-repository-icon { display: block; width: auto; height: 18px; flex: none; }
 .agent-repository-name { min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 .agent-repository:hover:not(:disabled) { border-color: var(--focus); }
 .agent-scope-info { display: grid; flex: none; place-items: center; width: 26px; height: 26px; padding: 0; border: 1px solid var(--edge); border-radius: 50%; background: transparent; color: var(--muted); font-size: 12px; line-height: 1; }
