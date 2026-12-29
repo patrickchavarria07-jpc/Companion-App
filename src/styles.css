@@ -229,6 +229,16 @@ button:focus-visible, input:focus-visible, textarea:focus-visible, select:focus-
   box-shadow: 0 2px 6px rgb(0 0 0 / .40);
   pointer-events: none;
 }
+.buddy-dot {
+  position: absolute; top: -2px; right: -2px; z-index: 1;
+  width: 13px; height: 13px; border-radius: 9999px;
+  border: 1.5px solid #171310; background: #e5484d;
+  box-shadow: 0 2px 6px rgb(0 0 0 / .40);
+  pointer-events: none;
+  animation: buddy-dot-pulse 1.8s ease-in-out infinite;
+}
+@keyframes buddy-dot-pulse { 0%, 100% { transform: scale(1); } 50% { transform: scale(1.18); } }
+@media (prefers-reduced-motion: reduce) { .buddy-dot { animation: none; } }
 .widget.over .buddy-button { border-color: var(--accent); }
 .widget.blocked .buddy-button, .panel.blocked { border-color: var(--danger); cursor: not-allowed; }
 .bot {

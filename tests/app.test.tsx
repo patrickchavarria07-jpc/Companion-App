@@ -661,6 +661,39 @@ describe('App and SettingsView', () => {
     expect(container.querySelector('.buddy-badge')).toBeNull();
   });
 
+  it('dots the collapsed launcher when a response finishes while minimized, then clears it on open', async () => {
+    let resolveChat!: (result: Awaited<ReturnType<typeof buddyMock.chat>>) => void;
+    vi.mocked(buddyMock.chat).mockImplementation(() => new Promise(result => { resolveChat = result; }));
+    await renderOpenedApp();
+    await act(async () => setInputValue(container.querySelector<HTMLTextAreaElement>('textarea[aria-label="Your message"]')!, 'Still thinking?'));
+    await act(async () => { [...container.querySelectorAll<HTMLButtonElement>('button')].find(btn => btn.getAttribute('aria-label') === 'Send')!.click(); });
+    await collapseWidget();
+    // Still running: no dot yet.
+    expect(container.querySelector('.buddy-dot')).toBeNull();
+
+    await act(async () => { resolveChat({ text: 'Done', sources: [] }); });
+    await flush();
+    expect(container.querySelector('.buddy-dot')).not.toBeNull();
+    expect(container.querySelector('button[aria-label^="Open Agila"]')?.getAttribute('aria-label')).toContain('a response finished');
+
+    await act(async () => { container.querySelector<HTMLButtonElement>('button[aria-label^="Open Agila"]')!.click(); });
+    await collapseWidget();
+    expect(container.querySelector('.buddy-dot')).toBeNull();
+  });
+
+  it('shows no launcher dot when a response finishes while the panel is open', async () => {
+    let resolveChat!: (result: Awaited<ReturnType<typeof buddyMock.chat>>) => void;
+    vi.mocked(buddyMock.chat).mockImplementation(() => new Promise(result => { resolveChat = result; }));
+    await renderOpenedApp();
+    await act(async () => setInputValue(container.querySelector<HTMLTextAreaElement>('textarea[aria-label="Your message"]')!, 'Quick one'));
+    await act(async () => { [...container.querySelectorAll<HTMLButtonElement>('button')].find(btn => btn.getAttribute('aria-label') === 'Send')!.click(); });
+    await act(async () => { resolveChat({ text: 'Done', sources: [] }); });
+    await flush();
+
+    await collapseWidget();
+    expect(container.querySelector('.buddy-dot')).toBeNull();
+  });
+
   it('discards an unsaved preview when collapsing Settings', async () => {
     await renderOpenedApp();
     await openSettingsPage('Appearance');

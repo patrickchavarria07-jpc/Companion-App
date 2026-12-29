@@ -139,6 +139,8 @@ export default function App() {
   const [confirmQuit, setConfirmQuit] = useState(false);
   /** An update was reported while collapsed; shown as the launcher badge until the panel opens. */
   const [updateUnread, setUpdateUnread] = useState(false);
+  /** A chat/agent response finished while collapsed; shown as the launcher's red dot until open. */
+  const [responseUnread, setResponseUnread] = useState(false);
   const [updateTarget, setUpdateTarget] = useState<HTMLDivElement | null>(null);
   const [copyingCapture, setCopyingCapture] = useState(false);
   const captureCopy = useRef<AbortController | null>(null);
@@ -268,7 +270,17 @@ export default function App() {
     const offReady = api.onUpdateReady(() => setUpdateUnread(true));
     return () => { offAvailable(); offReady(); };
   }, []);
-  useEffect(() => { if (open) setUpdateUnread(false); }, [open]);
+  useEffect(() => { if (open) { setUpdateUnread(false); setResponseUnread(false); } }, [open]);
+
+  // Dot the launcher when a response that was still running finishes after the panel was
+  // collapsed (chat streaming or an Agent task); finishing while open needs no notification.
+  const responseActive = chat.sending || agentBusy;
+  const wasResponseActive = useRef(false);
+  useEffect(() => {
+    const was = wasResponseActive.current;
+    wasResponseActive.current = responseActive;
+    if (was && !responseActive && !open) setResponseUnread(true);
+  }, [responseActive, open]);
 
   useEffect(() => {
     const off = api.onAgentProgress((event: AgentProgress) => {
@@ -811,6 +823,7 @@ export default function App() {
       className={'widget' + dropState + (opening ? ' opening' : '')}
       title={over && busy ? busyDropMessage : 'Click to open • Drag to move • Drop a PDF, Office file, image, or text file'}
       badge={updateUnread ? 1 : 0}
+      dot={responseUnread}
       dropHandlers={dropHandlers}
       botHandlers={drag.bot}
     />
