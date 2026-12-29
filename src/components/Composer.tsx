@@ -217,8 +217,12 @@ export function Composer(props: {
           token usage beside it, Chat/Agent on the right — so toggling modes never moves them.
           Agent mode adds row 2 for the repository picker: at panel widths (360–460px) the repo
           button plus the model pill, GitHub, and the mode switch cannot share one row without
-          truncating the repository name to nothing, so the picker gets the full row instead and
-          ellipsizes only genuinely long names.
+          truncating the repository name to nothing. On row 2 the picker sizes to its content
+          (capped, ellipsizing only genuinely long names) with GitHub pinned to the right —
+          stretching the picker to the full row made even a short/placeholder label look like a
+          giant input field. The placeholder is the short "Choose repo"; once a repository is
+          selected the button shows its real name, since which repo Agent is scoped to is
+          safety-relevant information.
         */}
         <div className="composer-mode-bar">
           <div className="composer-mode-primary">
@@ -259,7 +263,7 @@ export function Composer(props: {
                   : agentRepository?.path ?? 'Choose a Git repository'}
               >
                 <span aria-hidden="true">⌂</span>
-                <span className="agent-repository-name">{agentRepository?.name ?? 'Choose repository'}</span>
+                <span className="agent-repository-name">{agentRepository?.name ?? 'Choose repo'}</span>
                 <small className="agent-repository-action">{agentRepository ? 'Switch' : 'Browse'}</small>
                 <span aria-hidden="true">⌄</span>
               </button>

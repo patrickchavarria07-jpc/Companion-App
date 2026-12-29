@@ -93,7 +93,7 @@ describe('unified composer', () => {
     expect(primary.querySelector('.model-pill')).toBeTruthy();
     expect(primary.querySelector('.mode-switch')).toBeTruthy();
     expect(primary.querySelector('.agent-repository')).toBeNull();
-    expect(agentRow.querySelector('.agent-repository')?.textContent).toContain('Choose repository');
+    expect(agentRow.querySelector('.agent-repository')?.textContent).toContain('Choose repo');
     expect(agentRow.querySelector('.github-picker-button')?.textContent).toContain('GitHub');
     await act(async () => agentRow.querySelector<HTMLButtonElement>('.github-picker-button')!.click());
     expect(props.onOpenGitHubPicker).toHaveBeenCalledOnce();
@@ -110,7 +110,7 @@ describe('unified composer', () => {
 
     await render({ agentMode: true });
     expect(input().placeholder).toContain('repository');
-    expect(container.querySelector<HTMLButtonElement>('.agent-repository')?.textContent).toContain('Choose repository');
+    expect(container.querySelector<HTMLButtonElement>('.agent-repository')?.textContent).toContain('Choose repo');
     expect(send().disabled).toBe(true);
     await act(async () => container.querySelector<HTMLButtonElement>('.agent-repository')!.click());
     expect(props.onChooseAgentRepository).toHaveBeenCalledOnce();
