@@ -684,16 +684,15 @@ handle('buddy:agentTask', async (id, input, runId, retry) => {
         if (controller.signal.aborted || started !== session) return;
         if (window && !window.isDestroyed()) window.webContents.send('buddy:agentChunk', { runId, text });
       },
-      approveCommand: async (script, repositoryName, lifecycleHooks) => {
-        // `npm run <script>` also runs pre/post hooks; naming them keeps the approval honest.
-        const hooks = lifecycleHooks.length
-          ? ` It also runs ${lifecycleHooks.join(' and ')} from package.json, which your repository or the Agent may have changed.`
-          : '';
+      approveCommand: async ({ command, repositoryName, sideEffects }) => {
+        // Anything else the command will execute — npm lifecycle hooks, build scripts, conftest.py — is named
+        // here, so the approval describes what actually runs rather than only the command the model picked.
+        const extra = sideEffects.length ? ` ${sideEffects.join(' ')}` : '';
         const options: Electron.MessageBoxOptions = {
           type: 'warning',
           title: 'Allow Agent to run a project check?',
-          message: `Agila Agent wants to run npm run ${script} in ${repositoryName}.`,
-          detail: `Project scripts can execute code, access files, and use the network on this computer.${hooks} Run only if you trust this repository.`,
+          message: `Agila Agent wants to run ${command} in ${repositoryName}.`,
+          detail: `Project checks can execute code, access files, and use the network on this computer.${extra} Run only if you trust this repository.`,
           buttons: ['Run once', 'Cancel'],
           defaultId: 1,
           cancelId: 1,

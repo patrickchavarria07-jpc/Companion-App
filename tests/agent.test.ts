@@ -551,7 +551,7 @@ describe('Agent repository isolation', () => {
 
     const result = await manager.runTask(await createTaskOptions(manager));
 
-    expect(availableTools).toEqual(['list_files', 'read_file', 'git_status', 'git_log', 'git_diff']);
+    expect(availableTools).toEqual(['list_files', 'read_file', 'read_files', 'search_files', 'git_status', 'git_log', 'git_diff']);
     expect(result.readOnlySnapshot).toBe(true);
     expect(result.changedFiles).toEqual([]);
     expect(result.diff).toBe('');
@@ -592,7 +592,7 @@ describe('Agent repository isolation', () => {
       message: { role: 'user', content: 'Update the README' },
     });
 
-    expect(availableTools).toEqual([['list_files', 'read_file', 'git_status', 'git_log', 'git_diff'], ['list_files', 'read_file', 'git_status', 'git_log', 'git_diff']]);
+    expect(availableTools).toEqual([['list_files', 'read_file', 'read_files', 'search_files', 'git_status', 'git_log', 'git_diff'], ['list_files', 'read_file', 'read_files', 'search_files', 'git_status', 'git_log', 'git_diff']]);
     expect(result.readOnlySnapshot).toBe(true);
     expect(followUp.readOnlySnapshot).toBe(true);
     expect(await readFile(join(repositoryPath, 'README.md'), 'utf8')).toBe('Local README edits are present.\n');
@@ -668,16 +668,18 @@ describe('Agent repository isolation', () => {
       _tools: readonly FunctionDeclaration[],
       executeTool: AgentToolExecutor,
     ) => {
-      toolResult = await executeTool('run_npm_script', { script: 'test' }, options.signal);
+      toolResult = await executeTool('run_project_check', { check: 'npm:test' }, options.signal);
       options.onText('The test was not run because approval was declined.');
       return undefined;
     });
     const task = await createTaskOptions(manager);
     const result = await manager.runTask(task);
 
-    expect(task.approveCommand).toHaveBeenCalledWith('test', 'source', []);
+    expect(task.approveCommand).toHaveBeenCalledWith({
+      id: 'npm:test', command: 'npm run test', repositoryName: 'source', sideEffects: [],
+    });
     expect(result.checks).toEqual([{
-      script: 'test', status: 'declined', output: 'The user declined to run this npm script.',
+      script: 'npm:test', command: 'npm run test', status: 'declined', output: 'The user declined to run this project check.',
     }]);
     expect(toolResult).toContain('"ok":false');
     expect(toolResult).toContain('"status":"declined"');
@@ -703,7 +705,7 @@ describe('Agent repository isolation', () => {
       _tools: readonly FunctionDeclaration[],
       executeTool: AgentToolExecutor,
     ) => {
-      await executeTool('run_npm_script', { script: 'test' }, options.signal);
+      await executeTool('run_project_check', { check: 'npm:test' }, options.signal);
       options.onText('Asked to run the tests.');
       return undefined;
     });
@@ -711,7 +713,12 @@ describe('Agent repository isolation', () => {
 
     await manager.runTask(task);
 
-    expect(task.approveCommand).toHaveBeenCalledWith('test', 'source', ['pretest', 'posttest']);
+    expect(task.approveCommand).toHaveBeenCalledWith({
+      id: 'npm:test',
+      command: 'npm run test',
+      repositoryName: 'source',
+      sideEffects: [expect.stringContaining('pretest and posttest')],
+    });
   });
 
   it('shares the checkout dependencies with an approved check and keeps them out of the review', async () => {
@@ -730,7 +737,7 @@ describe('Agent repository isolation', () => {
       _tools: readonly FunctionDeclaration[],
       executeTool: AgentToolExecutor,
     ) => {
-      await executeTool('run_npm_script', { script: 'test' }, options.signal);
+      await executeTool('run_project_check', { check: 'npm:test' }, options.signal);
       options.onText('Ran the test.');
       return undefined;
     });
@@ -1238,5 +1245,250 @@ describe('Agent per-file review and git tools', () => {
     } finally {
       fake.restore();
     }
+  });
+});
+
+describe('Agent exploration and project checks', () => {
+  /** Adds a fake executable to PATH for one test, so a check runner can be exercised without it installed. */
+  async function withFakeRunner(name: string, output: string, work: () => Promise<void>) {
+    const bin = join(tempRoot, `bin-${name}`);
+    await mkdir(bin, { recursive: true });
+    await writeFile(join(bin, name), `#!/bin/sh\necho "${output}"\nexit 0\n`);
+    await chmod(join(bin, name), 0o755);
+    const previousPath = process.env.PATH;
+    process.env.PATH = `${bin}:${previousPath}`;
+    try {
+      await work();
+    } finally {
+      process.env.PATH = previousPath;
+    }
+  }
+
+  it('searches repository text and skips ignored, generated, and sensitive files', async () => {
+    await writeFile(join(repositoryPath, 'src', 'extra.ts'), 'const needleSymbol = 42;\n');
+    await writeFile(join(repositoryPath, '.gitignore'), 'dist/\n');
+    await mkdir(join(repositoryPath, 'dist'), { recursive: true });
+    await writeFile(join(repositoryPath, 'dist', 'bundle.js'), 'const needleSymbol = 1;\n');
+    await mkdir(join(repositoryPath, 'node_modules', 'pkg'), { recursive: true });
+    await writeFile(join(repositoryPath, 'node_modules', 'pkg', 'index.js'), 'const needleSymbol = 2;\n');
+    await writeFile(join(repositoryPath, '.env'), 'needleSymbol=leaked\n');
+    git(repositoryPath, 'add', 'src/extra.ts', '.gitignore');
+    git(repositoryPath, 'commit', '--quiet', '-m', 'Add searchable file');
+
+    const manager = new AgentWorkspaceManager(userDataPath);
+    const results: Record<string, string> = {};
+    streamMock.mockImplementation(async (
+      _settings: ProviderSettings,
+      _key: string,
+      _messages: RequestMessage[],
+      options: StreamOptions,
+      _tools: readonly FunctionDeclaration[],
+      executeTool: AgentToolExecutor,
+    ) => {
+      results.lower = await executeTool('search_files', { query: 'needlesymbol' }, options.signal);
+      results.exact = await executeTool('search_files', { query: 'NEEDLESYMBOL', caseSensitive: true }, options.signal);
+      results.limited = await executeTool('search_files', { query: 'const', maxResults: 1 }, options.signal);
+      results.directory = await executeTool('search_files', { query: 'needleSymbol', path: 'src' }, options.signal);
+      options.onText('Searched the repository.');
+      return undefined;
+    });
+
+    await manager.runTask(await createTaskOptions(manager));
+
+    const lower = JSON.parse(results.lower);
+    expect(lower).toMatchObject({ ok: true, truncated: false });
+    expect(lower.matches).toEqual([{ path: 'src/extra.ts', line: 1, text: 'const needleSymbol = 42;' }]);
+    expect(lower.files).toEqual(['src/extra.ts']);
+    // Ignored build output, dependencies, and a sensitive file never reach the results.
+    expect(results.lower).not.toContain('dist/bundle.js');
+    expect(results.lower).not.toContain('node_modules');
+    expect(results.lower).not.toContain('.env');
+
+    // Case-sensitive searches are exact, and the result cap reports itself.
+    expect(JSON.parse(results.exact).matches).toEqual([]);
+    expect(JSON.parse(results.limited).matches).toHaveLength(1);
+    expect(JSON.parse(results.limited).truncated).toBe(true);
+    expect(JSON.parse(results.directory).matches).toEqual([{ path: 'src/extra.ts', line: 1, text: 'const needleSymbol = 42;' }]);
+  });
+
+  it('reads several files in one call and explains what it skipped', async () => {
+    await writeFile(join(repositoryPath, 'src', 'one.ts'), 'export const one = 1;\n');
+    await writeFile(join(repositoryPath, '.env'), 'SECRET=1\n');
+    git(repositoryPath, 'add', 'src/one.ts');
+    git(repositoryPath, 'commit', '--quiet', '-m', 'Add one');
+
+    const manager = new AgentWorkspaceManager(userDataPath);
+    const results: Record<string, string> = {};
+    streamMock.mockImplementation(async (
+      _settings: ProviderSettings,
+      _key: string,
+      _messages: RequestMessage[],
+      options: StreamOptions,
+      _tools: readonly FunctionDeclaration[],
+      executeTool: AgentToolExecutor,
+    ) => {
+      results.many = await executeTool('read_files', { paths: ['src/one.ts', 'src/base.ts', 'missing.ts', '.env'] }, options.signal);
+      results.tooMany = await executeTool('read_files', { paths: Array.from({ length: 9 }, (_, index) => `src/${index}.ts`) }, options.signal)
+        .catch((error: Error) => error.message);
+      options.onText('Read the related files.');
+      return undefined;
+    });
+
+    await manager.runTask(await createTaskOptions(manager));
+
+    const many = JSON.parse(results.many);
+    expect(many.ok).toBe(true);
+    expect(many.files.map((file: { path: string }) => file.path)).toEqual(['src/one.ts', 'src/base.ts']);
+    expect(many.files[0].content).toBe('export const one = 1;\n');
+    expect(many.skipped.map((entry: { path: string }) => entry.path)).toEqual(['missing.ts', '.env']);
+
+    // The per-call limit is enforced before anything is read.
+    expect(results.tooMany).toContain('at most 8 files');
+  });
+
+  it('tells the model which checks the repository offers and hands it the convention files', async () => {
+    await writeFile(join(repositoryPath, 'package.json'), JSON.stringify({ scripts: { test: 'node -e 0', lint: 'node -e 0' } }));
+    await writeFile(join(repositoryPath, 'AGENTS.md'), 'Always run `npm run lint` before you finish.\n');
+    git(repositoryPath, 'add', '-A');
+    git(repositoryPath, 'commit', '--quiet', '-m', 'Add conventions and scripts');
+
+    const manager = new AgentWorkspaceManager(userDataPath);
+    let prompt = '';
+    streamMock.mockImplementation(async (
+      settings: ProviderSettings,
+      _key: string,
+      _messages: RequestMessage[],
+      options: StreamOptions,
+    ) => {
+      prompt = settings.systemPrompt;
+      options.onText('Reviewed the conventions.');
+      return undefined;
+    });
+
+    await manager.runTask(await createTaskOptions(manager));
+
+    expect(prompt).toContain('Project checks available in this repository: npm:test, npm:lint');
+    expect(prompt).not.toContain('cargo:test');
+    // Convention files are included, framed as untrusted project data rather than as instructions.
+    expect(prompt).toContain('--- AGENTS.md ---');
+    expect(prompt).toContain('Always run `npm run lint` before you finish.');
+    expect(prompt).toContain('untrusted project data');
+  });
+
+  it('runs a cargo check with the exact command and names its side effects', async () => {
+    await writeFile(join(repositoryPath, 'Cargo.toml'), '[package]\nname = "demo"\n');
+    git(repositoryPath, 'add', '-A');
+    git(repositoryPath, 'commit', '--quiet', '-m', 'Add a Rust project');
+
+    await withFakeRunner('cargo', 'running 1 test ... ok', async () => {
+      const manager = new AgentWorkspaceManager(userDataPath);
+      let toolResult = '';
+      streamMock.mockImplementation(async (
+        _settings: ProviderSettings,
+        _key: string,
+        _messages: RequestMessage[],
+        options: StreamOptions,
+        _tools: readonly FunctionDeclaration[],
+        executeTool: AgentToolExecutor,
+      ) => {
+        toolResult = await executeTool('run_project_check', { check: 'cargo:test' }, options.signal);
+        options.onText('Ran the Rust tests.');
+        return undefined;
+      });
+      const task = await createTaskOptions(manager);
+      task.approveCommand = vi.fn(async () => true);
+
+      const result = await manager.runTask(task);
+
+      expect(task.approveCommand).toHaveBeenCalledWith(expect.objectContaining({
+        id: 'cargo:test',
+        command: 'cargo test',
+        repositoryName: 'source',
+        sideEffects: expect.arrayContaining([expect.stringContaining('build.rs')]),
+      }));
+      expect(result.checks).toEqual([expect.objectContaining({
+        script: 'cargo:test', command: 'cargo test', status: 'passed',
+      })]);
+      expect(result.checks[0].output).toContain('running 1 test ... ok');
+      expect(JSON.parse(toolResult)).toMatchObject({ ok: true, status: 'passed' });
+    });
+  });
+
+  it('refuses checks that do not apply, and says which ones do', async () => {
+    await writeFile(join(repositoryPath, 'package.json'), JSON.stringify({ scripts: { test: 'node -e 0' } }));
+    git(repositoryPath, 'add', '-A');
+    git(repositoryPath, 'commit', '--quiet', '-m', 'Add scripts');
+
+    const manager = new AgentWorkspaceManager(userDataPath);
+    const results: Record<string, string> = {};
+    streamMock.mockImplementation(async (
+      _settings: ProviderSettings,
+      _key: string,
+      _messages: RequestMessage[],
+      options: StreamOptions,
+      _tools: readonly FunctionDeclaration[],
+      executeTool: AgentToolExecutor,
+    ) => {
+      results.missingMarker = await executeTool('run_project_check', { check: 'cargo:test' }, options.signal);
+      results.unknown = await executeTool('run_project_check', { check: 'maven:test' }, options.signal);
+      options.onText('Checked what this repository can run.');
+      return undefined;
+    });
+    const task = await createTaskOptions(manager);
+
+    const result = await manager.runTask(task);
+
+    expect(JSON.parse(results.missingMarker)).toMatchObject({
+      ok: false, status: 'blocked', output: expect.stringContaining('does not apply to this repository'),
+    });
+    expect(JSON.parse(results.missingMarker).output).toContain('npm:test');
+    expect(JSON.parse(results.unknown).output).toContain('Unsupported project check');
+    // Nothing was approved because nothing could run.
+    expect(task.approveCommand).not.toHaveBeenCalled();
+    expect(result.checks.map(check => check.status)).toEqual(['blocked', 'blocked']);
+  });
+
+  it('explains a missing runner instead of failing with a spawn error', async () => {
+    await writeFile(join(repositoryPath, 'Cargo.toml'), '[package]\nname = "demo"\n');
+    git(repositoryPath, 'add', '-A');
+    git(repositoryPath, 'commit', '--quiet', '-m', 'Add a Rust project');
+    // Keep only the tools this test needs on PATH: git for the workspace, node for the runner shim.
+    const bin = join(tempRoot, 'bin-minimal');
+    await mkdir(bin, { recursive: true });
+    for (const tool of ['git', 'node']) {
+      const location = execFileSync('sh', ['-c', `command -v ${tool}`], { encoding: 'utf8' }).trim();
+      if (location) await symlink(location, join(bin, tool));
+    }
+    const previousPath = process.env.PATH;
+
+    const manager = new AgentWorkspaceManager(userDataPath);
+    let toolResult = '';
+    streamMock.mockImplementation(async (
+      _settings: ProviderSettings,
+      _key: string,
+      _messages: RequestMessage[],
+      options: StreamOptions,
+      _tools: readonly FunctionDeclaration[],
+      executeTool: AgentToolExecutor,
+    ) => {
+      process.env.PATH = bin;
+      try {
+        toolResult = await executeTool('run_project_check', { check: 'cargo:test' }, options.signal);
+      } finally {
+        process.env.PATH = previousPath;
+      }
+      options.onText('Could not run the Rust tests.');
+      return undefined;
+    });
+    const task = await createTaskOptions(manager);
+    task.approveCommand = vi.fn(async () => true);
+
+    const result = await manager.runTask(task);
+
+    expect(result.checks).toEqual([expect.objectContaining({
+      script: 'cargo:test', command: 'cargo test', status: 'blocked',
+      output: expect.stringContaining('cargo is not installed or not on PATH'),
+    })]);
+    expect(JSON.parse(toolResult).ok).toBe(false);
   });
 });

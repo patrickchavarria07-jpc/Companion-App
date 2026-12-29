@@ -325,7 +325,14 @@ export type AgentPullRequest = {
   /** Status-check counts from the pull request, when GitHub reports any. */
   checks?: { passed: number; failed: number; pending: number };
 };
-export type AgentCheckResult = { script: string; status: 'passed' | 'failed' | 'blocked' | 'declined' | 'cancelled'; output: string };
+export type AgentCheckResult = {
+  /** Stable check id, for example `npm:test` or `cargo:test`. */
+  script: string;
+  /** The exact command that ran, for example `npm run test` or `go test ./...`. */
+  command: string;
+  status: 'passed' | 'failed' | 'blocked' | 'declined' | 'cancelled';
+  output: string;
+};
 
 /** One file changed in the Agent worktree, with the patch for that file so review does not need the whole diff. */
 export type AgentChangedFile = {

@@ -114,7 +114,7 @@ const buddyMock: Buddy = {
     return {
       id, repositoryName: 'Companion-App', task: input.task, reply: 'Updated the requested code.', summary: 'Updated the requested code.', branch: 'agila/agent-test',
       changedFiles: ['src/example.ts'], files: agentFiles(['src/example.ts']), diff: 'diff --git a/src/example.ts b/src/example.ts',
-      checks: [{ script: 'typecheck', status: 'passed' as const, output: 'Found no type errors.' }],
+      checks: [{ script: 'npm:typecheck', command: 'npm run typecheck', status: 'passed' as const, output: 'Found no type errors.' }],
     };
   }),
   agentApplyLocally: vi.fn(async (id: string) => ({
