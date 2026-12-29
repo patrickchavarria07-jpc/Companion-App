@@ -131,8 +131,11 @@ per file with a revert action. Reverting restores one path from the base commit 
 Agent created) inside the worktree only.
 
 **Apply and publish.** "Apply changes locally" checks that the checkout is still at the workspace base
-commit and still clean, checks the patch with `git apply --check`, refuses symlink-creating patches, then
-applies it as unstaged edits. "Create PR" checks the GitHub remote and `gh` login, commits inside the
+commit and still clean in the paths the review covers (the same `reviewPathspec`, so a local edit inside a
+generated directory neither creates nor blocks an applyable workspace), drops the patch chunks for
+sensitive or generated paths so only reviewed content is copied, checks the patch with `git apply --check`,
+refuses symlink-creating patches, then applies it as unstaged edits. When chunks were dropped the result
+carries a warning saying so. "Create PR" checks the GitHub remote and `gh` login, commits inside the
 worktree (generated directories excluded from staging), pushes only `agila/…`, and runs
 `gh pr create --head <agent branch> --base <user branch>`. It then re-reads the pull request with
 `gh pr view` for `state`, `mergeable`, and the status-check rollup. Merging re-reads that state first and

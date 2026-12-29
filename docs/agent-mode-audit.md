@@ -124,3 +124,73 @@ Phases 0–3 are sound and the remaining items are the ones already listed. F1 i
 feature phase, because it defeated a guarantee the product states in the review panel — it is fixed in this
 change together with F2 and F3, and the suite is green (856 tests, `lint`, both TypeScript projects, and
 `build`).
+
+---
+
+## 5. Second pass (2026-12-29)
+
+**Method:** the same discipline as §1 — build throwaway repositories, drive them through
+`AgentWorkspaceManager` with a stubbed provider, and look for behaviour that contradicts what the review
+panel, the prompts, and this document promise. Baseline before the pass: **856 tests, `lint`, both
+TypeScript projects, and `build` all green**, so everything below is a behaviour defect, not a broken build.
+Four defects were reproduced and fixed; the first four tests added here fail on the previous code.
+
+### F5 — Applying copied paths the review refuses to show (Medium, fixed)
+
+`applyChangesLocally` filtered `workspace.changedFiles` for sensitive paths, then wrote **the raw worktree
+patch** to the checkout. Any sensitive path that reached the worktree by a route the file tools do not
+control — most realistically a tracked `.env` rewritten by an approved project check — stayed out of
+`changedFiles` and out of the panel, and was copied into the user's checkout verbatim. Reproduced with a
+tracked `.env` holding `TOKEN=original`, one ordinary agent edit, and a check-like rewrite of `.env` in the
+worktree: **Apply changes locally** left `TOKEN=from-the-check` in the checkout while the panel still showed
+a single changed file. Publishing already failed closed here (it re-checks the staged names), so apply was
+the only writer that could carry a blocked path across the boundary — the same guarantee F1 was written to
+protect, failing at the other end of the flow.
+
+**Fix.** The applied patch goes through the same `splitPatch`/`visiblePatch` filter as the review, and
+`patchCreatesSymlink` inspects the patch that is actually applied. When chunks were dropped, the result
+carries a `verificationWarning` naming how many, so a partial apply is never silent. Test: *"never copies a
+sensitive path from the worktree into the selected checkout"*.
+
+### F6 — A dirty generated directory produced a workspace that could never be applied (Medium, fixed)
+
+Deciding whether a workspace may edit uses `reviewPathspec`, which excludes `dist`, `build`, `out`,
+`target`, `coverage`, `node_modules`, … `applyChangesLocally` then ran `git status` over the whole checkout,
+so *any* tracked modification — including one inside an excluded directory — refused the apply with "the
+selected repository has uncommitted changes". Reproduced: a tracked `dist/bundle.js` edited locally, the
+workspace created as an editing workspace (deliberately *not* read-only, per the comment in `runTask`), the
+agent's edit reviewed normally, and **Apply changes locally** refusing forever. The only ways out were
+committing or stashing work in a directory Agent mode claims not to look at.
+
+**Fix.** The apply precondition uses the same pathspec, so "clean enough to edit" and "clean enough to
+apply" agree. An untracked file the user creates at the repository root still blocks applying (the existing
+test for that passes unchanged, and a new test pins it). Test: *"applies when the only other local change is
+inside a generated directory"*.
+
+### F7 — Raw Git errors for folders that are not repositories, and for repositories with no commits (Low, fixed)
+
+Picking a plain folder surfaced `fatal: not a git repository (or any of the parent directories): .git`;
+picking a freshly `git init`-ed project surfaced the three-line `fatal: ambiguous argument 'HEAD'…` plus a
+trailing `HEAD`. Both are the first thing a new user can hit, and neither names the actual problem.
+
+**Fix.** `resolveAgentRepository` reports "That folder is not inside a Git repository…" and distinguishes a
+missing Git binary; `runTask` verifies `HEAD` exists before creating anything and reports "This repository
+has no commits yet. Make an initial commit, then start Agent mode again." The check runs before the
+workspace and worktree exist, so nothing is left behind. Tests: *"explains that a chosen folder is not a Git
+repository"*, *"explains that a repository without commits cannot be used yet"*.
+
+### F8 — Checked and cleared (no change)
+
+- **A file name containing `"` cannot be edited.** `safeRelativePath` rejects it on every platform; legal on
+  POSIX, illegal on Windows. The shared guard is the conservative choice, so this stays.
+- **`revertFile` on a symbolic link** removes the link, not its target (probed in a worktree).
+- **A new file whose name `.gitignore` excludes** cannot be applied over the user's local copy: the
+  intent-to-add entry is refused, so the path never reaches the patch and the checkout file is untouched.
+- **Publishing with a sensitive path in the worktree fails closed** rather than dropping that path. Left
+  deliberately: remote publication should refuse rather than publish a partial change, while local apply
+  (F5) now drops and reports, because the user can inspect the checkout it lands in.
+- **`visiblePatch`'s chunk splitting** remains a heuristic for binary hunks whose payload happens to contain
+  a line starting with `diff --git `; such a fragment keeps its place (a chunk without a readable path is
+  kept), so the failure mode is "filtered less", never "patch corrupted".
+
+Suite after the fixes: **861 tests, `lint`, both TypeScript projects, and `build`**.

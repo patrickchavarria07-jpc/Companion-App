@@ -39,6 +39,13 @@ repository that never owned the worktree, and the mutation IPC calls could race 
 reproductions, and the items checked and cleared (including the pathspec-wildcard assumption, which does not
 reproduce) are in `docs/agent-mode-audit.md`.
 
+**Second pass (2026-12-29):** a further probe of the merged code from the same branch found four more
+defects, all fixed with tests: applying copied sensitive paths that the review hides while publishing
+already refused them; a tracked change inside a generated directory producing an editable workspace that
+could never be applied; and raw Git messages leaking into the panel for folders that are not repositories
+and for repositories with no commits. Details and the items checked and cleared are in
+`docs/agent-mode-audit.md` §5.
+
 Remaining: the smaller P2 items left open below (squash-only merge, workspace cap, per-turn token usage,
 `AGENTS.md`-style conventions nested below the repository root, capability hints for tool-less models).
 
