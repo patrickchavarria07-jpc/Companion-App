@@ -694,6 +694,24 @@ describe('App and SettingsView', () => {
     expect(container.querySelector('.buddy-dot')).toBeNull();
   });
 
+  it('wears shades in the header and tints the panel in Agent mode, but not on the launcher', async () => {
+    vi.mocked(buddyMock.settings).mockImplementation(async () => makeSettings('gemini', { theme: 'golden-eagle' }));
+    await renderOpenedApp();
+    const headerImg = () => container.querySelector<HTMLImageElement>('.bar-bot img')!;
+    expect(headerImg().src).toContain('golden-eagle.jpg');
+    expect(container.querySelector('.panel')?.classList.contains('agent-mode')).toBe(false);
+
+    await act(async () => { [...container.querySelectorAll<HTMLButtonElement>('.mode-switch button')].find(b => b.textContent === 'Agent')!.click(); });
+    expect(headerImg().src).toContain('golden-eagle-shades.jpg');
+    expect(container.querySelector('.panel')?.classList.contains('agent-mode')).toBe(true);
+
+    // Header-only: the collapsed launcher keeps the normal emblem even in Agent mode.
+    await collapseWidget();
+    const launcherImg = container.querySelector<HTMLImageElement>('.buddy-button img')!;
+    expect(launcherImg.src).toContain('golden-eagle.jpg');
+    expect(launcherImg.src).not.toContain('shades');
+  });
+
   it('discards an unsaved preview when collapsing Settings', async () => {
     await renderOpenedApp();
     await openSettingsPage('Appearance');
