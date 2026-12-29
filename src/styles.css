@@ -270,18 +270,20 @@ button:focus-visible, input:focus-visible, textarea:focus-visible, select:focus-
 }
 .panel.over { border-color: var(--accent); }
 .bar {
-  display: flex; align-items: center; gap: 8px; padding: 8px 12px; flex: none;
+  display: flex; align-items: center; gap: 8px; padding: 5px 12px; flex: none;
   border-bottom: 1px solid var(--edge); background: var(--header);
   cursor: grab; user-select: none; touch-action: none;
 }
 .bar:active { cursor: grabbing; }
 .bar button { cursor: pointer; }
-.bar-bot { display: grid; place-items: center; border: 0; border-radius: 8px; background: transparent; padding: 0; width: 44px; height: 36px; flex: none; }
+.bar-bot { display: grid; place-items: center; border: 0; border-radius: 8px; background: transparent; padding: 0; width: 38px; height: 30px; flex: none; }
+/* Header buttons are 28px (the global .icon is 32px) so the slimmer bar stays slim. */
+.bar .icon { width: 28px; height: 28px; }
 .bar-bot:hover { background: var(--hover); }
 .bar-bot .bot { transform: scale(.65); margin-inline: -5px; }
 .buddy-button .bot { transform: scale(.55); }
 .identity { flex: 1; min-width: 0; }
-.identity h1 { font-size: 15px; margin: 0; }
+.identity h1 { font-size: 14px; margin: 0; }
 .app-version { color: var(--muted); font-size: 11px; font-weight: 400; margin-left: 4px; }
 .icon, .primary, .secondary, .danger-btn {
   border: 1px solid transparent; border-radius: 9px; color: inherit; background: transparent;
@@ -398,7 +400,7 @@ button:focus-visible, input:focus-visible, textarea:focus-visible, select:focus-
 .markdown .katex-display { max-width: 100%; overflow-x: auto; overflow-y: hidden; padding: 2px 0; }
 .markdown .katex { overflow-wrap: normal; }
 .markdown hr { border: 0; border-top: 1px solid var(--edge); }
-footer { position: relative; padding: 6px 12px 10px; flex: none; background: linear-gradient(0deg, var(--canvas) 85%, var(--canvas-clear)); }
+footer { position: relative; padding: 6px 12px 7px; flex: none; background: linear-gradient(0deg, var(--canvas) 85%, var(--canvas-clear)); }
 .status-strip { display: flex; justify-content: space-between; align-items: center; gap: 8px; min-height: 24px; padding: 2px 4px; }
 .status { min-width: 0; color: var(--muted); font-size: 11px; overflow-wrap: anywhere; }
 .jump {
@@ -589,7 +591,9 @@ textarea { resize: vertical; }
 .primary, .secondary { padding: 8px 11px; font-weight: 650; font-size: 12px; }
 .primary { color: var(--on-accent); background: var(--accent); }
 .secondary { border-color: var(--highlight-border); }
-.composer-meta { display: flex; align-items: center; flex-wrap: wrap; gap: 10px; margin: 5px 3px 0; color: var(--placeholder); font-size: 10px; }
+/* Slimmer, and flush with the composer edges above (no inline margin): the help text lines up
+   under the composer's left edge and Export/New chat under its right edge. */
+.composer-meta { display: flex; align-items: center; flex-wrap: wrap; gap: 10px; margin: 3px 0 0; color: var(--placeholder); font-size: 10px; line-height: 1.3; }
 .composer-meta .spacer { flex: 1; }
 .composer-meta .reset { margin: 0; padding: 0; color: var(--muted); font-size: 10px; text-decoration: none; }
 .composer-meta .reset:hover:not(:disabled) { color: var(--accent); }
@@ -762,12 +766,12 @@ button.msg-image:hover { border-color: var(--accent); }
 
 /* Local, transparent artwork is used in every size of the companion. */
 .golden-eagle-icon { display: block; width: 54px; height: 54px; object-fit: cover; border-radius: 50%; flex: none; user-select: none; }
-.bar-bot .golden-eagle-icon { width: 34px; height: 34px; }
+.bar-bot .golden-eagle-icon { width: 28px; height: 28px; }
 .buddy-button .golden-eagle-icon { width: 32px; height: 32px; }
 .welcome-avatar .golden-eagle-icon { width: 56px; height: 56px; }
 .theme-card-preview .golden-eagle-icon { width: 62px; height: 62px; }
 .eagle-icon { display: block; width: 54px; height: 62px; object-fit: contain; flex: none; user-select: none; }
-.bar-bot .eagle-icon { width: 34px; height: 36px; }
+.bar-bot .eagle-icon { width: 26px; height: 30px; }
 .buddy-button .eagle-icon { width: auto; height: 34px; }
 .welcome-avatar .eagle-icon { width: 48px; height: 56px; }
 .theme-settings { margin: 8px 0 12px; }
