@@ -137,6 +137,8 @@ export default function App() {
   const agentRunId = useRef('');
   const [over, setOver] = useState(false);
   const [confirmQuit, setConfirmQuit] = useState(false);
+  /** An update was reported while collapsed; shown as the launcher badge until the panel opens. */
+  const [updateUnread, setUpdateUnread] = useState(false);
   const [updateTarget, setUpdateTarget] = useState<HTMLDivElement | null>(null);
   const [copyingCapture, setCopyingCapture] = useState(false);
   const captureCopy = useRef<AbortController | null>(null);
@@ -258,6 +260,15 @@ export default function App() {
       offCapture();
     };
   }, [expand, resume, setError, cancelVoice]);
+
+  // Mirror update announcements into the collapsed launcher's badge (UpdateNotice renders the
+  // banner itself once the panel is open); opening the panel marks it seen.
+  useEffect(() => {
+    const offAvailable = api.onUpdateAvailable(() => setUpdateUnread(true));
+    const offReady = api.onUpdateReady(() => setUpdateUnread(true));
+    return () => { offAvailable(); offReady(); };
+  }, []);
+  useEffect(() => { if (open) setUpdateUnread(false); }, [open]);
 
   useEffect(() => {
     const off = api.onAgentProgress((event: AgentProgress) => {
@@ -799,6 +810,7 @@ export default function App() {
     <Widget
       className={'widget' + dropState + (opening ? ' opening' : '')}
       title={over && busy ? busyDropMessage : 'Click to open • Drag to move • Drop a PDF, Office file, image, or text file'}
+      badge={updateUnread ? 1 : 0}
       dropHandlers={dropHandlers}
       botHandlers={drag.bot}
     />
