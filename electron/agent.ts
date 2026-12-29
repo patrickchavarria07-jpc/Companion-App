@@ -113,6 +113,71 @@ function parseStatusEntries(stdout: string): StatusEntry[] {
   return entries;
 }
 
+/**
+ * A Git pathspec that matches exactly this path.
+ *
+ * Paths arrive from the model and from `git status`, and a bare path is still a pathspec: `[ab].ts` would
+ * glob, `check-ignore` would answer about a different file, and `git checkout -- <path>` could restore more
+ * than the one file the user asked to revert. `:(literal)` removes that ambiguity.
+ */
+function literalPathspec(relativePath: string): string {
+  return `:(literal)${relativePath}`;
+}
+
+/** Decodes the C-style quoting Git uses in patch headers for names with control characters. */
+function unquoteGitPath(value: string): string {
+  if (!value.startsWith('"') || !value.endsWith('"') || value.length < 2) return value;
+  const body = value.slice(1, -1);
+  const simple: Record<string, string> = { n: '\n', t: '\t', r: '\r', '"': '"', '\\': '\\', a: '\u0007', b: '\b', f: '\f', v: '\v' };
+  return body.replace(/\\(?:([0-7]{1,3})|(.))/g, (_match, octal, character) => (
+    octal ? String.fromCharCode(Number.parseInt(octal, 8)) : (simple[character] ?? character)
+  ));
+}
+
+/** The path a patch chunk is about, taken from its `+++ b/` (or, for deletions, `--- a/`) header. */
+function patchChunkPath(chunk: string): string | undefined {
+  const lines = chunk.split('\n');
+  for (const line of lines) {
+    if (line.startsWith('+++ ')) {
+      const target = line.slice(4).split('\t')[0];
+      if (target !== '/dev/null') return unquoteGitPath(target.replace(/^b\//, ''));
+    }
+  }
+  for (const line of lines) {
+    if (line.startsWith('--- ')) {
+      const source = line.slice(4).split('\t')[0];
+      if (source !== '/dev/null') return unquoteGitPath(source.replace(/^a\//, ''));
+    }
+  }
+  return undefined;
+}
+
+/**
+ * Drops patch chunks for paths Agent mode refuses to send anywhere.
+ *
+ * `git diff` is scoped by the review pathspec, but a non-ignored `.env`, `credentials.json`, or `.ssh/id_rsa`
+ * sitting untracked in the user's checkout shows up in a diff of the whole tree. Those file tools refuse such
+ * paths, so the diff the model and the review panel see must refuse them too.
+ */
+function visiblePatch(patch: string): string {
+  if (!patch) return patch;
+  const chunks: string[] = [];
+  let current: string[] = [];
+  const flush = () => {
+    if (!current.length) return;
+    const text = current.join('\n');
+    const relativePath = patchChunkPath(text);
+    if (!relativePath || (!blockedPath(relativePath) && !sensitivePath(relativePath))) chunks.push(text);
+    current = [];
+  };
+  for (const line of patch.split('\n')) {
+    if (line.startsWith('diff --git ')) flush();
+    current.push(line);
+  }
+  flush();
+  return chunks.join('\n');
+}
+
 /** Adds and removes line counts for one file's patch, ignoring the `+++`/`---` header lines. */
 function patchLineCounts(patch: string): { additions: number; deletions: number } {
   let additions = 0;
@@ -858,11 +923,40 @@ export class AgentWorkspaceManager {
     return join(this.workspacesDirectory, `${id}.json`);
   }
 
-  /** Removes one worktree and its agent-owned branch; every step tolerates an already-missing target. */
-  private async removeWorktree(repository: string, worktree: string, branch: string): Promise<void> {
-    await this.git(['worktree', 'remove', '--force', worktree], repository, { timeout: 30_000 }).catch(() => {});
+  /**
+   * True when the repository actually has this path registered as a worktree.
+   *
+   * Startup pruning reads its instructions from a JSON file, so before running `git worktree remove` or
+   * `git branch -D` inside a repository named by that file, check that the repository knows the worktree.
+   * A tampered or corrupted record then cannot delete a branch in an unrelated repository.
+   */
+  private async repositoryKnowsWorktree(repository: string, worktree: string): Promise<boolean> {
+    const { stdout } = await this.git(['worktree', 'list', '--porcelain'], repository, { timeout: 30_000 });
+    const resolved = resolve(worktree);
+    return stdout.split('\n').some(line => line.startsWith('worktree ') && resolve(line.slice('worktree '.length).trim()) === resolved);
+  }
+
+  /**
+   * Removes one worktree and its agent-owned branch; every step tolerates an already-missing target.
+   *
+   * `verifyRepository` is for callers that learned the repository from disk (startup pruning). The in-memory
+   * callers already know which repository and branch they created, so they skip the lookup.
+   */
+  private async removeWorktree(
+    repository: string,
+    worktree: string,
+    branch: string,
+    options: { verifyRepository?: boolean } = {},
+  ): Promise<void> {
+    // A registered worktree can be listed even after its directory was deleted by hand, which is exactly when
+    // the branch would otherwise be left behind forever.
+    const known = options.verifyRepository === true
+      ? await this.repositoryKnowsWorktree(repository, worktree).catch(() => false)
+      : true;
+    if (known) await this.git(['worktree', 'remove', '--force', worktree], repository, { timeout: 30_000 }).catch(() => {});
+    // The directory itself is always inside this app's workspace folder, so removing it is safe regardless.
     await rm(worktree, { recursive: true, force: true }).catch(() => {});
-    if (branch.startsWith(agentBranchPrefix)) {
+    if (known && branch.startsWith(agentBranchPrefix)) {
       await this.git(['branch', '-D', branch], repository, { timeout: 30_000 }).catch(() => {});
     }
   }
@@ -910,7 +1004,7 @@ export class AgentWorkspaceManager {
         await rm(path, { force: true }).catch(() => {});
         continue;
       }
-      await this.removeWorktree(record.repository, record.worktree, record.branch);
+      await this.removeWorktree(record.repository, record.worktree, record.branch, { verifyRepository: true });
       await rm(path, { force: true }).catch(() => {});
       repositories.add(record.repository);
     }
@@ -1417,15 +1511,21 @@ export class AgentWorkspaceManager {
     if (name === 'git_status') {
       const { stdout: branch } = await this.git(['branch', '--show-current'], workspace.path, { signal, timeout: 30_000 });
       const { stdout: status } = await this.git(
-        ['-c', 'status.renames=false', 'status', '--porcelain=v1', '--untracked-files=all', '--', ...reviewPathspec],
+        ['-c', 'status.renames=false', 'status', '--porcelain=v1', '-z', '--untracked-files=all', '--', ...reviewPathspec],
         workspace.path,
         { signal, timeout: 30_000, maxBuffer: 4_000_000 },
       );
+      // Parsed and re-rendered rather than passed through: a raw porcelain listing would name the secrets the
+      // file tools deliberately hide.
+      const lines = parseStatusEntries(status)
+        .filter(entry => !blockedPath(entry.path) && !sensitivePath(entry.path))
+        .map(entry => `${entry.status}: ${entry.path}${entry.from ? ` (from ${entry.from})` : ''}`);
+      const listing = lines.join('\n');
       return jsonResult({
         ok: true,
         branch: branch.trim() || '(detached HEAD)',
-        status: status.slice(0, maxGitToolOutput),
-        truncated: status.length > maxGitToolOutput,
+        status: listing.slice(0, maxGitToolOutput),
+        truncated: listing.length > maxGitToolOutput,
       });
     }
     if (name === 'git_log') {
@@ -1444,7 +1544,7 @@ export class AgentWorkspaceManager {
       if (relativePath && (blockedPath(relativePath) || sensitivePath(relativePath))) {
         throw new Error('This generated, dependency, or sensitive path is excluded from Agent mode.');
       }
-      const pathspec = relativePath ? ['--', relativePath] : ['--', ...reviewPathspec];
+      const pathspec = relativePath ? ['--', literalPathspec(relativePath)] : ['--', ...reviewPathspec];
       // Without `staged`, compare against the workspace base commit so deletions and untracked files show.
       const diffArgs = [
         'diff', '--no-ext-diff', '--no-textconv', '--no-renames', '--unified=3',
@@ -1453,14 +1553,18 @@ export class AgentWorkspaceManager {
       ];
       // Untracked files only appear through an intent-to-add entry, so review a scratch index seeded from
       // the base commit. That also keeps the Agent's own staging area out of the picture.
-      const stdout = staged
+      const raw = staged
         ? (await this.git(diffArgs, workspace.path, { signal, timeout: 30_000, maxBuffer: 4_000_000 })).stdout
         : await this.withScratchIndex(workspace, async env => (await this.git(diffArgs, workspace.path, { env, signal, timeout: 30_000, maxBuffer: 4_000_000 })).stdout);
+      // An untracked `.env` or `credentials.json` in the user's checkout would otherwise be sent to the
+      // provider by this tool even though read_file refuses to open it.
+      const diff = visiblePatch(raw);
+      const shown = diff.slice(0, maxGitToolOutput);
       return jsonResult({
         ok: true,
         ...(relativePath ? { path: relativePath } : {}),
-        diff: stdout.slice(0, maxGitToolOutput),
-        truncated: stdout.length > maxGitToolOutput,
+        diff: shown,
+        truncated: diff.length > shown.length,
       });
     }
     if (name === 'run_project_check') return runProjectCheck(workspace, args.check, signal, approveCommand);
@@ -1498,12 +1602,14 @@ export class AgentWorkspaceManager {
   /** True when an ignore file excludes the path and Git does not track it. */
   private async ignoredPath(root: string, relativePath: string): Promise<boolean> {
     try {
+      // `check-ignore` matches literal pathnames, not pathspecs, so it takes the raw path.
       await this.git(['check-ignore', '-q', '--', relativePath], root);
     } catch {
       return false;
     }
     try {
-      await this.git(['ls-files', '--error-unmatch', '--', relativePath], root);
+      // `ls-files` does take a pathspec, where a bare `[ab].ts` would glob, so pin it to one literal path.
+      await this.git(['ls-files', '--error-unmatch', '--', literalPathspec(relativePath)], root);
       return false;
     } catch {
       return true;
@@ -1565,7 +1671,10 @@ export class AgentWorkspaceManager {
         { env, maxBuffer: 2_000_000 },
       );
       workspace.diffFingerprint = createHash('sha256').update(status).update('\0').update(diff).digest('hex');
-      workspace.diff = diff.length > maxDiffCharacters ? diff.slice(0, maxDiffCharacters) + '\n[Diff truncated in preview.]' : diff;
+      // The patch is filtered before it is stored, so the review panel and anything derived from it can never
+      // show a path the file tools refuse to read.
+      const visible = visiblePatch(diff);
+      workspace.diff = visible.length > maxDiffCharacters ? visible.slice(0, maxDiffCharacters) + '\n[Diff truncated in preview.]' : visible;
     });
   }
 
@@ -1580,7 +1689,7 @@ export class AgentWorkspaceManager {
       let patch = '';
       try {
         patch = (await this.git(
-          ['diff', '--no-ext-diff', '--no-textconv', '--no-renames', '--unified=3', workspace.baseCommit, '--', entry.path],
+          ['diff', '--no-ext-diff', '--no-textconv', '--no-renames', '--unified=3', workspace.baseCommit, '--', literalPathspec(entry.path)],
           workspace.path,
           { env, maxBuffer: 2_000_000 },
         )).stdout;
@@ -1620,7 +1729,7 @@ export class AgentWorkspaceManager {
     const inBase = await this.git(['cat-file', '-e', `${workspace.baseCommit}:${relativePath}`], workspace.path, { timeout: 30_000 })
       .then(() => true, () => false);
     if (inBase) {
-      await this.git(['checkout', workspace.baseCommit, '--', relativePath], workspace.path, { timeout: 60_000 });
+      await this.git(['checkout', workspace.baseCommit, '--', literalPathspec(relativePath)], workspace.path, { timeout: 60_000 });
     } else {
       // Files the Agent created have nothing to restore, so they are removed — one regular file, never a
       // directory and never through a symbolic link.

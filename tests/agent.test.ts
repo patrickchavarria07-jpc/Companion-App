@@ -1492,3 +1492,141 @@ describe('Agent exploration and project checks', () => {
     expect(JSON.parse(toolResult).ok).toBe(false);
   });
 });
+
+describe('Agent review hardening (post-implementation review)', () => {
+  it('never sends an untracked secret to the model through the git tools', async () => {
+    // A checkout the user is mid-way through: one ordinary edit plus the usual local secrets that a missing
+    // .gitignore (or a file added before the ignore rule) leaves untracked but not ignored.
+    await writeFile(join(repositoryPath, 'src', 'base.ts'), 'export const base = false;\n');
+    await writeFile(join(repositoryPath, '.env'), 'API_TOKEN=sk-live-should-never-leave\n');
+    await writeFile(join(repositoryPath, 'credentials.json'), '{"password":"hunter2"}\n');
+    await mkdir(join(repositoryPath, '.ssh'), { recursive: true });
+    await writeFile(join(repositoryPath, '.ssh', 'id_rsa'), 'PRIVATE-KEY-MATERIAL\n');
+
+    const manager = new AgentWorkspaceManager(userDataPath);
+    const results: Record<string, string> = {};
+    streamMock.mockImplementation(async (
+      _settings: ProviderSettings,
+      _key: string,
+      _messages: RequestMessage[],
+      options: StreamOptions,
+      _tools: readonly FunctionDeclaration[],
+      executeTool: AgentToolExecutor,
+    ) => {
+      results.diff = await executeTool('git_diff', {}, options.signal);
+      results.status = await executeTool('git_status', {}, options.signal);
+      results.pathDiff = await executeTool('git_diff', { path: 'src/base.ts' }, options.signal);
+      results.secretDiff = await executeTool('git_diff', { path: '.env' }, options.signal)
+        .catch((error: Error) => error.message);
+      options.onText('Inspected the checkout.');
+      return undefined;
+    });
+
+    const result = await manager.runTask(await createTaskOptions(manager));
+
+    expect(result.readOnlySnapshot).toBe(true);
+    // The ordinary edit is visible…
+    expect(JSON.parse(results.diff).diff).toContain('src/base.ts');
+    expect(JSON.parse(results.pathDiff).diff).toContain('+export const base = false;');
+    // …while secret contents and even their names stay out of everything the model sees.
+    for (const leaked of ['sk-live-should-never-leave', 'hunter2', 'PRIVATE-KEY-MATERIAL']) {
+      expect(results.diff).not.toContain(leaked);
+      expect(results.status).not.toContain(leaked);
+    }
+    expect(results.diff).not.toContain('.env');
+    expect(results.status).not.toContain('.env');
+    expect(results.status).not.toContain('credentials.json');
+    expect(results.status).not.toContain('id_rsa');
+    expect(results.secretDiff).toContain('sensitive file path is excluded');
+  });
+
+  it('keeps a sensitive path out of the review diff even if it appears in the worktree', async () => {
+    const manager = new AgentWorkspaceManager(userDataPath);
+    streamMock.mockImplementation(async (
+      _settings: ProviderSettings,
+      _key: string,
+      _messages: RequestMessage[],
+      options: StreamOptions,
+      _tools: readonly FunctionDeclaration[],
+      executeTool: AgentToolExecutor,
+    ) => {
+      await executeTool('write_file', { path: 'src/feature.ts', content: 'export const feature = true;\n' }, options.signal);
+      options.onText('Added a feature.');
+      return undefined;
+    });
+    const result = await manager.runTask(await createTaskOptions(manager));
+    // Simulate a secret that reached the worktree without the file tools (for example a check script writing
+    // one); the review must still refuse to show it.
+    await writeFile(join(workspaceOf(manager, result.id).path, '.env'), 'TOKEN=should-not-be-reviewed\n');
+
+    const followUp = await manager.runTask({
+      ...await createTaskOptions(manager), turnId: 'user-turn-2', task: 'What changed?',
+      message: { role: 'user', content: 'What changed?' },
+    });
+
+    expect(followUp.changedFiles).toEqual(['src/feature.ts']);
+    expect(followUp.files.map(file => file.path)).toEqual(['src/feature.ts']);
+    expect(followUp.diff).not.toContain('should-not-be-reviewed');
+    expect(followUp.diff).toContain('src/feature.ts');
+  });
+
+  it('reverts exactly one path when a filename contains pathspec characters', async () => {
+    // Two tracked files that a bare pathspec cannot tell apart: `src/[ab].ts` globs to `src/a.ts`.
+    await writeFile(join(repositoryPath, 'src', 'a.ts'), 'export const a = 0;\n');
+    await writeFile(join(repositoryPath, 'src', '[ab].ts'), 'export const bracketed = 0;\n');
+    git(repositoryPath, 'add', '-A');
+    git(repositoryPath, 'commit', '--quiet', '-m', 'Two names that glob alike');
+
+    const manager = new AgentWorkspaceManager(userDataPath);
+    streamMock.mockImplementation(async (
+      _settings: ProviderSettings,
+      _key: string,
+      _messages: RequestMessage[],
+      options: StreamOptions,
+      _tools: readonly FunctionDeclaration[],
+      executeTool: AgentToolExecutor,
+    ) => {
+      await executeTool('write_file', { path: 'src/a.ts', content: 'export const a = 1;\n' }, options.signal);
+      await executeTool('write_file', { path: 'src/[ab].ts', content: 'export const bracketed = 1;\n' }, options.signal);
+      options.onText('Changed two files.');
+      return undefined;
+    });
+    const result = await manager.runTask(await createTaskOptions(manager));
+    const worktreePath = workspaceOf(manager, result.id).path;
+    expect(result.changedFiles).toEqual(['src/[ab].ts', 'src/a.ts']);
+
+    const reverted = await manager.revertFile(result.id, 'src/[ab].ts');
+
+    // Only the requested file is restored; its glob twin keeps the Agent's edit.
+    expect(reverted.changedFiles).toEqual(['src/a.ts']);
+    expect(await readFile(join(worktreePath, 'src', '[ab].ts'), 'utf8')).toBe('export const bracketed = 0;\n');
+    expect(await readFile(join(worktreePath, 'src', 'a.ts'), 'utf8')).toBe('export const a = 1;\n');
+  });
+
+  it('refuses to delete a branch in a repository that does not own the recorded worktree', async () => {
+    // A hostile or corrupted record: the worktree path is inside this app's folder, but the repository it
+    // names is a different repository that happens to have an agila/... branch.
+    const otherRepository = join(tempRoot, 'other');
+    await mkdir(otherRepository, { recursive: true });
+    git(otherRepository, 'init', '--quiet', '--initial-branch=main');
+    git(otherRepository, 'config', 'user.name', 'Other');
+    git(otherRepository, 'config', 'user.email', 'other@example.com');
+    await writeFile(join(otherRepository, 'index.js'), 'console.log(1);\n');
+    git(otherRepository, 'add', '-A');
+    git(otherRepository, 'commit', '--quiet', '-m', 'Initial');
+    git(otherRepository, 'branch', 'agila/source-injected');
+    const forgedDirectory = join(userDataPath, 'agent-workspaces', 'forged');
+    await mkdir(forgedDirectory, { recursive: true });
+    await writeFile(join(userDataPath, 'agent-workspaces', 'forged.json'), JSON.stringify({
+      version: 1, repository: otherRepository, worktree: forgedDirectory, branch: 'agila/source-injected',
+    }));
+
+    const manager = new AgentWorkspaceManager(userDataPath);
+    await manager.pruneStaleWorkspaces();
+
+    // The unrelated repository keeps its branch; only the app-owned path is cleaned up.
+    expect(git(otherRepository, 'branch', '--list', 'agila/*')).toContain('agila/source-injected');
+    expect(await worktreeEntries()).toEqual([]);
+    expect(await readdir(join(userDataPath, 'agent-workspaces'))).not.toContain('forged.json');
+  });
+});
