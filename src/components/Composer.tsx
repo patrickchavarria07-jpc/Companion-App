@@ -345,7 +345,7 @@ export function Composer(props: {
           id="chat-message"
           aria-label="Your message"
           aria-describedby="composer-help"
-          rows={agentMode ? 3 : 2}
+          rows={2}
           placeholder={agentWorkspaceLocked
             ? agentWorkspaceAppliedLocally ? 'Commit or stash local changes, then discard this workspace…' : 'Discard the local workspace to start a new task…'
             : agentMode && agentWorkspaceActive

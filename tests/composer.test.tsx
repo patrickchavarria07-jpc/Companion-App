@@ -75,6 +75,7 @@ describe('unified composer', () => {
     expect(pill.title).toContain('Choose model');
     expect(primary.querySelector('.composer-tokens')?.textContent).toContain('914 tokens');
     expect(primary.querySelector('.mode-switch')).toBeTruthy();
+    expect(input().getAttribute('rows')).toBe('2');
     // Chat mode has no repository button, scope info, or GitHub toolbar button.
     expect(primary.querySelector('.agent-repository')).toBeNull();
     expect(container.querySelector('.agent-scope-info')).toBeNull();
@@ -129,8 +130,9 @@ describe('unified composer', () => {
     expect(props.onOpenGitHubPicker).toHaveBeenCalledOnce();
     // Agent turns report no chat usage, so no stale token count rides along.
     expect(container.querySelector('.composer-tokens')).toBeNull();
-    // Tasks get a taller starting textarea than chat messages (it still auto-grows as you type).
-    expect(input().getAttribute('rows')).toBe('3');
+    // Same starting textarea as Chat (2 rows in both modes; it still auto-grows as you type),
+    // so switching modes does not change the empty composer's height.
+    expect(input().getAttribute('rows')).toBe('2');
   });
 
   it('switches to repo-scoped Agent mode and routes task submissions separately', async () => {
