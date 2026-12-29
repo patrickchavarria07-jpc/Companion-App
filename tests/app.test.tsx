@@ -1133,7 +1133,7 @@ describe('App and SettingsView', () => {
     await act(async () => clone().click());
     await flush();
     expect(container.querySelector('.github-picker')).toBeTruthy();
-    expect(container.querySelector('.agent-repository')?.textContent).toContain('Choose repo');
+    expect(container.querySelector('.agent-repository-name')?.textContent).toBe('Repo');
     await act(async () => clone().click());
     await flush();
     expect(container.querySelector('.github-picker [role="alert"]')?.textContent).toContain('Clone failed');
@@ -1204,7 +1204,7 @@ describe('App and SettingsView', () => {
     const continueButton = () => [...container.querySelectorAll<HTMLButtonElement>('button')]
       .find(button => button.textContent === 'Continue task')!;
     expect(continueButton().disabled).toBe(true);
-    expect(container.querySelector('.agent-scope-note')?.textContent).toContain('Follow-ups stay in this isolated workspace');
+    expect(container.querySelector<HTMLButtonElement>('.agent-scope-info')?.title).toContain('Follow-ups stay in this isolated workspace');
 
     const firstTaskId = vi.mocked(buddyMock.agentTask).mock.calls[0][0];
     await act(async () => { setInputValue(textarea, 'Add a regression test for the helper'); });
@@ -1324,7 +1324,7 @@ describe('App and SettingsView', () => {
     expect([...container.querySelectorAll<HTMLButtonElement>('.mode-switch button')]
       .find(button => button.textContent === 'Agent')?.getAttribute('aria-pressed')).toBe('true');
     expect(textarea.placeholder).toContain('read-only question');
-    expect(container.querySelector('.agent-scope-note')?.textContent).toContain('Read-only Agent questions remain available');
+    expect(container.querySelector<HTMLButtonElement>('.agent-scope-info')?.title).toContain('Read-only Agent questions remain available');
 
     // Applying locally must not leak the review into ordinary chat. Switching back retains it.
     const modeButton = (label: string) => [...container.querySelectorAll<HTMLButtonElement>('.mode-switch button')]

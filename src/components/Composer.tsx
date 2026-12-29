@@ -133,6 +133,18 @@ export function Composer(props: {
           ? 'Requesting microphone access…'
           : 'Hold to talk · Release to send · Ctrl/Cmd+Shift+V toggles';
 
+  // Shown in full as the ⓘ tooltip next to the repository button (see the mode bar below).
+  // Kept state-specific here rather than as a visible note, so Agent mode stays one row tall.
+  const agentScopeInfo = !agentWorkspaceActive
+    ? 'Only this repository is in scope. Relevant code and approved check output may be sent to your selected model; running checks requires approval. Agent mode needs a model that supports tools (function calling).'
+    : agentWorkspaceAppliedLocally
+      ? 'The changes are applied to your checkout. Read-only Agent questions remain available; commit or stash the edits, then discard this workspace before another Agent edit.'
+      : agentWorkspaceReadOnlySnapshot
+        ? 'Read-only follow-ups inspect the current checkout, including local edits. Close this inspection, then commit or stash before starting an Agent edit.'
+        : canInteractWithAgent
+          ? 'Follow-ups stay in this isolated workspace. Switch repository to choose another; Agila will ask before removing this local workspace.'
+          : 'A pull request already exists. Switching removes only this local worktree; the pull request stays on GitHub.';
+
   return (
     <footer hidden={hidden}>
       {/* Rendered only when it has something to say: an always-present empty strip reserved 24px
@@ -217,16 +229,13 @@ export function Composer(props: {
           }}
         />
         {/*
-          Two-row mode bar. Row 1 is identical in Chat and Agent mode — model pill on the left,
-          token usage beside it, Chat/Agent on the right — so toggling modes never moves them.
-          Agent mode adds row 2 for the repository picker: at panel widths (360–460px) the repo
-          button plus the model pill, GitHub, and the mode switch cannot share one row without
-          truncating the repository name to nothing. On row 2 the picker sizes to its content
-          (capped, ellipsizing only genuinely long names) with GitHub pinned to the right —
-          stretching the picker to the full row made even a short/placeholder label look like a
-          giant input field. The placeholder is the short "Choose repo"; once a repository is
-          selected the button shows its real name, since which repo Agent is scoped to is
-          safety-relevant information.
+          Single-row mode bar in both modes — model pill on the left, token usage beside it,
+          Chat/Agent on the right — so toggling modes never moves them. Agent mode adds two
+          compact controls after the pill: the repository button (icon + "Repo" before a repo is
+          chosen, then the real name, truncated if needed, since which repo Agent is scoped to
+          is safety-relevant) and an ⓘ whose tooltip carries the scope/privacy text that used
+          to be a visible multi-line note. GitHub lives in the toolbar (next to Run task) so
+          this row stays uncrowded at minimum panel width.
         */}
         <div className="composer-mode-bar">
           <div className="composer-mode-primary">
@@ -245,6 +254,30 @@ export function Composer(props: {
               </button>
             )}
             {usageLabel && <span className="composer-tokens" title={`Token usage for the last reply: ${usageLabel}`}>· {usageLabel}</span>}
+            {agentMode && (
+              <>
+                <button
+                  type="button"
+                  className="agent-repository"
+                  disabled={composerBusy}
+                  onClick={onChooseAgentRepository}
+                  aria-label={agentRepository ? `Switch repository, currently ${agentRepository.name}` : 'Choose a repository'}
+                  title={agentWorkspaceActive
+                    ? 'Choose another repository. Agila will ask before removing this local Agent workspace.'
+                    : agentRepository?.path ?? 'Choose a Git repository'}
+                >
+                  <span aria-hidden="true">⌂</span>
+                  <span className="agent-repository-name">{agentRepository?.name ?? 'Repo'}</span>
+                  <span aria-hidden="true">⌄</span>
+                </button>
+                <button
+                  type="button"
+                  className="agent-scope-info"
+                  title={agentScopeInfo}
+                  aria-label="Agent scope and privacy information"
+                ><span aria-hidden="true">ⓘ</span></button>
+              </>
+            )}
             <div className="mode-switch" role="group" aria-label="Conversation mode">
               <button type="button" className={!agentMode ? 'is-selected' : ''} aria-pressed={!agentMode}
                 disabled={composerBusy} onClick={() => onAgentModeChange(false)}>Chat</button>
@@ -254,43 +287,7 @@ export function Composer(props: {
                 onClick={() => onAgentModeChange(true)}>Agent</button>
             </div>
           </div>
-          {agentMode && (
-            <div className="composer-mode-agent">
-              <button
-                type="button"
-                className="agent-repository"
-                disabled={composerBusy}
-                onClick={onChooseAgentRepository}
-                aria-label={agentRepository ? `Switch repository, currently ${agentRepository.name}` : 'Choose a repository'}
-                title={agentWorkspaceActive
-                  ? 'Choose another repository. Agila will ask before removing this local Agent workspace.'
-                  : agentRepository?.path ?? 'Choose a Git repository'}
-              >
-                <span aria-hidden="true">⌂</span>
-                <span className="agent-repository-name">{agentRepository?.name ?? 'Choose repo'}</span>
-                <small className="agent-repository-action">{agentRepository ? 'Switch' : 'Browse'}</small>
-                <span aria-hidden="true">⌄</span>
-              </button>
-              <button type="button" className="github-picker-button" disabled={composerBusy}
-                title="Choose a GitHub repository" onClick={onOpenGitHubPicker}>GitHub</button>
-            </div>
-          )}
         </div>
-        {agentMode && (
-          <div className="agent-scope-note">
-            {/* Kept short on purpose: at minimum panel width a long note wrapped to 3–4 lines and
-                squeezed the conversation area. Essentials only (scope, sending, approval, states). */}
-            {!agentWorkspaceActive
-              ? 'Only this repo is in scope. Code may be sent to your model; checks need approval. Needs a tool-calling model.'
-              : agentWorkspaceAppliedLocally
-                ? 'Changes are applied to your checkout. Read-only Agent questions remain available — commit/stash the edits, then discard this workspace before another edit.'
-                : agentWorkspaceReadOnlySnapshot
-                  ? 'Read-only follow-ups inspect this checkout, including local edits. Close the inspection, then commit/stash before an Agent edit.'
-                  : canInteractWithAgent
-                    ? 'Follow-ups stay in this isolated workspace. Switch repo to choose another; Agila will ask before removing this workspace.'
-                    : 'A pull request exists. Switching removes only this local worktree; the pull request stays on GitHub.'}
-          </div>
-        )}
         <textarea
           id="chat-message"
           aria-label="Your message"
@@ -380,18 +377,24 @@ export function Composer(props: {
               onClick={() => setSearchEnabled(current => !current)}
             ><ToolIcon name="search" /><span>Web search</span><span className="search-dot" aria-hidden="true" /></button>
           </div>
-          {agentBusy ? (
-            <button type="button" className="primary stop" onClick={onStop}>Stop agent</button>
-          ) : voiceRecording || voiceStarting || voiceProcessing ? (
-            <button type="button" className="primary stop" onClick={onVoiceCancel}>Cancel voice</button>
-          ) : sending || copyingCapture || attaching ? (
-            <button type="button" className="primary stop" onClick={onStop}>{attaching ? 'Cancel' : 'Stop'}</button>
-          ) : (
-            <button type="submit" className="primary send" disabled={composerBusy || !canSend}
-              title={agentMode ? agentSubmitTitle : 'Send message (Enter)'}>
-              <ToolIcon name="send" />{agentMode ? agentSubmitLabel : 'Send'}
-            </button>
-          )}
+          <div className="composer-main-actions">
+            {agentMode && (
+              <button type="button" className="github-picker-button" disabled={composerBusy}
+                title="Choose a GitHub repository" onClick={onOpenGitHubPicker}>GitHub</button>
+            )}
+            {agentBusy ? (
+              <button type="button" className="primary stop" onClick={onStop}>Stop agent</button>
+            ) : voiceRecording || voiceStarting || voiceProcessing ? (
+              <button type="button" className="primary stop" onClick={onVoiceCancel}>Cancel voice</button>
+            ) : sending || copyingCapture || attaching ? (
+              <button type="button" className="primary stop" onClick={onStop}>{attaching ? 'Cancel' : 'Stop'}</button>
+            ) : (
+              <button type="submit" className="primary send" disabled={composerBusy || !canSend}
+                title={agentMode ? agentSubmitTitle : 'Send message (Enter)'}>
+                <ToolIcon name="send" />{agentMode ? agentSubmitLabel : 'Send'}
+              </button>
+            )}
+          </div>
         </div>
       </form>
       <span className="sr-only" id="web-search-provider">

@@ -73,8 +73,10 @@ describe('unified composer', () => {
     expect(pill.title).toContain('Change model in Settings');
     expect(primary.querySelector('.composer-tokens')?.textContent).toContain('914 tokens');
     expect(primary.querySelector('.mode-switch')).toBeTruthy();
-    // Chat mode has no repository row.
-    expect(container.querySelector('.composer-mode-agent')).toBeNull();
+    // Chat mode has no repository button, scope info, or GitHub toolbar button.
+    expect(primary.querySelector('.agent-repository')).toBeNull();
+    expect(container.querySelector('.agent-scope-info')).toBeNull();
+    expect(container.querySelector('.github-picker-button')).toBeNull();
     await act(async () => pill.click());
     expect(props.onOpenModelSettings).toHaveBeenCalledOnce();
 
@@ -84,25 +86,30 @@ describe('unified composer', () => {
     expect(container.querySelector<HTMLButtonElement>('.model-pill')?.disabled).toBe(true);
   });
 
-  it('puts the repository picker and GitHub button on their own row in Agent mode', async () => {
+  it('puts a compact repository button and scope info on the primary row, GitHub in the toolbar', async () => {
     // App passes no usageLabel in Agent mode (agent turns report no token usage).
     await render({ agentMode: true, usageLabel: undefined });
     const primary = container.querySelector('.composer-mode-primary')!;
-    const agentRow = container.querySelector('.composer-mode-agent')!;
-    // Row 1 keeps the model pill and Chat/Agent switch; the long repo picker does not squeeze in there.
     expect(primary.querySelector('.model-pill')).toBeTruthy();
     expect(primary.querySelector('.mode-switch')).toBeTruthy();
-    expect(primary.querySelector('.agent-repository')).toBeNull();
-    expect(agentRow.querySelector('.agent-repository')?.textContent).toContain('Choose repo');
-    expect(agentRow.querySelector('.github-picker-button')?.textContent).toContain('GitHub');
-    await act(async () => agentRow.querySelector<HTMLButtonElement>('.github-picker-button')!.click());
+    // Compact placeholder: icon + "Repo" only, no Browse/Switch suffix.
+    expect(primary.querySelector('.agent-repository-name')?.textContent).toBe('Repo');
+    // The scope/privacy text is the ⓘ tooltip, not a visible multi-line note.
+    const info = primary.querySelector<HTMLButtonElement>('.agent-scope-info')!;
+    expect(info.title).toContain('Only this repository is in scope');
+    expect(info.title).toContain('approved check output may be sent to your selected model');
+    expect(info.title).toContain('Agent mode needs a model that supports tools (function calling)');
+    expect(container.querySelector('.agent-scope-note')).toBeNull();
+    // GitHub moved out of the mode bar into the toolbar, beside the submit button.
+    const github = container.querySelector('.composer-toolbar')!.querySelector<HTMLButtonElement>('.github-picker-button')!;
+    expect(github.textContent).toContain('GitHub');
+    expect(primary.querySelector('.github-picker-button')).toBeNull();
+    await act(async () => github.click());
     expect(props.onOpenGitHubPicker).toHaveBeenCalledOnce();
     // Agent turns report no chat usage, so no stale token count rides along.
     expect(container.querySelector('.composer-tokens')).toBeNull();
     // Tasks get a taller starting textarea than chat messages (it still auto-grows as you type).
     expect(input().getAttribute('rows')).toBe('3');
-    // The scope note stays short so it cannot wrap into several lines at minimum panel width.
-    expect(container.querySelector('.agent-scope-note')?.textContent?.length).toBeLessThan(120);
   });
 
   it('switches to repo-scoped Agent mode and routes task submissions separately', async () => {
@@ -114,7 +121,7 @@ describe('unified composer', () => {
 
     await render({ agentMode: true });
     expect(input().placeholder).toContain('repository');
-    expect(container.querySelector<HTMLButtonElement>('.agent-repository')?.textContent).toContain('Choose repo');
+    expect(container.querySelector('.agent-repository-name')?.textContent).toBe('Repo');
     expect(send().disabled).toBe(true);
     await act(async () => container.querySelector<HTMLButtonElement>('.agent-repository')!.click());
     expect(props.onChooseAgentRepository).toHaveBeenCalledOnce();
@@ -129,7 +136,9 @@ describe('unified composer', () => {
     await render({ agentWorkspaceActive: true });
     expect(input().readOnly).toBe(false);
     expect(container.querySelector<HTMLButtonElement>('.agent-repository')?.disabled).toBe(false);
-    expect(container.querySelector<HTMLButtonElement>('.agent-repository')?.textContent).toContain('Switch');
+    // Selected state shows the real repository name (no Switch suffix; the aria-label carries it).
+    expect(container.querySelector('.agent-repository-name')?.textContent).toBe('Companion-App');
+    expect(container.querySelector<HTMLButtonElement>('.agent-repository')?.getAttribute('aria-label')).toContain('Switch repository');
     expect(send().textContent).toContain('Continue task');
     expect(send().disabled).toBe(false);
     await act(async () => send().click());
@@ -139,14 +148,14 @@ describe('unified composer', () => {
     expect(send().disabled).toBe(true);
     expect(send().textContent).toContain('PR created');
     expect(input().readOnly).toBe(true);
-    expect(container.querySelector('.agent-scope-note')?.textContent).toContain('the pull request stays on GitHub');
+    expect(container.querySelector<HTMLButtonElement>('.agent-scope-info')?.title).toContain('the pull request stays on GitHub');
 
     await render({ canInteractWithAgent: true, agentWorkspaceAppliedLocally: true });
     expect(send().textContent).toContain('Ask Agent');
     expect(send().disabled).toBe(false);
     expect(input().readOnly).toBe(false);
     expect(input().placeholder).toContain('read-only question');
-    expect(container.querySelector('.agent-scope-note')?.textContent).toContain('Read-only Agent questions remain available');
+    expect(container.querySelector<HTMLButtonElement>('.agent-scope-info')?.title).toContain('Read-only Agent questions remain available');
     await act(async () => send().click());
     expect(props.onAgentSend).toHaveBeenCalledTimes(3);
 
@@ -157,7 +166,7 @@ describe('unified composer', () => {
     });
     expect(input().readOnly).toBe(false);
     expect(input().placeholder).toContain('read-only follow-up');
-    expect(container.querySelector('.agent-scope-note')?.textContent).toContain('including local edits');
+    expect(container.querySelector<HTMLButtonElement>('.agent-scope-info')?.title).toContain('including local edits');
     expect(send().textContent).toContain('Ask Agent');
   });
 
