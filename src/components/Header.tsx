@@ -15,10 +15,13 @@ type DragHandlers = {
 /**
  * The draggable panel title bar with view toggles and window controls.
  * One line only (name + version): the active provider/model lives in the composer
- * (see `Composer`'s model pill), so the header stays the same in Chat and Agent mode.
+ * (see `Composer`'s model pill). In Agent mode the header bot wears shades — the one
+ * header element that changes with the mode (the launcher keeps the normal logo).
  */
-export function Header({ view, onToggle, onCollapse, onQuit, dragHandlers }: {
+export function Header({ view, agentMode, onToggle, onCollapse, onQuit, dragHandlers }: {
   view: View;
+  /** Agent mode swaps the header bot to its shades variant; omitted keeps the normal emblem. */
+  agentMode?: boolean;
   onToggle: (view: Exclude<View, 'chat'>) => void;
   onCollapse: () => void;
   onQuit: () => void;
@@ -26,7 +29,7 @@ export function Header({ view, onToggle, onCollapse, onQuit, dragHandlers }: {
 }) {
   return (
     <header className="bar" title="Drag to move" {...dragHandlers}>
-      <button className="bar-bot" aria-label={'Collapse ' + appName} title={'Collapse ' + appName} onClick={onCollapse}><Bot /></button>
+      <button className="bar-bot" aria-label={'Collapse ' + appName} title={'Collapse ' + appName} onClick={onCollapse}><Bot shades={agentMode} /></button>
       <div className="identity"><h1 title={appTagline}>{appName} <span className="app-version" title={'Version ' + appVersion}>v{appVersion}</span></h1></div>
       <button className="icon" title="Chats" aria-label="Chats" aria-pressed={view === 'chats'} onClick={() => onToggle('chats')}>☰</button>
       <button className="icon" title="Settings" aria-label="Settings" aria-pressed={view === 'settings'} onClick={() => onToggle('settings')}>⚙</button>

@@ -855,9 +855,10 @@ export default function App() {
   return (
     <ThemeContext.Provider value={theme}>
     <UpdateNotice target={updateTarget} />
-    {open ? <main className={'panel' + dropState + (closing ? ' closing' : '')} {...dropHandlers}>
+    {open ? <main className={'panel' + dropState + (closing ? ' closing' : '') + (agentMode ? ' agent-mode' : '')} {...dropHandlers}>
       <Header
         view={view}
+        agentMode={agentMode}
         onToggle={next => { setThemePreview(undefined); setView(current => (current === next ? 'chat' : next)); }}
         onCollapse={() => void expand(false)}
         onQuit={requestQuit}
