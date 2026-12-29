@@ -1436,10 +1436,17 @@ describe('App and SettingsView', () => {
     await act(async () => container.querySelector<HTMLButtonElement>('.agent-repository')!.click());
     await flush();
     const textarea = container.querySelector<HTMLTextAreaElement>('textarea[aria-label="Your message"]')!;
+    vi.mocked(buddyMock.agentTask).mockResolvedValueOnce({
+      id: 'task-1', repositoryName: 'Companion-App', task: 'Change the version to 1.5.7', reply: 'Updated the requested code.',
+      summary: 'Updated the requested code.', branch: 'agila/agent-test', changedFiles: ['package.json'], files: agentFiles(['package.json']),
+      diff: 'diff --git a/package.json b/package.json', checks: [], localEditOverlaps: ['package.json'],
+    });
     await act(async () => { setInputValue(textarea, 'Change the version to 1.5.7'); });
     await act(async () => { container.querySelector<HTMLButtonElement>('.composer button[type="submit"]')!.click(); });
     await flush();
     expect(container.querySelector('.agent-result')).toBeTruthy();
+    // The panel warns up front that the Agent change sits on the user's local edits to that file.
+    expect(container.querySelector('.agent-workspace')?.textContent).toContain('sit on top of your uncommitted local edits');
 
     vi.mocked(buddyMock.agentCreatePullRequest).mockRejectedValueOnce(
       new Error('Publishing is blocked because the reviewed changes include package.json, which also carry your uncommitted local edits.'),

@@ -76,6 +76,11 @@ export function AgentWorkspace(props: {
                 ? 'The files listed below are present in this isolated worktree; the selected checkout stays unchanged until you apply them locally. A PR is a separate GitHub workflow and does not update this checkout.'
                 : 'No file changes are verified in this isolated worktree; the original repository stays unchanged.'}
           </p>
+          {result.localEditOverlaps && result.localEditOverlaps.length > 0 && !result.appliedLocally && !result.pullRequest && (
+            <p className="agent-worktree-note" role="status">
+              The Agent changes to {result.localEditOverlaps.join(', ')} sit on top of your uncommitted local edits to the same {result.localEditOverlaps.length === 1 ? 'file' : 'files'}. Applying locally keeps those edits in your checkout; creating a PR will publish them along with the Agent changes.
+            </p>
+          )}
           {result.appliedLocally && <p className="agent-applied-note" role="status">Applied locally. Nothing was committed or pushed.</p>}
           {result.error && <div className="error agent-error" role="alert">{result.error}</div>}
           {result.verificationWarning && <p className="agent-verification-warning" role="status">{result.verificationWarning}</p>}
