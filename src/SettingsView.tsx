@@ -1,4 +1,4 @@
-import { useEffect, useState, type FormEvent } from 'react';
+import { useEffect, useRef, useState, type FormEvent } from 'react';
 import {
   envKeyName, geminiModelOptions, models, requiresApiKey, usesApiKey, type KeySource, type Provider, type SavedPrompt, type Settings,
 } from '../shared/protocol';
@@ -70,6 +70,10 @@ export function SettingsView({
   const [dirty, setDirty] = useState(false);
   const [working, setWorking] = useState(false);
   const [error, setError] = useState('');
+  // Gemini suggestions live in the Model field's own dropdown (the native <datalist> arrow
+  // proved unreliable in the app), not in a separate options list below the field.
+  const [modelMenuOpen, setModelMenuOpen] = useState(false);
+  const modelInputRef = useRef<HTMLInputElement>(null);
 
   useEffect(() => {
     if (provider) return;
@@ -98,6 +102,7 @@ export function SettingsView({
 
   async function select(next: Provider) {
     setError('');
+    setModelMenuOpen(false);
     setDirty(true);
     if (drafts[next]) {
       setProvider(next);
@@ -199,39 +204,68 @@ export function SettingsView({
                     </>
                   )}
                   <label>Model
-                    <input
-                      required
-                      maxLength={200}
-                      list={provider === 'gemini' ? 'gemini-free-models' : undefined}
-                      value={active.model}
-                      placeholder={models[provider] || 'For example gpt-4o-mini or the model loaded in your server'}
-                      onChange={event => patchActive({ model: event.target.value })}
-                    />
-                    {provider === 'gemini' && <datalist id="gemini-free-models">
-                      {geminiModelOptions.map(model => <option key={model} value={model} />)}
-                    </datalist>}
+                    <span
+                      className="model-input-wrap"
+                      onBlur={event => {
+                        if (!(event.relatedTarget instanceof Node) || !event.currentTarget.contains(event.relatedTarget)) {
+                          setModelMenuOpen(false);
+                        }
+                      }}
+                      onKeyDown={event => { if (event.key === 'Escape') setModelMenuOpen(false); }}
+                    >
+                      <input
+                        ref={modelInputRef}
+                        required
+                        maxLength={200}
+                        value={active.model}
+                        placeholder={models[provider] || 'For example gpt-4o-mini or the model loaded in your server'}
+                        onChange={event => patchActive({ model: event.target.value })}
+                        onKeyDown={event => {
+                          if (event.key === 'ArrowDown' && provider === 'gemini') {
+                            event.preventDefault();
+                            setModelMenuOpen(true);
+                          }
+                        }}
+                      />
+                      {provider === 'gemini' && (
+                        <>
+                          <button
+                            type="button"
+                            className="model-dropdown-toggle"
+                            aria-haspopup="listbox"
+                            aria-expanded={modelMenuOpen}
+                            aria-label="Choose a Gemini model"
+                            title="Choose a Gemini model"
+                            onClick={() => setModelMenuOpen(open => !open)}
+                          ><span aria-hidden="true">⌄</span></button>
+                          {modelMenuOpen && (
+                            <ul className="model-dropdown" role="listbox" aria-label="Gemini models">
+                              {geminiModelOptions.map(model => (
+                                <li key={model} role="option" aria-selected={active.model === model}>
+                                  <button
+                                    type="button"
+                                    className={active.model === model ? 'is-selected' : ''}
+                                    onClick={() => {
+                                      patchActive({ model });
+                                      setModelMenuOpen(false);
+                                      modelInputRef.current?.focus();
+                                    }}
+                                  >
+                                    {model}
+                                  </button>
+                                </li>
+                              ))}
+                            </ul>
+                          )}
+                        </>
+                      )}
+                    </span>
                   </label>
-                  {provider === 'gemini' && <>
-                    <div className="gemini-model-options" aria-label="Gemini model options">
-                      <span>Gemini model options</span>
-                      <ul>
-                        {geminiModelOptions.map(model => (
-                          <li key={model}>
-                            <button
-                              type="button"
-                              aria-pressed={active.model === model}
-                              onClick={() => patchActive({ model })}
-                            >
-                              {model}
-                            </button>
-                          </li>
-                        ))}
-                      </ul>
-                    </div>
+                  {provider === 'gemini' && (
                     <p className="hint">
-                      Free-tier access and quotas depend on Google’s availability for your account and region. You can also enter any model ID above.
+                      Free-tier access and quotas depend on Google’s availability for your account and region. You can also enter any model ID above, or pick a suggested one from the ⌄ menu.
                     </p>
-                  </>}
+                  )}
                   {usesApiKey(provider) ? (
                     <>
                       <label>{requiresApiKey(provider) ? 'API key' : 'API key (optional)'}
