@@ -700,10 +700,14 @@ describe('App and SettingsView', () => {
     const headerImg = () => container.querySelector<HTMLImageElement>('.bar-bot img')!;
     expect(headerImg().src).toContain('golden-eagle.jpg');
     expect(container.querySelector('.panel')?.classList.contains('agent-mode')).toBe(false);
+    // Chat welcome keeps the normal emblem.
+    expect(container.querySelector<HTMLImageElement>('.welcome-avatar img')!.src).not.toContain('shades');
 
     await act(async () => { [...container.querySelectorAll<HTMLButtonElement>('.mode-switch button')].find(b => b.textContent === 'Agent')!.click(); });
     expect(headerImg().src).toContain('golden-eagle-shades.jpg');
     expect(container.querySelector('.panel')?.classList.contains('agent-mode')).toBe(true);
+    // The Agent welcome ("Code with Agila") wears shades too.
+    expect(container.querySelector<HTMLImageElement>('.welcome-avatar img')!.src).toContain('golden-eagle-shades.jpg');
 
     // Header-only: the collapsed launcher keeps the normal emblem even in Agent mode.
     await collapseWidget();
