@@ -114,8 +114,9 @@ describe('unified composer', () => {
     const primary = container.querySelector('.composer-mode-primary')!;
     expect(primary.querySelector('.model-pill')).toBeTruthy();
     expect(primary.querySelector('.mode-switch')).toBeTruthy();
-    // Compact placeholder: icon + "Repo" only, no Browse/Switch suffix.
-    expect(primary.querySelector('.agent-repository-name')?.textContent).toBe('Repo');
+    // Compact placeholder: the repo icon only, no "Repo" text or Browse/Switch suffix.
+    expect(primary.querySelector('.agent-repository-name')).toBeNull();
+    expect(primary.querySelector('.agent-repository-icon')).not.toBeNull();
     // The scope/privacy text is the ⓘ tooltip, not a visible multi-line note.
     const info = primary.querySelector<HTMLButtonElement>('.agent-scope-info')!;
     expect(info.title).toContain('Only this repository is in scope');
@@ -144,7 +145,8 @@ describe('unified composer', () => {
 
     await render({ agentMode: true });
     expect(input().placeholder).toContain('repository');
-    expect(container.querySelector('.agent-repository-name')?.textContent).toBe('Repo');
+    expect(container.querySelector('.agent-repository-name')).toBeNull();
+    expect(container.querySelector('.agent-repository-icon')).not.toBeNull();
     expect(send().disabled).toBe(true);
     await act(async () => container.querySelector<HTMLButtonElement>('.agent-repository')!.click());
     expect(props.onChooseAgentRepository).toHaveBeenCalledOnce();
@@ -161,7 +163,9 @@ describe('unified composer', () => {
     await render({ agentWorkspaceActive: true });
     expect(input().readOnly).toBe(false);
     expect(container.querySelector<HTMLButtonElement>('.agent-repository')?.disabled).toBe(false);
-    // Selected state shows the real repository name (no Switch suffix; the aria-label carries it).
+    // Selected state shows the repo icon plus the real repository name (no Switch suffix;
+    // the aria-label carries it).
+    expect(container.querySelector('.agent-repository-icon')).not.toBeNull();
     expect(container.querySelector('.agent-repository-name')?.textContent).toBe('Companion-App');
     expect(container.querySelector<HTMLButtonElement>('.agent-repository')?.getAttribute('aria-label')).toContain('Switch repository');
     expect(send().getAttribute('aria-label')).toContain('Continue task');

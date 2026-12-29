@@ -3,6 +3,8 @@ import { documentSummaryPrompt, supportedExtensions, type AgentRepository, type 
 import type { AttachedImage, CaptureAction } from '../types';
 
 const acceptTypes = supportedExtensions.join(',');
+/** GitHub repository glyph for the Agent repo button (icon-only until a repo is chosen). */
+const repoIcon = new URL('../../assets/repo-icon.png', import.meta.url).href;
 const captureActions = [
   { id: 'explain', label: 'Explain', title: 'Explain what is shown in this screenshot' },
   { id: 'copy', label: 'Copy text', title: 'Read this screenshot and copy the text' },
@@ -241,7 +243,7 @@ export function Composer(props: {
         {/*
           Single-row mode bar in both modes — model pill on the left, token usage beside it,
           Chat/Agent on the right — so toggling modes never moves them. Agent mode adds two
-          compact controls after the pill: the repository button (icon + "Repo" before a repo is
+          compact controls after the pill: the repository button (repo icon only before a repo is
           chosen, then the real name, truncated if needed, since which repo Agent is scoped to
           is safety-relevant) and an ⓘ whose tooltip carries the scope/privacy text that used
           to be a visible multi-line note. GitHub lives in the toolbar (next to the send arrow) so
@@ -323,9 +325,11 @@ export function Composer(props: {
                     ? 'Choose another repository. Agila will ask before removing this local Agent workspace.'
                     : agentRepository?.path ?? 'Choose a Git repository'}
                 >
-                  <span aria-hidden="true">⌂</span>
-                  <span className="agent-repository-name">{agentRepository?.name ?? 'Repo'}</span>
-                  <span aria-hidden="true"><svg width="12" height="12" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2.2" strokeLinecap="round" strokeLinejoin="round"><path d="m6 9 6 6 6-6" /></svg></span>
+                  <img className="agent-repository-icon" src={repoIcon} alt="" aria-hidden="true" draggable={false} />
+                  {agentRepository && <span className="agent-repository-name">{agentRepository.name}</span>}
+                  {agentRepository && (
+                    <span aria-hidden="true"><svg width="12" height="12" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2.2" strokeLinecap="round" strokeLinejoin="round"><path d="m6 9 6 6 6-6" /></svg></span>
+                  )}
                 </button>
                 <button
                   type="button"
