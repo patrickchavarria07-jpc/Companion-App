@@ -598,6 +598,67 @@ describe('streamWithTools', () => {
     expect(execute).toHaveBeenCalledTimes(39);
     expect(fetchMock).toHaveBeenCalledTimes(15);
   });
+
+  it('retries a transient 503 in agent tool rounds before anything was emitted', async () => {
+    const tool = {
+      name: 'read_file', description: 'Read a repository file.',
+      parameters: { type: 'object', properties: { path: { type: 'string' } }, required: ['path'] },
+    };
+    let calls = 0;
+    const fetchMock = mockFetch(() => {
+      calls++;
+      if (calls === 1) {
+        return streamOf([JSON.stringify({ error: { message: 'This model is currently experiencing high demand.' } })], 'application/json', 503);
+      }
+      if (calls === 2) {
+        const requestTool = {
+          choices: [{ delta: { tool_calls: [{
+            index: 0, id: 'call-1', type: 'function',
+            function: { name: 'read_file', arguments: '{"path":"src/example.ts"}' },
+          }] }, finish_reason: 'tool_calls' }],
+        };
+        return streamOf(['data: ' + JSON.stringify(requestTool) + '\n\n', 'data: [DONE]\n\n']);
+      }
+      return streamOf([openAiChunk('Finished', 'stop'), 'data: [DONE]\n\n']);
+    });
+    const execute = vi.fn(async () => JSON.stringify({ ok: true, content: 'export const answer = 42;' }));
+    let text = '';
+    await streamWithTools(settings('groq'), key, messages, {
+      signal: new AbortController().signal,
+      onText: chunk => { text += chunk; },
+    }, [tool], execute);
+
+    expect(text).toBe('Finished');
+    expect(execute).toHaveBeenCalledTimes(1);
+    expect(fetchMock).toHaveBeenCalledTimes(3);
+  });
+});
+
+describe('streamReply transient overload retries', () => {
+  it('retries a transient 503 in chat replies and then succeeds', async () => {
+    let calls = 0;
+    const fetchMock = mockFetch(() => {
+      calls++;
+      if (calls <= 2) {
+        return streamOf([JSON.stringify({ error: { message: 'This model is currently experiencing high demand.' } })], 'application/json', 503);
+      }
+      return streamOf([openAiChunk('Recovered', 'stop'), 'data: [DONE]\n\n']);
+    });
+    const result = await run('groq');
+    expect(result.error).toBeUndefined();
+    expect(result.text).toBe('Recovered');
+    expect(fetchMock).toHaveBeenCalledTimes(3);
+  }, 20_000);
+
+  it('gives up with the 503 error after the bounded retries', async () => {
+    const fetchMock = mockFetch(() => streamOf(
+      [JSON.stringify({ error: { message: 'This model is currently experiencing high demand.' } })],
+      'application/json', 503,
+    ));
+    const result = await run('groq');
+    expect(result.error?.message).toContain('(HTTP 503)');
+    expect(fetchMock).toHaveBeenCalledTimes(4);
+  }, 20_000);
 });
 
 describe('streamWithTools without provider tool support', () => {

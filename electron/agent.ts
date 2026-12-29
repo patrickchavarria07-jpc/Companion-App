@@ -1142,7 +1142,9 @@ export class AgentWorkspaceManager {
         workspace.error = workspace.error ? `${workspace.error}\n${reviewError}` : reviewError;
       }
     }
-    if (!readOnly && (requestsFileChanges(task) || claimsFileChanges(workspace.reply))
+    // When the task already failed (e.g. a provider 503 before any edit), the error says enough —
+    // don't pile on a "no changes detected" warning that reads like the Agent chose not to edit.
+    if (!readOnly && !workspace.error && (requestsFileChanges(task) || claimsFileChanges(workspace.reply))
       && (!reviewReady || workspace.diffFingerprint === beforeFingerprint)) {
       workspace.verificationWarning = reviewReady
         ? 'No new file changes were detected in the isolated worktree, so I cannot verify that this edit was applied.'
