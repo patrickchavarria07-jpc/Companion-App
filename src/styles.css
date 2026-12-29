@@ -659,7 +659,7 @@ textarea { resize: vertical; }
 .settings-form { flex: 1; min-height: 0; display: flex; flex-direction: column; gap: 10px; }
 .settings fieldset { border: 0; margin: 0; padding: 0; min-width: 0; flex: 1; min-height: 0; display: flex; flex-direction: column; gap: 10px; }
 .settings-head { display: flex; align-items: center; gap: 10px; flex: none; }
-.settings-back { display: inline-flex; align-items: center; gap: 6px; }
+.settings-back { display: inline-flex; align-items: center; justify-content: center; width: 32px; height: 32px; padding: 0; }
 .settings .confirm-bar { border: 1px solid var(--edge); border-radius: 10px; flex: none; }
 .settings-tabs { flex: none; display: flex; flex-wrap: wrap; gap: 4px; }
 .settings-tab { position: relative; display: inline-flex; }
