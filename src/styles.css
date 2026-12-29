@@ -310,7 +310,7 @@ button:focus-visible, input:focus-visible, textarea:focus-visible, select:focus-
 .conversation { flex: 1; min-height: 0; overflow: auto; padding: 12px 16px; }
 .conversation.is-empty { display: flex; flex-direction: column; }
 .welcome { text-align: center; margin: auto; width: 100%; max-width: 340px; padding: 8px 0; }
-.welcome-avatar { display: grid; place-items: center; width: 64px; height: 64px; margin: 0 auto 10px; border: 1px solid rgb(var(--accent-rgb) / 9.804%); border-radius: 28px; background: radial-gradient(ellipse at top, rgb(var(--accent-rgb) / 7.059%), rgb(var(--accent-rgb) / 1.176%)); }
+.welcome-avatar { display: grid; place-items: center; width: 96px; height: 96px; margin: 0 auto 14px; border: 1px solid rgb(var(--accent-rgb) / 9.804%); border-radius: 40px; background: radial-gradient(ellipse at top, rgb(var(--accent-rgb) / 7.059%), rgb(var(--accent-rgb) / 1.176%)); }
 .welcome h2 { margin: 0 0 6px; font-size: 22px; font-weight: 650; letter-spacing: -.8px; }
 .welcome p { margin: 0; color: var(--muted); font-size: 13px; line-height: 1.5; }
 .welcome-starters { display: flex; justify-content: center; flex-wrap: wrap; gap: 6px; margin: 12px 0 0; }
@@ -777,12 +777,13 @@ button.msg-image:hover { border-color: var(--accent); }
 .golden-eagle-icon { display: block; width: 54px; height: 54px; object-fit: cover; border-radius: 50%; flex: none; user-select: none; }
 .bar-bot .golden-eagle-icon { width: 28px; height: 28px; }
 .buddy-button .golden-eagle-icon { width: 32px; height: 32px; }
-.welcome-avatar .golden-eagle-icon { width: 56px; height: 56px; }
+.welcome-avatar .golden-eagle-icon { width: 84px; height: 84px; }
 .theme-card-preview .golden-eagle-icon { width: 62px; height: 62px; }
 .eagle-icon { display: block; width: 54px; height: 62px; object-fit: contain; flex: none; user-select: none; }
 .bar-bot .eagle-icon { width: 26px; height: 30px; }
 .buddy-button .eagle-icon { width: auto; height: 34px; }
-.welcome-avatar .eagle-icon { width: 48px; height: 56px; }
+.welcome-avatar .eagle-icon { width: 68px; height: 78px; }
+.welcome-avatar .bot { transform: scale(1.35); }
 .theme-settings { margin: 8px 0 12px; }
 .theme-heading { display: flex; align-items: baseline; justify-content: space-between; gap: 8px; margin-bottom: 10px; }
 .theme-heading h3 { margin: 0; font-size: 14px; }

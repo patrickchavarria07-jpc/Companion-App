@@ -951,7 +951,7 @@ export default function App() {
           motion={settings?.motion}
           empty={agentMode ? (
             <div className="welcome agent-welcome">
-              <div className="welcome-avatar"><Bot /></div>
+              <div className="welcome-avatar"><Bot shades={agentMode} /></div>
               <h2>Code with Agila</h2>
               <p>{agentRepository
                 ? `Ask questions or request changes in ${agentRepository.name}. Follow-ups stay in this isolated workspace.`
