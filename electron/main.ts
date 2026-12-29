@@ -797,7 +797,7 @@ handle('buddy:agentCreatePullRequest', async id => {
   const response = window && !window.isDestroyed()
     ? await dialog.showMessageBox(window, options)
     : await dialog.showMessageBox(options);
-  if (response.response !== 0) throw new Error('Pull request creation cancelled.');
+  if (response.response !== 0) return null;
   return agentWorkspaces.createPullRequest(id);
 });
 handle('buddy:agentRevertFile', async (id, path) => {
@@ -823,7 +823,7 @@ handle('buddy:agentRevertFile', async (id, path) => {
   const response = window && !window.isDestroyed()
     ? await dialog.showMessageBox(window, options)
     : await dialog.showMessageBox(options);
-  if (response.response !== 0) throw new Error('Revert cancelled.');
+  if (response.response !== 0) return null;
   return agentWorkspaces.revertFile(id, path);
 });
 handle('buddy:agentRefreshPullRequest', async id => {
@@ -858,8 +858,9 @@ handle('buddy:agentMergePullRequest', async id => {
   const response = window && !window.isDestroyed()
     ? await dialog.showMessageBox(window, options)
     : await dialog.showMessageBox(options);
-  if (response.response !== 0) throw new Error('Pull request merge cancelled.');
+  if (response.response !== 0) return false;
   await agentWorkspaces.mergePullRequest(id);
+  return true;
 });
 handle('buddy:agentDiscard', async id => {
   if (!isRequestId(id)) throw new Error('Invalid Agent task ID.');
@@ -884,8 +885,9 @@ handle('buddy:agentDiscard', async id => {
   const response = window && !window.isDestroyed()
     ? await dialog.showMessageBox(window, options)
     : await dialog.showMessageBox(options);
-  if (response.response !== 0) throw new Error('Workspace discard cancelled.');
+  if (response.response !== 0) return false;
   await agentWorkspaces.discard(id);
+  return true;
 });
 handle('buddy:chat', async (id, input, search = false): Promise<ChatResult> => {
   if (!isRequestId(id) || typeof search !== 'boolean') throw new Error('Invalid chat request.');

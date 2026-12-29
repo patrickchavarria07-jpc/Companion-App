@@ -577,12 +577,17 @@ export default function App() {
     if (!agentResult || agentResult.appliedLocally || agentResult.pullRequest) return;
     const id = agentResult.id;
     void runAgentAction(async () => {
-      const result = await api.agentApplyLocally(id);
-      if (!result) return;
-      setAgentResult(current => current?.id === id ? result : current);
-      setAgentMode(true);
-      setAgentError('');
-      rewriteAgentReply(result, true);
+      setAgentProgress('Applying changes locally…');
+      try {
+        const result = await api.agentApplyLocally(id);
+        if (!result) return;
+        setAgentResult(current => current?.id === id ? result : current);
+        setAgentMode(true);
+        setAgentError('');
+        rewriteAgentReply(result, true);
+      } finally {
+        setAgentProgress('');
+      }
     });
   }
 
@@ -591,6 +596,7 @@ export default function App() {
     const id = agentResult.id;
     void runAgentAction(async () => {
       const result = await api.agentRevertFile(id, path);
+      if (!result) return;
       setAgentResult(current => current?.id === id ? result : current);
       setAgentError('');
       rewriteAgentReply(result, false);
@@ -612,8 +618,14 @@ export default function App() {
     if (!agentResult || agentResult.appliedLocally) return;
     const id = agentResult.id;
     void runAgentAction(async () => {
-      const pullRequest = await api.agentCreatePullRequest(id);
-      setAgentResult(current => current?.id === id ? { ...current, pullRequest } : current);
+      setAgentProgress('Creating the pull request…');
+      try {
+        const pullRequest = await api.agentCreatePullRequest(id);
+        if (!pullRequest) return;
+        setAgentResult(current => current?.id === id ? { ...current, pullRequest } : current);
+      } finally {
+        setAgentProgress('');
+      }
     });
   }
 
@@ -621,8 +633,13 @@ export default function App() {
     if (!agentResult?.pullRequest) return;
     const id = agentResult.id;
     void runAgentAction(async () => {
-      await api.agentMergePullRequest(id);
-      setAgentResult(current => current?.id === id ? { ...current, merged: true } : current);
+      setAgentProgress('Merging the pull request…');
+      try {
+        if (!(await api.agentMergePullRequest(id))) return;
+        setAgentResult(current => current?.id === id ? { ...current, merged: true } : current);
+      } finally {
+        setAgentProgress('');
+      }
     });
   }
 
@@ -630,7 +647,7 @@ export default function App() {
     if (!agentResult) return;
     const id = agentResult.id;
     void runAgentAction(async () => {
-      await api.agentDiscard(id);
+      if (!(await api.agentDiscard(id))) return;
       setAgentResult(current => current?.id === id ? null : current);
       setAgentMessages([]);
       setAgentAnswer('');
@@ -925,7 +942,9 @@ export default function App() {
         onScroll={onScroll}
         hidden={view !== 'chat'}
       >
-        {agentError && agentMode && <div role="alert" className="error agent-error">{agentError}</div>}
+        {/* With a workspace result, action errors render inside the workspace panel next to the
+            buttons that failed — this top banner is only for errors before any result exists. */}
+        {agentError && agentMode && !agentResult && <div role="alert" className="error agent-error">{agentError}</div>}
         <MessageList
           key={agentMode ? (agentTurnId || 'agent') : conversations.currentId}
           messages={agentMode ? agentMessages : chat.messages}
@@ -987,7 +1006,7 @@ export default function App() {
               result={agentResult}
               busy={busy || agentBusy}
               status={agentProgress}
-              error=""
+              error={agentError}
               onApplyLocally={applyAgentChangesLocally}
               onRevertFile={revertAgentFile}
               onRefreshPullRequest={refreshAgentPullRequest}

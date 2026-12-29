@@ -510,16 +510,16 @@ export interface Buddy {
   agentTask(id: string, input: AgentTaskInput, runId: string, retry?: boolean): Promise<AgentTaskResult>;
   /** Copies reviewed changes to the selected repository checkout as unstaged local edits after a confirmation dialog. */
   agentApplyLocally(id: string): Promise<AgentTaskResult | null>;
-  /** Commits the reviewed worktree changes, pushes its branch, and opens a GitHub pull request. */
-  agentCreatePullRequest(id: string): Promise<AgentPullRequest>;
-  /** Restores one changed file in the isolated worktree to the workspace base commit, then re-reviews. */
-  agentRevertFile(id: string, path: string): Promise<AgentTaskResult>;
+  /** Commits the reviewed worktree changes, pushes its branch, and opens a GitHub pull request; null when the user cancels the confirmation. */
+  agentCreatePullRequest(id: string): Promise<AgentPullRequest | null>;
+  /** Restores one changed file in the isolated worktree to the workspace base commit, then re-reviews; null when cancelled. */
+  agentRevertFile(id: string, path: string): Promise<AgentTaskResult | null>;
   /** Re-reads a pull request's state, mergeability, and status checks from GitHub. */
   agentRefreshPullRequest(id: string): Promise<AgentPullRequest>;
-  /** Merges the task's pull request only after an explicit confirmation dialog and a mergeability check. */
-  agentMergePullRequest(id: string): Promise<void>;
-  /** Removes the task's isolated worktree and local branch after confirmation. */
-  agentDiscard(id: string): Promise<void>;
+  /** Merges the task's pull request only after an explicit confirmation dialog and a mergeability check; false when cancelled. */
+  agentMergePullRequest(id: string): Promise<boolean>;
+  /** Removes the task's isolated worktree and local branch after confirmation; false when cancelled. */
+  agentDiscard(id: string): Promise<boolean>;
   onAgentProgress(callback: (event: AgentProgress) => void): () => void;
   onAgentChunk(callback: (chunk: AgentChunk) => void): () => void;
   cancel(): void;

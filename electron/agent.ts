@@ -1378,7 +1378,11 @@ export class AgentWorkspaceManager {
     // Everything that can fail is checked before the commit, so a failed publish never leaves a stray
     // commit on the agent branch either.
     await this.requireGitHubOrigin(workspace);
-    await execText('gh', ['auth', 'status'], workspace.path, { timeout: 30_000, env: githubCliEnv() });
+    try {
+      await execText('gh', ['auth', 'status'], workspace.path, { timeout: 30_000, env: githubCliEnv() });
+    } catch (error) {
+      throw new Error('GitHub CLI (gh) is not signed in or not available, so Agila cannot create a pull request. Run `gh auth login` in a terminal and try again, or apply the changes locally instead.', { cause: error });
+    }
 
     const title = prTitle(workspace.task);
     const { stdout: status } = await this.git(['status', '--porcelain=v1', '--untracked-files=all', '--', ...reviewPathspec], workspace.path);
