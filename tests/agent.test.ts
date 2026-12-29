@@ -1630,3 +1630,93 @@ describe('Agent review hardening (post-implementation review)', () => {
     expect(await readdir(join(userDataPath, 'agent-workspaces'))).not.toContain('forged.json');
   });
 });
+
+describe('Agent apply and repository selection hardening (second audit)', () => {
+  const isolationMock = (edit: { path: string; content: string }) => async (
+    _settings: ProviderSettings,
+    _key: string,
+    _messages: RequestMessage[],
+    options: StreamOptions,
+    _tools: readonly FunctionDeclaration[],
+    executeTool: AgentToolExecutor,
+  ) => {
+    await executeTool('write_file', edit, options.signal);
+    options.onText('Made the requested change.');
+    return undefined;
+  };
+
+  it('never copies a sensitive path from the worktree into the selected checkout', async () => {
+    // A stray tracked `.env` is unusual but legal, and an approved project check can rewrite one. It is
+    // hidden from the review, so it must also be hidden from the patch that is applied.
+    await writeFile(join(repositoryPath, '.env'), 'TOKEN=original\n');
+    git(repositoryPath, 'add', '-A');
+    git(repositoryPath, 'commit', '--quiet', '-m', 'Track a stray .env');
+    const manager = new AgentWorkspaceManager(userDataPath);
+    streamMock.mockImplementation(isolationMock({ path: 'src/new.ts', content: 'export const added = true;\n' }));
+    const result = await manager.runTask(await createTaskOptions(manager));
+
+    expect(result.changedFiles).toEqual(['src/new.ts']);
+    expect(result.diff).not.toContain('TOKEN');
+    await writeFile(join(workspaceOf(manager, result.id).path, '.env'), 'TOKEN=from-the-check\n');
+
+    const applied = await manager.applyChangesLocally(result.id);
+
+    expect(applied.appliedLocally).toBe(true);
+    expect(await readFile(join(repositoryPath, 'src', 'new.ts'), 'utf8')).toBe('export const added = true;\n');
+    expect(await readFile(join(repositoryPath, '.env'), 'utf8')).toBe('TOKEN=original\n');
+    expect(applied.verificationWarning).toContain('sensitive or generated paths');
+  });
+
+  it('applies when the only other local change is inside a generated directory', async () => {
+    await mkdir(join(repositoryPath, 'dist'), { recursive: true });
+    await writeFile(join(repositoryPath, 'dist', 'bundle.js'), 'built v1\n');
+    git(repositoryPath, 'add', '-A');
+    git(repositoryPath, 'commit', '--quiet', '-m', 'Track build output');
+    // The checkout is dirty only where the review pathspec never looks, so the workspace is editable.
+    await writeFile(join(repositoryPath, 'dist', 'bundle.js'), 'built locally\n');
+    const manager = new AgentWorkspaceManager(userDataPath);
+    streamMock.mockImplementation(isolationMock({ path: 'src/new.ts', content: 'export const added = true;\n' }));
+    const result = await manager.runTask(await createTaskOptions(manager));
+
+    expect(result.readOnlySnapshot).toBeUndefined();
+    const applied = await manager.applyChangesLocally(result.id);
+
+    expect(applied.appliedLocally).toBe(true);
+    expect(await readFile(join(repositoryPath, 'src', 'new.ts'), 'utf8')).toBe('export const added = true;\n');
+    expect(await readFile(join(repositoryPath, 'dist', 'bundle.js'), 'utf8')).toBe('built locally\n');
+  });
+
+  it('still refuses to apply over an untracked file the user made during the task', async () => {
+    const manager = new AgentWorkspaceManager(userDataPath);
+    streamMock.mockImplementation(isolationMock({ path: 'src/new.ts', content: 'export const added = true;\n' }));
+    const result = await manager.runTask(await createTaskOptions(manager));
+    await writeFile(join(repositoryPath, 'notes.txt'), 'my own work\n');
+
+    await expect(manager.applyChangesLocally(result.id)).rejects.toThrow('uncommitted changes');
+  });
+
+  it('explains that a chosen folder is not a Git repository', async () => {
+    const plain = join(tempRoot, 'plain-folder');
+    await mkdir(plain, { recursive: true });
+
+    await expect(resolveAgentRepository(plain)).rejects.toThrow('not inside a Git repository');
+  });
+
+  it('explains that a repository without commits cannot be used yet', async () => {
+    const empty = join(tempRoot, 'empty-repository');
+    await mkdir(empty, { recursive: true });
+    git(empty, 'init', '--quiet', '--initial-branch=main');
+    git(empty, 'config', 'user.name', 'Agent Test');
+    git(empty, 'config', 'user.email', 'agent-test@example.com');
+    const manager = new AgentWorkspaceManager(userDataPath);
+    streamMock.mockImplementation(isolationMock({ path: 'src/new.ts', content: 'export const added = true;\n' }));
+
+    await expect(manager.runTask({
+      ...await createTaskOptions(manager),
+      repository: await resolveAgentRepository(empty),
+    })).rejects.toThrow('no commits yet');
+    // Nothing was half-created: no worktree directory, no workspace, no branch.
+    expect(await worktreeEntries()).toEqual([]);
+    expect(git(empty, 'branch', '--list', 'agila/*')).toBe('');
+  });
+});

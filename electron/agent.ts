@@ -159,15 +159,17 @@ function patchChunkPath(chunk: string): string | undefined {
  * sitting untracked in the user's checkout shows up in a diff of the whole tree. Those file tools refuse such
  * paths, so the diff the model and the review panel see must refuse them too.
  */
-function visiblePatch(patch: string): string {
-  if (!patch) return patch;
+function splitPatch(patch: string): { visible: string; dropped: number } {
+  if (!patch) return { visible: patch, dropped: 0 };
   const chunks: string[] = [];
+  let dropped = 0;
   let current: string[] = [];
   const flush = () => {
     if (!current.length) return;
     const text = current.join('\n');
     const relativePath = patchChunkPath(text);
     if (!relativePath || (!blockedPath(relativePath) && !sensitivePath(relativePath))) chunks.push(text);
+    else dropped++;
     current = [];
   };
   for (const line of patch.split('\n')) {
@@ -175,7 +177,12 @@ function visiblePatch(patch: string): string {
     current.push(line);
   }
   flush();
-  return chunks.join('\n');
+  return { visible: chunks.join('\n'), dropped };
+}
+
+/** The patch with every chunk Agent mode refuses to show or copy; see `applyChangesLocally`. */
+function visiblePatch(patch: string): string {
+  return splitPatch(patch).visible;
 }
 
 /** Adds and removes line counts for one file's patch, ignoring the `+++`/`---` header lines. */
@@ -784,11 +791,21 @@ function prTitle(task: string): string {
 }
 
 export async function resolveAgentRepository(selectedPath: string): Promise<AgentRepository> {
-  const canonicalPath = await realpath(selectedPath);
+  const canonicalPath = await realpath(selectedPath).catch(error => {
+    throw new Error('That folder is no longer available. Choose an existing folder that contains a Git repository.', { cause: error });
+  });
   const info = await stat(canonicalPath);
   if (!info.isDirectory()) throw new Error('Choose a Git repository folder.');
   const localEnv: NodeJS.ProcessEnv = { ...process.env, GIT_TERMINAL_PROMPT: '0' };
-  const { stdout: rootOutput } = await execText('git', ['rev-parse', '--show-toplevel'], canonicalPath, { env: localEnv });
+  // `git` itself reports a bare `fatal: not a git repository…` here, which is not a sentence the panel
+  // should show: the user picked a folder, not a Git command.
+  const { stdout: rootOutput } = await execText('git', ['rev-parse', '--show-toplevel'], canonicalPath, { env: localEnv })
+    .catch(error => {
+      if ((error as Error).cause && ((error as Error).cause as NodeJS.ErrnoException).code === 'ENOENT') {
+        throw new Error('Git is not installed or not on PATH, so Agent mode cannot open a repository.', { cause: error });
+      }
+      throw new Error('That folder is not inside a Git repository. Choose a folder that contains a Git checkout.', { cause: error });
+    });
   const root = await realpath(rootOutput.trim());
   const { stdout: branchOutput } = await execText('git', ['branch', '--show-current'], root, { env: localEnv });
   const branch = branchOutput.trim() || '(detached HEAD)';
@@ -845,13 +862,19 @@ export class AgentWorkspaceManager {
     await mkdir(this.workspacesDirectory, { recursive: true });
     await mkdir(this.disabledHooksDirectory, { recursive: true });
     const root = await realpath(repository.path);
-    const { stdout: repoRootOutput } = await this.git(['rev-parse', '--show-toplevel'], root);
+    const { stdout: repoRootOutput } = await this.git(['rev-parse', '--show-toplevel'], root).catch(error => {
+      throw new Error('This folder is not inside a Git repository any more. Choose a Git repository before starting Agent mode.', { cause: error });
+    });
     const repoRoot = await realpath(repoRootOutput.trim());
     if (existing) {
       if (existing.repository.path !== repoRoot) throw new Error('Choose the repository that owns this Agent workspace.');
       return this.runWorkspaceTask(existing, task.trim(), message, systemPrompt, sources, settings, key, signal, onProgress, onText, approveCommand, turnId, retry);
     }
-    const { stdout: base } = await this.git(['rev-parse', 'HEAD'], repoRoot);
+    // A freshly initialised repository has no `HEAD` to branch a worktree from; Git's own message
+    // ("ambiguous argument 'HEAD'…") is unreadable, so say what is actually missing.
+    const { stdout: base } = await this.git(['rev-parse', '--verify', 'HEAD'], repoRoot).catch(error => {
+      throw new Error('This repository has no commits yet. Make an initial commit, then start Agent mode again.', { cause: error });
+    });
     const { stdout: currentBranch } = await this.git(['branch', '--show-current'], repoRoot);
     // Generated directories are ignored here too, so an uncommitted `node_modules` or `dist` does not
     // push the workspace into read-only mode.
@@ -1156,19 +1179,32 @@ export class AgentWorkspaceManager {
     if (currentHead.trim() !== workspace.baseCommit) {
       throw new Error('The selected repository has moved on since this Agent workspace started. Review the diff and start a fresh workspace before applying.');
     }
-    const { stdout: originalStatus } = await this.git(['status', '--porcelain=v1', '--untracked-files=all'], repositoryPath);
+    const { stdout: originalStatus } = await this.git(
+      // The same pathspec the review and the patch are scoped by: a tracked change inside a generated
+      // directory (dist, build, coverage, …) is outside this change set, so it cannot make applying
+      // impossible for a workspace that was allowed to start.
+      ['status', '--porcelain=v1', '--untracked-files=all', '--', ...reviewPathspec],
+      repositoryPath,
+    );
     if (originalStatus.trim()) {
       throw new Error('The selected repository has uncommitted changes. Commit or stash them before applying; no Agent changes were copied.');
     }
 
     const patch = await this.worktreePatch(workspace, 50_000_000);
     if (!patch.trim()) throw new Error('There is no patch to apply from this Agent worktree.');
-    if (patchCreatesSymlink(patch)) {
+    // The review shows `visiblePatch`, so applying must use the same patch: a chunk for a sensitive or
+    // generated path (for example a tracked `.env` that an approved check rewrote) is never copied into
+    // the user's checkout just because Git can produce a diff for it.
+    const { visible, dropped } = splitPatch(patch);
+    if (!visible.trim()) {
+      throw new Error('The only pending changes in this Agent worktree touch sensitive or generated paths, which Agent mode does not apply.');
+    }
+    if (patchCreatesSymlink(visible)) {
       throw new Error('Applying is blocked because the change includes a symbolic link.');
     }
 
     const patchPath = join(this.workspacesDirectory, `apply-${randomUUID()}.patch`);
-    await writeFile(patchPath, patch, { encoding: 'utf8', mode: 0o600, flag: 'wx' });
+    await writeFile(patchPath, visible, { encoding: 'utf8', mode: 0o600, flag: 'wx' });
     try {
       await this.git(['apply', '--binary', '--check', patchPath], repositoryPath);
       await this.git(['apply', '--binary', patchPath], repositoryPath);
@@ -1176,6 +1212,9 @@ export class AgentWorkspaceManager {
       await rm(patchPath, { force: true }).catch(() => {});
     }
     workspace.appliedLocally = true;
+    if (dropped) {
+      workspace.verificationWarning = `${dropped} change${dropped === 1 ? '' : 's'} in this worktree ${dropped === 1 ? 'touches' : 'touch'} sensitive or generated paths, so ${dropped === 1 ? 'it was' : 'they were'} not applied or shown in the review.`;
+    }
     return this.toResult(workspace);
   }
 
