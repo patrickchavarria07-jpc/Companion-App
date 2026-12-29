@@ -106,13 +106,21 @@ and only reading tools are offered. Each workspace writes a `{repository, worktr
 the worktree so `pruneStaleWorkspaces` (called at startup) can remove worktrees and `agila/…` branches left
 by a previous run; records are validated before anything is deleted.
 
-**Tool surface.** `list_files` and `read_file` read; `write_file` and `delete_file` write inside the
-worktree; `git_status`, `git_log`, and `git_diff` read history; `run_npm_script` runs one of
-`test`, `typecheck`, `lint`, or `build` after a per-run approval dialog that names the `pre`/`post` hooks
-npm will also execute. Paths are repository-relative, canonicalised, and confined to the workspace; `.git`,
-dependency, build and cache directories are excluded, as are known secret filenames and anything
-`.gitignore` excludes but Git does not track. Writes are re-read and compared before they count as done.
-The loop is bounded (12 rounds, 24 tool calls) and abortable.
+**Tool surface.** `list_files` and `read_file` read one path, `read_files` reads up to eight paths with a
+combined size cap, and `search_files` matches a literal string across the files Git would show (line
+numbers, 40 matches by default, bounded file count and bytes). `write_file` and `delete_file` write inside
+the worktree. `git_status`, `git_log`, and `git_diff` read history and pending changes. `run_project_check`
+runs one allowlisted check from `approvedChecks` — npm (`test`, `typecheck`, `lint`, `build`), cargo
+(`test`, `check`, `clippy`), go (`test`, `build`, `vet`), Python (`pytest`), or Deno (`check`, `test`,
+`lint`) — after a per-run approval dialog. The model picks a check id and never an argv; the dialog names
+everything else the command will execute (npm `pre`/`post` hooks, `build.rs`/proc macros, `conftest.py`),
+and a repository without the check's marker files is refused with the list of checks that do apply.
+Paths are repository-relative, canonicalised, and confined to the workspace; `.git`, dependency, build and
+cache directories are excluded, as are known secret filenames and anything `.gitignore` excludes but Git
+does not track. Writes are re-read and compared before they count as done. The loop is bounded (12 rounds,
+24 tool calls) and abortable. Before each turn the Agent is also given the repository's convention files
+(`AGENTS.md`, `CLAUDE.md`, `.cursorrules`, `.github/copilot-instructions.md`, capped and truncated) as
+untrusted project data, and the list of project checks this repository actually offers.
 
 **Review.** `refreshReview` seeds a scratch index (`GIT_INDEX_FILE`) from the base commit, lists changed
 paths with `git status --porcelain=v1 -z` (verbatim filenames, no C-quoting), and takes both a combined

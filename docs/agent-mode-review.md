@@ -7,7 +7,7 @@
 
 **Verdict:** the happy path works, but the safety model the UI and documentation promise does not exist in the code. Agent edits land directly in the user's checkout, and **Create PR** commits and pushes the user's own branch, sweeping in unrelated work. That combination is a data-loss and privacy risk, and the product actively tells the user the opposite. I would not run this against a repository that matters until P0 is fixed.
 
-**Status:** all three P0 findings and Phases 0–2 of the remediation plan are implemented on this branch.
+**Status:** all three P0 findings and Phases 0–3 of the remediation plan are implemented on this branch.
 
 - **Phase 0** (review, secrets, publishing preflight): scratch review index, tool-rejection fallback,
   lifecycle-hook disclosure, no prompt-hanging git/gh, workflow-publish block, wider secret blocklist
@@ -24,8 +24,15 @@
   `git diff` against the index silently dropped deleted files from the review **and from the applied
   patch**; every diff now runs against the base commit.
 
-Remaining: the Phase 3 tool-surface work, and the smaller P2 items left open below (squash-only merge,
-workspace cap, per-turn token usage, non-npm check runners, capability hints for tool-less models).
+- **Phase 3** (tool surface): `search_files` and `read_files` join `list_files`/`read_file`; project checks
+  are no longer npm-only (cargo, go, python, and deno are supported, each hidden until its marker files
+  exist, with the approval dialog naming build scripts and test harnesses); the Agent is given the
+  repository's convention files as untrusted project data; and the prompt lists the checks the repository
+  actually offers. Writing the tests also showed that a missing runner surfaced as a raw `spawn … ENOENT`
+  failure, because `execText` reports the child's message and keeps the errno on the cause.
+
+Remaining: the smaller P2 items left open below (squash-only merge, workspace cap, per-turn token usage,
+`AGENTS.md`-style conventions nested below the repository root, capability hints for tool-less models).
 
 ---
 
@@ -117,10 +124,12 @@ Additional defects in the same path:
     deletion plus an addition so revert and apply act on one path). Applied local edits still have no
     one-click undo, and there is no hunk-level review.
 12. **Session gaps:** a cap of 4 workspaces with no workspace manager, only an error message (`:436`); checks accumulate across turns; agent turns report no token usage (`AgentTaskResult` has no `usage`, unlike chat); reopening a saved agent transcript shows old messages while the model context starts empty — documented, but there is no banner saying so until a read-only inspection is discarded.
-13. **Tool surface:** ~~no git read tools~~ (added in Phase 2: `git_status`, `git_log`, `git_diff`). Still no
-    search/grep, no multi-file read, no `AGENTS.md`-style convention discovery, depth 9 / 800-file cap,
-    24 tool calls / 12 rounds, 28,000-character reads, 128 KB writes, and npm-only checks, so
-    Rust/Python/Go/Deno repositories cannot run anything.
+13. **Tool surface:** ~~no git read tools, no search/grep, no multi-file read, no convention discovery,
+    npm-only checks~~ (fixed in Phases 2–3: `git_status`/`git_log`/`git_diff`, `search_files`, `read_files`,
+    `AGENTS.md`/`CLAUDE.md`/`.cursorrules`/Copilot instructions read as untrusted context, and cargo, go,
+    python, and deno checks alongside npm). Still: no glob-based file matching, conventions are only read
+    from the repository root, the depth 9 / 800-file listing caps and 24 calls / 12 rounds stay fixed, and
+    each read is still capped at 28,000 characters.
 14. **No capability gating:** Settings accepts any model for Agent mode and nothing warns that the selected model may not support tools; the failure only appears at task time (made worse by #5).
 15. **Documentation:** ~~`docs/ARCHITECTURE.md` has no Agent section~~ (fixed in Phase 2: module table rows,
     the `buddy:agent*` channels, and an Agent mode section covering the workspace lifecycle, tool surface,

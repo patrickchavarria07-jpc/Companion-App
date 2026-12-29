@@ -158,7 +158,7 @@ export function AgentWorkspace(props: {
               <details className={'agent-check is-' + check.status} key={`${check.script}-${index}`}>
                 <summary>
                   <span>{checkLabels[check.status]}</span>
-                  <code>npm run {check.script}</code>
+                  <code>{check.command}</code>
                 </summary>
                 <pre>{check.output || 'No output.'}</pre>
               </details>
