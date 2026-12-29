@@ -479,9 +479,16 @@ export function fitConversation<T extends Message>(messages: T[]): { messages: T
   return start === 0 ? { messages, trimmed: 0 } : { messages: messages.slice(start), trimmed: start };
 }
 
+/** Panel edges/corners that can be dragged to resize (custom handles; see `resizeWindow`). */
+export type ResizeEdge = 'left' | 'right' | 'top' | 'bottom' | 'top-left' | 'top-right' | 'bottom-left' | 'bottom-right';
+
 export interface Buddy {
   expand(open: boolean): Promise<void>;
   drag(phase: 'start' | 'move' | 'end'): void;
+  /** Custom panel resize from the renderer's edge handles (main reads the cursor position). */
+  resizeWindow(edge: ResizeEdge, phase: 'start' | 'move' | 'end'): void;
+  /** Snap the expanded panel back to the default 460×470 size at its current anchor. */
+  resetPanelSize(): void;
   hide(): void;
   quit(): void;
   onBeforeQuit?(callback: () => Promise<void>): () => void;

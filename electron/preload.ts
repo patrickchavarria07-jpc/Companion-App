@@ -14,6 +14,8 @@ ipcRenderer.on('buddy:voiceShortcut', () => {
 const buddy: Buddy = {
   expand: open => ipcRenderer.invoke('buddy:expand', open),
   drag: phase => ipcRenderer.send('buddy:drag', phase),
+  resizeWindow: (edge, phase) => ipcRenderer.send('buddy:resize', edge, phase),
+  resetPanelSize: () => ipcRenderer.send('buddy:reset-panel-size'),
   hide: () => ipcRenderer.send('buddy:hide'),
   quit: () => ipcRenderer.send('buddy:quit'),
   onBeforeQuit: callback => subscribe<number>('buddy:beforeQuit', id => {

@@ -24,9 +24,9 @@ import {
   deleteConversation, listConversations, loadConversation, renameConversation, saveConversation, setActiveConversation,
 } from './conversations';
 import { isExternalUrl, isImageExtension, isRecord, isRequestId, validateAttachmentPath } from './validation';
-import { anchorFromBounds, clampToArea, computeWindowBounds, createPositionStore, dockToEdgeSide } from './window-state';
+import { anchorFromBounds, clampToArea, computeWindowBounds, createPositionStore, dockToEdgeSide, resizedBounds } from './window-state';
 import {
-  appName, appTagline, previousAppName, requiresApiKey, type AgentRepository, type AgentTaskInput, type CaptureChannels, type ChatResult,
+  appName, appTagline, previousAppName, requiresApiKey, type AgentRepository, type AgentTaskInput, type CaptureChannels, type ChatResult, type ResizeEdge,
 } from '../shared/protocol';
 
 const development = !app.isPackaged && process.argv.includes('--dev');
@@ -45,7 +45,9 @@ if (process.platform === 'linux') app.commandLine.appendSwitch('ozone-platform',
 // 50px circular launcher centered with 13px clear margin for its badge, hover scale, and shadow.
 const compact = { width: 76, height: 76 };
 const minimumPanelSize = { width: 360, height: 400 };
-let panelSize = { width: 460, height: 470 };
+/** First-run panel size; the header's reset button returns to it (see `buddy:reset-panel-size`). */
+const defaultPanelSize = { width: 460, height: 470 };
+let panelSize = { ...defaultPanelSize };
 const summonShortcut = 'CommandOrControl+Shift+Space';
 const selectionShortcut = 'CommandOrControl+Shift+C';
 const captureShortcut = 'CommandOrControl+Shift+E';
@@ -81,6 +83,7 @@ let stream: AbortController | undefined;
 let extraction: AbortController | undefined;
 let capture: AbortController | undefined;
 let dragging: { x: number; y: number; bounds: Electron.Rectangle } | undefined;
+let resizing: { edge: ResizeEdge; x: number; y: number; bounds: Electron.Rectangle } | undefined;
 const attachments = new AttachmentStore();
 const agentWorkspaces = new AgentWorkspaceManager(app.getPath('userData'));
 let selectedAgentRepository: AgentRepository | undefined;
@@ -95,9 +98,11 @@ function position(open: boolean) {
     x: anchor.x + compact.width / 2,
     y: anchor.y + compact.height / 2,
   });
-  // The compact widget must remain fixed-size; only the expanded panel exposes resize edges.
+  // Both states stay non-resizable natively: the compact widget is fixed-size, and panel resizing
+  // is custom (renderer edge handles + `buddy:resize`) because native resize borders on this
+  // transparent frameless window show a misleading not-allowed cursor at the edges.
   window.setMinimumSize(open ? minimumPanelSize.width : compact.width, open ? minimumPanelSize.height : compact.height);
-  window.setResizable(open);
+  window.setResizable(false);
   const next = computeWindowBounds(anchor, compact, panelSize, open, workArea);
   if (current.x !== next.x || current.y !== next.y || current.width !== next.width || current.height !== next.height) {
     window.setBounds(next);
@@ -118,6 +123,7 @@ function setExpanded(open: boolean, notifyRenderer = false) {
   if (!window || window.isDestroyed() || expanded === open) return;
   if (!expanded) anchorFromWindow();
   dragging = undefined;
+  resizing = undefined;
   expanded = open;
   position(open);
   if (!open) rememberPosition();
@@ -289,6 +295,7 @@ async function createWindow() {
   window.on('show', updateTrayMenu);
   window.on('hide', () => {
     dragging = undefined;
+    resizing = undefined;
     updateTrayMenu();
   });
   window.on('closed', () => { resetSession(); window = null; updateTrayMenu(); });
@@ -505,6 +512,40 @@ ipcMain.on('buddy:drag', (event, phase: unknown) => {
       height: bounds.height,
     });
   }
+});
+const resizeEdges: ResizeEdge[] = ['left', 'right', 'top', 'bottom', 'top-left', 'top-right', 'bottom-left', 'bottom-right'];
+ipcMain.on('buddy:resize', (event, edge: unknown, phase: unknown) => {
+  if (!trusted(event) || !window || !expanded || typeof edge !== 'string' || !(resizeEdges as string[]).includes(edge)) return;
+  if (phase === 'end') {
+    if (!resizing) return;
+    const start = resizing.bounds;
+    resizing = undefined;
+    const bounds = window.getBounds();
+    if (bounds.x === start.x && bounds.y === start.y && bounds.width === start.width && bounds.height === start.height) return;
+    panelSize = { width: bounds.width, height: bounds.height };
+    anchorFromWindow();
+    rememberPosition();
+    return;
+  }
+  const cursor = screen.getCursorScreenPoint();
+  if (phase === 'start') { resizing = { edge: edge as ResizeEdge, ...cursor, bounds: window.getBounds() }; return; }
+  if (phase === 'move' && resizing) {
+    const { bounds, edge: activeEdge } = resizing;
+    const { workArea } = screen.getDisplayMatching(bounds);
+    const next = resizedBounds(bounds, activeEdge, cursor.x - resizing.x, cursor.y - resizing.y, minimumPanelSize, workArea);
+    // Update the remembered size/anchor before setBounds so the Linux resize guard sees the
+    // programmatic change as expected and leaves the saved preference alone.
+    panelSize = { width: next.width, height: next.height };
+    anchor = anchorFromBounds(next, compact, true, workArea);
+    window.setBounds(next);
+  }
+});
+ipcMain.on('buddy:reset-panel-size', event => {
+  if (!trusted(event) || !window || !expanded) return;
+  resizing = undefined;
+  panelSize = { ...defaultPanelSize };
+  position(true);
+  rememberPosition();
 });
 ipcMain.on('buddy:hide', event => {
   if (!trusted(event) || !window) return;

@@ -4,7 +4,7 @@ import { join } from 'node:path';
 import { afterEach, beforeEach, describe, expect, it } from 'vitest';
 import { renderBotPng } from '../electron/icon';
 import {
-  anchorFromBounds, clampToArea, computeWindowBounds, createPositionStore, dockDistance, dockToEdgeSide, isNearEdgeSide,
+  anchorFromBounds, clampToArea, computeWindowBounds, createPositionStore, dockDistance, dockToEdgeSide, isNearEdgeSide, resizedBounds,
 } from '../electron/window-state';
 
 const area = { x: 0, y: 0, width: 1920, height: 1040 };
@@ -110,5 +110,25 @@ describe('createPositionStore', () => {
     await writeFile(file, 'garbage');
     expect(await createPositionStore(file).load()).toBeUndefined();
     await expect(createPositionStore(join(dir, 'missing', 'state.json')).save({ x: 1, y: 2 })).resolves.toBeUndefined();
+  });
+
+  it('resizes from the dragged edge, keeping the opposite edge fixed', () => {
+    const start = { x: 100, y: 100, width: 460, height: 470 };
+    const minimum = { width: 360, height: 400 };
+    expect(resizedBounds(start, 'right', 40, 0, minimum)).toEqual({ x: 100, y: 100, width: 500, height: 470 });
+    expect(resizedBounds(start, 'left', -30, 0, minimum)).toEqual({ x: 70, y: 100, width: 490, height: 470 });
+    expect(resizedBounds(start, 'bottom', 0, 30, minimum)).toEqual({ x: 100, y: 100, width: 460, height: 500 });
+    expect(resizedBounds(start, 'top-left', -10, -20, minimum)).toEqual({ x: 90, y: 80, width: 470, height: 490 });
+  });
+
+  it('clamps resized bounds to the minimum size and the work area', () => {
+    const start = { x: 100, y: 100, width: 460, height: 470 };
+    const minimum = { width: 360, height: 400 };
+    // Dragging the left edge right past the minimum stops at 360 wide, right edge fixed (560).
+    expect(resizedBounds(start, 'left', 200, 0, minimum)).toEqual({ x: 200, y: 100, width: 360, height: 470 });
+    // Dragging the right edge beyond the work area stops at its right edge.
+    expect(resizedBounds(start, 'right', 5000, 0, minimum, area)).toEqual({ x: 100, y: 100, width: 1820, height: 470 });
+    // Dragging the top edge above the work area stops at its top.
+    expect(resizedBounds(start, 'top', 0, -500, minimum, area)).toEqual({ x: 100, y: 0, width: 460, height: 570 });
   });
 });

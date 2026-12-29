@@ -266,6 +266,18 @@ button:focus-visible, input:focus-visible, textarea:focus-visible, select:focus-
 .panel.agent-mode .bar {
   background: linear-gradient(rgb(var(--accent-rgb) / 7%), rgb(0 0 0 / 9%)), var(--header);
 }
+/* Custom resize strips (see ResizeHandles): invisible, outermost 8px, proper resize cursors
+   instead of the not-allowed glyph native borders show on this transparent frameless window. */
+.resize-handle { position: absolute; z-index: 40; touch-action: none; }
+.resize-handle.left { left: 0; top: 12px; bottom: 12px; width: 8px; cursor: ew-resize; }
+.resize-handle.right { right: 0; top: 12px; bottom: 12px; width: 8px; cursor: ew-resize; }
+.resize-handle.top { top: 0; left: 12px; right: 12px; height: 8px; cursor: ns-resize; }
+.resize-handle.bottom { bottom: 0; left: 12px; right: 12px; height: 8px; cursor: ns-resize; }
+.resize-handle.corner { width: 14px; height: 14px; }
+.resize-handle.top-left { top: 0; left: 0; cursor: nwse-resize; }
+.resize-handle.bottom-right { bottom: 0; right: 0; cursor: nwse-resize; }
+.resize-handle.top-right { top: 0; right: 0; cursor: nesw-resize; }
+.resize-handle.bottom-left { bottom: 0; left: 0; cursor: nesw-resize; }
 @keyframes panel-open {
   from { opacity: 0; transform: translateY(10px) scale(.975); }
   to { opacity: 1; transform: translateY(0) scale(1); }
@@ -287,7 +299,7 @@ button:focus-visible, input:focus-visible, textarea:focus-visible, select:focus-
 .bar button { cursor: pointer; }
 .bar-bot { display: grid; place-items: center; border: 0; border-radius: 8px; background: transparent; padding: 0; width: 38px; height: 30px; flex: none; }
 /* Header buttons are 28px (the global .icon is 32px) so the slimmer bar stays slim. */
-.bar .icon { width: 28px; height: 28px; }
+.bar .icon { display: grid; place-items: center; width: 28px; height: 28px; }
 .bar-bot:hover { background: var(--hover); }
 .bar-bot .bot { transform: scale(.65); margin-inline: -5px; }
 .buddy-button .bot { transform: scale(.55); }
