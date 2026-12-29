@@ -457,10 +457,10 @@ footer { position: relative; padding: 6px 12px 10px; flex: none; background: lin
 .composer:focus-within { border-color: var(--focus); box-shadow: 0 0 0 3px rgb(var(--accent-rgb) / 3.922%), 0 4px 18px #0002; }
 .composer.agent-mode { border-color: var(--highlight-border); }
 /* Row 1 (model pill · tokens · Chat/Agent) is shared by both modes; Agent mode stacks the
-   repository picker on row 2 at full width so its name is never squeezed by the other controls. */
+   repository picker on row 2 (content-sized, capped) so its name is never squeezed by row 1. */
 .composer-mode-bar { display: flex; flex-direction: column; gap: 6px; padding: 2px 2px 0; }
 .composer-mode-primary { display: flex; align-items: center; gap: 8px; min-width: 0; }
-.composer-mode-agent { display: flex; align-items: center; gap: 8px; min-width: 0; }
+.composer-mode-agent { display: flex; align-items: center; justify-content: space-between; gap: 8px; min-width: 0; }
 .model-pill { display: inline-flex; align-items: center; gap: 5px; min-width: 0; padding: 5px 9px; border: 1px solid var(--edge); border-radius: 999px; background: var(--input); color: var(--text); font-size: 11px; white-space: nowrap; }
 .model-pill:hover:not(:disabled) { border-color: var(--focus); }
 .model-pill-spark { flex: none; color: var(--accent); font-size: 11px; }
@@ -470,7 +470,9 @@ footer { position: relative; padding: 6px 12px 10px; flex: none; background: lin
 .mode-switch { display: inline-flex; align-items: center; gap: 2px; margin-left: auto; flex: none; padding: 2px; border: 1px solid var(--edge); border-radius: 10px; background: var(--input); }
 .mode-switch button { padding: 4px 9px; border: 1px solid transparent; border-radius: 7px; background: transparent; color: var(--muted); font-size: 10px; font-weight: 650; }
 .mode-switch button.is-selected { border-color: var(--edge); background: var(--surface); color: var(--text); }
-.agent-repository { display: inline-flex; flex: 1; min-width: 0; align-items: center; gap: 5px; overflow: hidden; padding: 5px 8px; border: 1px solid var(--edge); border-radius: 9px; background: var(--surface); color: var(--text); font-size: 10px; }
+/* Content-sized, not stretched: only long names ellipsize (name span below), and the cap leaves
+   room for the GitHub button pinned to the row's right edge. */
+.agent-repository { display: inline-flex; flex: 0 1 auto; min-width: 0; max-width: 74%; align-items: center; gap: 5px; overflow: hidden; padding: 5px 8px; border: 1px solid var(--edge); border-radius: 9px; background: var(--surface); color: var(--text); font-size: 10px; }
 .agent-repository-name { min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 .agent-repository-action { flex: none; color: var(--accent); font-size: 9px; font-weight: 650; }
 .agent-repository:hover:not(:disabled) { border-color: var(--focus); }
