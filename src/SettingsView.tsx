@@ -237,7 +237,7 @@ export function SettingsView({
                             aria-label="Choose a Gemini model"
                             title="Choose a Gemini model"
                             onClick={() => setModelMenuOpen(open => !open)}
-                          ><span aria-hidden="true">⌄</span></button>
+                          ><svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2.2" strokeLinecap="round" strokeLinejoin="round" aria-hidden="true"><path d="m6 9 6 6 6-6" /></svg></button>
                           {modelMenuOpen && (
                             <ul className="model-dropdown" role="listbox" aria-label="Gemini models">
                               {geminiModelOptions.map(model => (
