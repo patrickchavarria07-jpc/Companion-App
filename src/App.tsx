@@ -482,11 +482,6 @@ export default function App() {
       setStatus('');
       return result;
     } catch (err) {
-      if (!agentResult && /selected repository has uncommitted changes/i.test(errorText(err))) {
-        agentTaskId.current = '';
-        agentRunId.current = '';
-        setAgentTurnId('');
-      }
       setAgentMessages(current => [...current, {
         id: crypto.randomUUID(), role: 'assistant', content: `The Agent request failed. ${errorText(err)}`,
       }]);
@@ -906,8 +901,7 @@ export default function App() {
           onCopyError={() => setError('Could not copy to the clipboard.')}
           assistantLabel={agentMode ? 'Agila Agent' : appName}
           showActions={!agentMode}
-          showAgentRetry={agentMode && !agentResult?.pullRequest && !agentResult?.appliedLocally
-            && !/^The Agent request failed\.\s+(?:The selected repository has uncommitted changes|This workspace is a read-only inspection)/i.test(agentMessages.at(-1)?.content ?? '')}
+          showAgentRetry={agentMode && !agentResult?.pullRequest && !agentResult?.appliedLocally}
           showCopy={agentMode}
         />
         {agentMode && agentRepository && (

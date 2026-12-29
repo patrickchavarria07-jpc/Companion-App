@@ -7,7 +7,18 @@
 
 **Verdict:** the happy path works, but the safety model the UI and documentation promise does not exist in the code. Agent edits land directly in the user's checkout, and **Create PR** commits and pushes the user's own branch, sweeping in unrelated work. That combination is a data-loss and privacy risk, and the product actively tells the user the opposite. I would not run this against a repository that matters until P0 is fixed.
 
-**Status:** the seven Phase 0 items from *Recommended remediation* below are implemented on this branch (scratch review index, tool-rejection fallback, lifecycle-hook disclosure, no prompt-hanging git/gh, workflow-publish block, wider secret blocklist with `.gitignore` filtering, GitHub remote and auth preflight). The P0 findings are still open and are the subject of Phase 1.
+**Status:** all three P0 findings and the Phase 0 items are fixed on this branch.
+
+- **Phase 0** (review, secrets, publishing preflight): scratch review index, tool-rejection fallback,
+  lifecycle-hook disclosure, no prompt-hanging git/gh, workflow-publish block, wider secret blocklist
+  with `.gitignore` filtering, GitHub remote and auth checked before committing.
+- **Phase 1** (isolation): editing tasks run in a real `agila/…` worktree; a dirty checkout falls back to
+  the read-only inspection the docs describe; publishing commits inside the worktree, pushes only the
+  agent branch, and opens the PR with `--head`/`--base`; discarding and app startup remove leftover
+  worktrees and branches; approved checks share the checkout's `node_modules`.
+
+Remaining from the plan: Phase 2 (per-file review with revert, git read tools, mergeability checks, and
+the missing Agent section in `docs/ARCHITECTURE.md`), plus the Phase 3 tool-surface work.
 
 ---
 

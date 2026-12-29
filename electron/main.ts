@@ -862,6 +862,8 @@ else {
   app.on('second-instance', () => summonWindow(true));
   void app.whenReady().then(async () => {
     registerMicrophonePermissions();
+    // Agent workspaces are memory-only, so clean up any worktree an earlier run left behind.
+    void agentWorkspaces.pruneStaleWorkspaces();
     try { currentTheme = (await getSettings()).theme; } catch {
       // Keep the default icon; the renderer reports unreadable settings to the user.
     }

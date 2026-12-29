@@ -1,6 +1,6 @@
 import { createHash, randomUUID } from 'node:crypto';
 import { execFile } from 'node:child_process';
-import { lstat, mkdir, readdir, readFile, realpath, rm, stat, unlink, writeFile } from 'node:fs/promises';
+import { lstat, mkdir, readdir, readFile, realpath, rm, stat, symlink, unlink, writeFile } from 'node:fs/promises';
 import { basename, dirname, extname, isAbsolute, join, relative, resolve, sep } from 'node:path';
 import { fitConversation, imageLimits, type AgentCheckResult, type AgentPullRequest, type AgentRepository, type AgentTaskResult, type WebSource } from '../shared/protocol';
 import { streamWithTools, type ChatImage, type FunctionDeclaration, type ProviderSettings, type RequestMessage } from './provider';
@@ -17,6 +17,14 @@ const excludedDirectories = new Set([
   '.turbo', '.venv', '__pycache__', 'build', 'coverage', 'dist', 'node_modules', 'out', 'target',
 ]);
 const approvedNpmScripts = new Set(['test', 'typecheck', 'lint', 'build']);
+const agentBranchPrefix = 'agila/';
+/**
+ * Review commands ignore the same generated directories the file tools refuse to touch, so a worktree
+ * whose `node_modules` is linked for a check never shows up as a change or ends up in an applied patch.
+ */
+const reviewExclusions = [...excludedDirectories]
+  .flatMap(directory => [`:(exclude,glob)${directory}/**`, `:(exclude,glob)**/${directory}/**`]);
+const reviewPathspec = ['.', ...reviewExclusions];
 
 export const agentTools: FunctionDeclaration[] = [
   {
@@ -131,8 +139,16 @@ type AgentWorkspace = {
   id: string;
   turnId: string;
   repository: AgentRepository;
+  /** The isolated worktree for editing tasks, or the checkout itself for a read-only inspection. */
   path: string;
+  /** Where the isolated worktree lives on disk; unset for a read-only inspection. */
+  worktreePath?: string;
+  /** The agent-owned branch checked out in the worktree. */
   branch: string;
+  /** The user's branch when the workspace started; the base of any pull request. */
+  baseBranch: string;
+  /** Metadata on disk so a worktree left by an earlier run can be cleaned up at startup. */
+  metadataPath?: string;
   baseCommit: string;
   readOnlySnapshot?: boolean;
   appliedLocally?: boolean;
@@ -151,6 +167,15 @@ type AgentWorkspace = {
   merged?: boolean;
   committed?: boolean;
 };
+
+/** `agila/<slug>-<id8>`: a branch name Git accepts, recognisably owned by the Agent. */
+function agentBranchName(repositoryName: string, id: string): string {
+  const slug = repositoryName.toLowerCase().replace(/[^a-z0-9]+/g, '-').replace(/^-+|-+$/g, '').slice(0, 30) || 'repository';
+  return agentBranchPrefix + slug + '-' + id.replace(/[^A-Za-z0-9]/g, '').slice(0, 8).toLowerCase();
+}
+
+/** On-disk marker for a worktree that outlives the in-memory workspace (for example after a crash). */
+type WorktreeRecord = { version: 1; repository: string; worktree: string; branch: string };
 
 const execText = (
   executable: string,
@@ -289,6 +314,27 @@ function cleanEnvironment(): NodeJS.ProcessEnv {
   return output;
 }
 
+/**
+ * A fresh worktree has no installed dependencies, so an approved check would fail on a missing binary.
+ * Linking the checkout's `node_modules` shares the existing install without copying or modifying it; the
+ * source under test stays isolated, and the review pathspec keeps the link out of the diff.
+ */
+async function linkDependencies(workspace: AgentWorkspace): Promise<void> {
+  if (!workspace.worktreePath) return;
+  const target = join(workspace.path, 'node_modules');
+  const source = join(workspace.repository.path, 'node_modules');
+  try {
+    await lstat(target);
+    return;
+  } catch { /* nothing linked yet */ }
+  try {
+    if (!(await lstat(source)).isDirectory()) return;
+  } catch {
+    return;
+  }
+  await symlink(source, target, process.platform === 'win32' ? 'junction' : 'dir').catch(() => {});
+}
+
 async function runNpmScript(
   workspace: AgentWorkspace,
   scriptValue: unknown,
@@ -348,6 +394,16 @@ async function runNpmScript(
   const command = process.platform === 'win32' ? 'cmd.exe' : 'npm';
   const args = process.platform === 'win32' ? ['/d', '/s', '/c', `npm run ${script}`] : ['run', script];
   const hookNote = lifecycleHooks.length ? `Lifecycle hooks run by this check: ${lifecycleHooks.join(', ')}.\n\n` : '';
+  await linkDependencies(workspace);
+  // npm refuses to start when the user and global config resolve to the same file (`/dev/null` for both
+  // used to make every check fail), so give it two distinct empty files outside the repository.
+  const configDirectory = dirname(workspace.path);
+  const userConfig = join(configDirectory, 'npm-userconfig');
+  const globalConfig = join(configDirectory, 'npm-globalconfig');
+  await Promise.all([
+    writeFile(userConfig, '', { flag: 'a' }).catch(() => {}),
+    writeFile(globalConfig, '', { flag: 'a' }).catch(() => {}),
+  ]);
   try {
     const result = await execText(command, args, workspace.path, {
       signal,
@@ -355,9 +411,9 @@ async function runNpmScript(
       maxBuffer: 1_000_000,
       env: {
         ...cleanEnvironment(),
-        npm_config_userconfig: process.platform === 'win32' ? 'NUL' : '/dev/null',
-        npm_config_globalconfig: process.platform === 'win32' ? 'NUL' : '/dev/null',
-        npm_config_cache: join(dirname(workspace.path), 'npm-cache'),
+        npm_config_userconfig: userConfig,
+        npm_config_globalconfig: globalConfig,
+        npm_config_cache: join(configDirectory, 'npm-cache'),
       },
     });
     return report('passed', hookNote + result.stdout + result.stderr);
@@ -468,15 +524,135 @@ export class AgentWorkspaceManager {
     }
     const { stdout: base } = await this.git(['rev-parse', 'HEAD'], repoRoot);
     const { stdout: currentBranch } = await this.git(['branch', '--show-current'], repoRoot);
+    // Generated directories are ignored here too, so an uncommitted `node_modules` or `dist` does not
+    // push the workspace into read-only mode.
+    const { stdout: status } = await this.git(['status', '--porcelain=v1', '--untracked-files=all', '--', ...reviewPathspec], repoRoot);
+    const branch = currentBranch.trim() || repository.branch || '(detached HEAD)';
     const workspace: AgentWorkspace = {
       id, turnId, repository: { ...repository, path: repoRoot }, path: repoRoot,
-      branch: currentBranch.trim() || repository.branch || '(detached HEAD)',
-      baseCommit: base.trim(), task: task.trim(), reply: '',
+      branch, baseBranch: branch, baseCommit: base.trim(), task: task.trim(), reply: '',
       summary: '', history: [], changedFiles: [], diff: '', diffFingerprint: '', checks: [],
     };
     this.workspaces.set(id, workspace);
+    if (status.trim()) {
+      // A worktree starts at HEAD, so an editing task would silently omit the user's uncommitted work and
+      // could never be applied back. Inspect the checkout read-only instead, as the UI promises.
+      workspace.readOnlySnapshot = true;
+      onProgress(id, 'The checkout has uncommitted changes, so this is a read-only inspection…');
+    } else {
+      onProgress(id, 'Creating an isolated Agent worktree…');
+      try {
+        await this.createWorktree(workspace);
+      } catch (error) {
+        // Never let a failed worktree leave a workspace that points at the user's checkout: an editing
+        // task must not run there. Remove anything created and forget the workspace.
+        if (workspace.worktreePath) await this.removeWorktree(workspace.repository.path, workspace.worktreePath, workspace.branch);
+        await rm(this.metadataPath(id), { force: true }).catch(() => {});
+        this.workspaces.delete(id);
+        throw new Error('Could not create the isolated Agent worktree. Check that this repository is writable and try again.', { cause: error });
+      }
+    }
 
     return this.runWorkspaceTask(workspace, task.trim(), message, systemPrompt, sources, settings, key, signal, onProgress, onText, approveCommand, turnId, retry);
+  }
+
+  /**
+   * Creates the isolated checkout every editing task runs in: a new agent-owned branch at HEAD, checked
+   * out in a worktree under user data. Nothing the Agent writes can reach the user's checkout until they
+   * apply the reviewed diff or publish it, which is what the review UI and the model prompt describe.
+   */
+  private async createWorktree(workspace: AgentWorkspace): Promise<void> {
+    const branch = agentBranchName(workspace.repository.name, workspace.id);
+    const worktreePath = join(this.workspacesDirectory, workspace.id);
+    // Recorded before `git worktree add` so a failed attempt can still delete the branch it created.
+    workspace.branch = branch;
+    workspace.worktreePath = worktreePath;
+    await rm(worktreePath, { recursive: true, force: true }).catch(() => {});
+    const add = () => this.git(
+      ['worktree', 'add', '--quiet', '-b', branch, worktreePath, workspace.baseCommit],
+      workspace.repository.path,
+      { timeout: 120_000 },
+    );
+    try {
+      await add();
+    } catch (error) {
+      // A branch left behind by an interrupted run would block `-b`; the prefix makes it safe to replace.
+      const leftover = await this.git(['branch', '-D', branch], workspace.repository.path, { timeout: 30_000 })
+        .then(() => true, () => false);
+      if (!leftover) throw error;
+      await add();
+    }
+    workspace.path = await realpath(worktreePath);
+    workspace.worktreePath = workspace.path;
+    workspace.metadataPath = this.metadataPath(workspace.id);
+    await writeFile(workspace.metadataPath, JSON.stringify({
+      version: 1, repository: workspace.repository.path, worktree: workspace.worktreePath, branch,
+    } satisfies WorktreeRecord), { encoding: 'utf8', mode: 0o600 });
+  }
+
+  private metadataPath(id: string): string {
+    return join(this.workspacesDirectory, `${id}.json`);
+  }
+
+  /** Removes one worktree and its agent-owned branch; every step tolerates an already-missing target. */
+  private async removeWorktree(repository: string, worktree: string, branch: string): Promise<void> {
+    await this.git(['worktree', 'remove', '--force', worktree], repository, { timeout: 30_000 }).catch(() => {});
+    await rm(worktree, { recursive: true, force: true }).catch(() => {});
+    if (branch.startsWith(agentBranchPrefix)) {
+      await this.git(['branch', '-D', branch], repository, { timeout: 30_000 }).catch(() => {});
+    }
+  }
+
+  /** Only ever trusts a record that points inside this app's workspace folder and at an agent branch. */
+  private parseWorktreeRecord(value: unknown): WorktreeRecord | undefined {
+    if (!value || typeof value !== 'object') return undefined;
+    const record = value as Record<string, unknown>;
+    const { repository, worktree, branch } = record;
+    if (typeof repository !== 'string' || typeof worktree !== 'string' || typeof branch !== 'string') return undefined;
+    if (!isAbsolute(repository) || !isAbsolute(worktree)) return undefined;
+    const resolvedWorktree = resolve(worktree);
+    if (resolvedWorktree === this.workspacesDirectory || !isWithin(this.workspacesDirectory, resolvedWorktree)) return undefined;
+    if (!/^agila\/[A-Za-z0-9._-]+$/.test(branch)) return undefined;
+    return { version: 1, repository, worktree: resolvedWorktree, branch };
+  }
+
+  /**
+   * Removes worktrees and branches left behind by an earlier run.
+   *
+   * Workspaces live in memory only, so without this an app quit would leave a checked-out worktree and an
+   * `agila/…` branch on disk forever. Metadata is validated before anything is deleted because it is a
+   * plain JSON file in user data.
+   */
+  async pruneStaleWorkspaces(): Promise<void> {
+    let entries: string[];
+    try {
+      entries = await readdir(this.workspacesDirectory);
+    } catch {
+      return;
+    }
+    const repositories = new Set<string>();
+    for (const entry of entries) {
+      if (!entry.endsWith('.json')) continue;
+      const id = entry.slice(0, -'.json'.length);
+      if (this.workspaces.has(id)) continue;
+      const path = join(this.workspacesDirectory, entry);
+      let record: WorktreeRecord | undefined;
+      try {
+        record = this.parseWorktreeRecord(JSON.parse(await readFile(path, 'utf8')));
+      } catch {
+        record = undefined;
+      }
+      if (!record) {
+        await rm(path, { force: true }).catch(() => {});
+        continue;
+      }
+      await this.removeWorktree(record.repository, record.worktree, record.branch);
+      await rm(path, { force: true }).catch(() => {});
+      repositories.add(record.repository);
+    }
+    for (const repository of repositories) {
+      await this.git(['worktree', 'prune'], repository, { timeout: 30_000 }).catch(() => {});
+    }
   }
 
   private async runWorkspaceTask(
@@ -504,8 +680,6 @@ export class AgentWorkspaceManager {
       }
       priorHistory = priorHistory.slice(0, -2);
     }
-    const directEdit = workspace.path === workspace.repository.path;
-    if (directEdit) workspace.appliedLocally = false;
     const readOnlySnapshot = workspace.readOnlySnapshot === true;
     const appliedLocally = workspace.appliedLocally === true;
     const readOnly = readOnlySnapshot || appliedLocally;
@@ -591,11 +765,6 @@ export class AgentWorkspaceManager {
 
   async applyChangesLocally(id: string): Promise<AgentTaskResult> {
     const workspace = this.requireWorkspace(id);
-    if (workspace.path === workspace.repository.path) {
-      await this.refreshReview(workspace);
-      workspace.appliedLocally = true;
-      return this.toResult(workspace);
-    }
     if (workspace.readOnlySnapshot) throw new Error('This read-only inspection has no changes to apply.');
     if (workspace.appliedLocally) return this.toResult(workspace);
     if (workspace.pullRequest) throw new Error('This workspace already has a pull request. Merge it and update your checkout instead of applying the same changes twice.');
@@ -646,15 +815,19 @@ export class AgentWorkspaceManager {
     if (workflow) {
       throw new Error(`Publishing is blocked because the change includes the GitHub Actions workflow ${workflow}. A pushed workflow file can run with repository permissions, so review it and push it yourself.`);
     }
+    if (workspace.baseBranch === '(detached HEAD)') {
+      throw new Error('This workspace started from a detached HEAD, so there is no branch to open a pull request against. Start a new workspace from a branch.');
+    }
     // Everything that can fail is checked before the commit, so a failed publish never leaves a stray
-    // commit behind in the selected checkout.
+    // commit on the agent branch either.
     await this.requireGitHubOrigin(workspace);
     await execText('gh', ['auth', 'status'], workspace.path, { timeout: 30_000, env: githubCliEnv() });
 
     const title = prTitle(workspace.task);
-    const { stdout: status } = await this.git(['status', '--porcelain=v1', '--untracked-files=all'], workspace.path);
+    const { stdout: status } = await this.git(['status', '--porcelain=v1', '--untracked-files=all', '--', ...reviewPathspec], workspace.path);
     if (status.trim() && !workspace.committed) {
-      await this.git(['add', '-A'], workspace.path);
+      // Generated directories (a linked node_modules, build output) are not part of the change.
+      await this.git(['add', '-A', '--', ...reviewPathspec], workspace.path);
       await this.git(['diff', '--cached', '--check'], workspace.path);
       const { stdout: staged } = await this.git(['diff', '--cached', '--name-only', '-z'], workspace.path);
       const stagedPaths = staged.split('\0').filter(Boolean);
@@ -686,7 +859,9 @@ export class AgentWorkspaceManager {
       '',
       'Created from Agila Agent mode.',
     ].join('\n').slice(0, 12_000);
-    const { stdout } = await execText('gh', ['pr', 'create', '--title', title, '--body', body], workspace.path, { timeout: 120_000, env: githubCliEnv() });
+    const { stdout } = await execText('gh', [
+      'pr', 'create', '--title', title, '--body', body, '--head', workspace.branch, '--base', workspace.baseBranch,
+    ], workspace.path, { timeout: 120_000, env: githubCliEnv() });
     const url = stdout.trim().split(/\r?\n/).find(line => /^https:\/\/github\.com\/.+\/pull\/\d+\/?$/.test(line.trim()))?.trim();
     const number = url ? Number(url.match(/\/pull\/(\d+)/)?.[1]) : NaN;
     if (!url || !Number.isSafeInteger(number) || number < 1) throw new Error('GitHub CLI created a pull request but did not return a recognizable URL. Check your repository in GitHub.');
@@ -704,10 +879,10 @@ export class AgentWorkspaceManager {
 
   async discard(id: string): Promise<void> {
     const workspace = this.requireWorkspace(id);
-    if (!workspace.readOnlySnapshot && workspace.path !== workspace.repository.path) {
-      await this.git(['worktree', 'remove', '--force', workspace.path], workspace.repository.path, { timeout: 30_000 });
-      await this.git(['branch', '-D', workspace.branch], workspace.repository.path, { timeout: 30_000 });
-      await rm(workspace.path, { recursive: true, force: true }).catch(() => {});
+    if (workspace.worktreePath) {
+      await this.removeWorktree(workspace.repository.path, workspace.worktreePath, workspace.branch);
+      await this.git(['worktree', 'prune'], workspace.repository.path, { timeout: 30_000 }).catch(() => {});
+      await rm(workspace.metadataPath ?? this.metadataPath(workspace.id), { force: true }).catch(() => {});
     }
     this.workspaces.delete(id);
   }
@@ -877,7 +1052,7 @@ export class AgentWorkspaceManager {
     try {
       await mkdir(this.workspacesDirectory, { recursive: true });
       await this.git(['read-tree', workspace.baseCommit], workspace.path, { env });
-      await this.git(['add', '-N', '--', '.'], workspace.path, { env }).catch(() => {});
+      await this.git(['add', '-N', '--', ...reviewPathspec], workspace.path, { env }).catch(() => {});
       return await work(env);
     } finally {
       await rm(indexPath, { force: true }).catch(() => {});
@@ -888,7 +1063,7 @@ export class AgentWorkspaceManager {
   /** Binary-safe patch of everything in the workspace that differs from the base commit. */
   private worktreePatch(workspace: AgentWorkspace, maxBuffer: number): Promise<string> {
     return this.withScratchIndex(workspace, async env => (await this.git(
-      ['diff', '--binary', '--no-ext-diff', '--no-textconv', '--'],
+      ['diff', '--binary', '--no-ext-diff', '--no-textconv', '--', ...reviewPathspec],
       workspace.path,
       { env, maxBuffer },
     )).stdout);
@@ -896,9 +1071,12 @@ export class AgentWorkspaceManager {
 
   private async refreshReview(workspace: AgentWorkspace): Promise<void> {
     await this.withScratchIndex(workspace, async env => {
-      const { stdout: status } = await this.git(['status', '--porcelain=v1', '--untracked-files=all'], workspace.path, { env });
-      workspace.changedFiles = status.split(/\r?\n/).filter(Boolean).map(line => line.slice(3)).slice(0, maxListedFiles);
-      const { stdout: diff } = await this.git(['diff', '--no-ext-diff', '--no-textconv', '--unified=3', '--'], workspace.path, { env, maxBuffer: 2_000_000 });
+      const { stdout: status } = await this.git(['status', '--porcelain=v1', '--untracked-files=all', '--', ...reviewPathspec], workspace.path, { env });
+      workspace.changedFiles = status.split(/\r?\n/).filter(Boolean)
+        .map(line => line.slice(3))
+        .filter(path => !blockedPath(path) && !sensitivePath(path))
+        .slice(0, maxListedFiles);
+      const { stdout: diff } = await this.git(['diff', '--no-ext-diff', '--no-textconv', '--unified=3', '--', ...reviewPathspec], workspace.path, { env, maxBuffer: 2_000_000 });
       workspace.diffFingerprint = createHash('sha256').update(status).update('\0').update(diff).digest('hex');
       workspace.diff = diff.length > maxDiffCharacters ? diff.slice(0, maxDiffCharacters) + '\n[Diff truncated in preview.]' : diff;
     });
