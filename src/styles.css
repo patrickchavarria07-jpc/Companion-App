@@ -459,8 +459,11 @@ footer { position: relative; padding: 6px 12px 10px; flex: none; background: lin
 /* One row in both modes (model pill · tokens · Chat/Agent); Agent mode adds a compact
    repository button + scope-info icon on the same row, and GitHub sits in the toolbar. */
 .composer-mode-bar { padding: 2px 2px 0; }
-.composer-mode-primary { display: flex; align-items: center; gap: 8px; min-width: 0; }
-.model-pill { display: inline-flex; align-items: center; gap: 5px; min-width: 0; padding: 5px 9px; border: 1px solid var(--edge); border-radius: 999px; background: var(--input); color: var(--text); font-size: 11px; white-space: nowrap; }
+/* Height stability across modes: the top bar is fixed at 26px (Chat's current tallest control)
+   and the bottom toolbar at 34px further below, in both modes, with no wrapping — so Agent's
+   extra Repo/info/GitHub controls swap in without the composer growing or jumping. */
+.composer-mode-primary { display: flex; align-items: center; gap: 8px; min-width: 0; height: 26px; flex-wrap: nowrap; }
+.model-pill { display: inline-flex; align-items: center; gap: 5px; min-width: 0; height: 26px; padding: 5px 9px; border: 1px solid var(--edge); border-radius: 999px; background: var(--input); color: var(--text); font-size: 11px; white-space: nowrap; }
 .model-pill:hover:not(:disabled) { border-color: var(--focus); }
 .model-pill-spark { flex: none; color: var(--accent); font-size: 11px; }
 .model-pill-label { min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
@@ -493,19 +496,19 @@ footer { position: relative; padding: 6px 12px 10px; flex: none; background: lin
 .model-menu-footer button { color: var(--muted); }
 .model-menu-footer button:hover:not(:disabled) { color: var(--text); }
 .composer-tokens { flex: none; color: var(--muted); font-size: 11px; white-space: nowrap; }
-.mode-switch { display: inline-flex; align-items: center; gap: 2px; margin-left: auto; flex: none; padding: 2px; border: 1px solid var(--edge); border-radius: 10px; background: var(--input); }
+.mode-switch { display: inline-flex; align-items: center; gap: 2px; margin-left: auto; flex: none; height: 26px; padding: 2px; border: 1px solid var(--edge); border-radius: 10px; background: var(--input); }
 .mode-switch button { padding: 4px 9px; border: 1px solid transparent; border-radius: 7px; background: transparent; color: var(--muted); font-size: 10px; font-weight: 650; }
 .mode-switch button.is-selected { border-color: var(--edge); background: var(--surface); color: var(--text); }
 /* Icon + short label ("Repo" until chosen, then the repository name). Content-sized and capped
    so the model pill and Chat/Agent switch always keep their share of the single row; only long
    names ellipsize (name span below, full path in the button's tooltip). */
-.agent-repository { display: inline-flex; flex: 0 1 auto; min-width: 0; max-width: 42%; align-items: center; gap: 5px; overflow: hidden; padding: 5px 8px; border: 1px solid var(--edge); border-radius: 9px; background: var(--surface); color: var(--text); font-size: 10px; white-space: nowrap; }
+.agent-repository { display: inline-flex; flex: 0 1 auto; min-width: 0; max-width: 42%; height: 26px; align-items: center; gap: 5px; overflow: hidden; padding: 5px 8px; border: 1px solid var(--edge); border-radius: 9px; background: var(--surface); color: var(--text); font-size: 10px; white-space: nowrap; }
 .agent-repository-name { min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 .agent-repository:hover:not(:disabled) { border-color: var(--focus); }
-.agent-scope-info { display: grid; flex: none; place-items: center; width: 24px; height: 24px; padding: 0; border: 1px solid var(--edge); border-radius: 50%; background: transparent; color: var(--muted); font-size: 12px; line-height: 1; }
+.agent-scope-info { display: grid; flex: none; place-items: center; width: 26px; height: 26px; padding: 0; border: 1px solid var(--edge); border-radius: 50%; background: transparent; color: var(--muted); font-size: 12px; line-height: 1; }
 .agent-scope-info:hover { border-color: var(--focus); color: var(--text); }
 .composer-toolbar, .composer-tools { display: flex; align-items: center; gap: 4px; }
-.composer-toolbar { justify-content: space-between; gap: 8px; }
+.composer-toolbar { justify-content: space-between; gap: 8px; height: 34px; flex-wrap: nowrap; }
 .composer-main-actions { display: flex; align-items: center; gap: 8px; flex: none; margin-left: auto; }
 .composer-tools { min-width: 0; }
 .composer-tools .icon { display: grid; place-items: center; color: var(--muted); border-radius: 8px; }
@@ -536,10 +539,8 @@ textarea, input, select {
 }
 textarea { resize: vertical; }
 .composer textarea { display: block; width: 100%; min-height: 42px; max-height: 160px; field-sizing: content; overflow-y: auto; resize: none; border: 0; border-radius: 10px; background: transparent; padding: 7px 8px; font-size: 13px; line-height: 1.6; }
-/* Agent tasks are usually longer than chat messages: start at 3 rows. The height saved by the
-   shorter scope note and the now-conditional status strip pays for this without the composer
-   growing overall — the conversation area keeps the rest. */
-.composer.agent-mode textarea { min-height: 62px; }
+/* One textarea geometry for both modes (rows=2 in markup): the empty/default height is
+   identical in Chat and Agent, and field-sizing still auto-grows it as lines are typed. */
 .composer textarea:focus-visible { outline: none; }
 .composer textarea::placeholder { color: var(--placeholder); }
 .primary, .secondary { padding: 8px 11px; font-weight: 650; font-size: 12px; }
@@ -873,5 +874,5 @@ button.msg-image:hover { border-color: var(--accent); }
 .github-picker label { display: grid; gap: 4px; margin: 8px 0; }
 .github-picker input, .github-picker select { width: 100%; min-width: 0; padding: 6px; color: var(--text); background: var(--composer-bg); border: 1px solid var(--edge); border-radius: 6px; }
 .github-picker-actions { display: flex; gap: 6px; flex-wrap: wrap; }
-.github-picker-button { flex: none; padding: 7px 10px; border: 1px solid var(--edge); border-radius: 9px; background: var(--surface); color: var(--text); font-size: 11px; font-weight: 650; }
+.github-picker-button { display: inline-flex; align-items: center; justify-content: center; flex: none; height: 34px; padding: 7px 10px; border: 1px solid var(--edge); border-radius: 9px; background: var(--surface); color: var(--text); font-size: 11px; font-weight: 650; }
 .github-picker-button:hover:not(:disabled) { border-color: var(--focus); }
