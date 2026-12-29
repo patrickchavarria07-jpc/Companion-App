@@ -465,6 +465,29 @@ footer { position: relative; padding: 6px 12px 10px; flex: none; background: lin
 .model-pill-spark { flex: none; color: var(--accent); font-size: 11px; }
 .model-pill-label { min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 .model-pill-chevron { flex: none; color: var(--muted); font-size: 10px; }
+/* Model picker opened from the pill: suggestions for the active provider (plus any custom
+   current model), selected model highlighted, Settings kept one click away in the footer
+   for provider/API-key/custom-model changes. */
+.model-menu-wrap { position: relative; display: inline-flex; min-width: 0; }
+.model-menu {
+  position: absolute; z-index: 30; top: calc(100% + 6px); left: 0;
+  width: max-content; min-width: 220px; max-width: min(280px, 82vw);
+  margin: 0; padding: 4px; list-style: none;
+  border: 1px solid var(--highlight-border); border-radius: 11px; background: var(--surface);
+  box-shadow: 0 8px 24px #0009;
+}
+.model-menu-header { padding: 5px 9px 3px; color: var(--muted); font-size: 10px; font-weight: 650; letter-spacing: .04em; text-transform: uppercase; }
+.model-menu li + li { margin-top: 2px; }
+.model-menu button {
+  width: 100%; padding: 7px 9px; text-align: left; font-size: 11px;
+  border: 1px solid transparent; border-radius: 7px; background: transparent; color: var(--text);
+}
+.model-menu button:hover:not(:disabled) { background: var(--hover); }
+.model-menu button.is-selected { border-color: var(--accent); background: var(--input); }
+.model-menu-empty { padding: 7px 9px; color: var(--muted); font-size: 11px; }
+.model-menu-footer { border-top: 1px solid var(--edge); margin-top: 4px; padding-top: 4px; }
+.model-menu-footer button { color: var(--muted); }
+.model-menu-footer button:hover:not(:disabled) { color: var(--text); }
 .composer-tokens { flex: none; color: var(--muted); font-size: 11px; white-space: nowrap; }
 .mode-switch { display: inline-flex; align-items: center; gap: 2px; margin-left: auto; flex: none; padding: 2px; border: 1px solid var(--edge); border-radius: 10px; background: var(--input); }
 .mode-switch button { padding: 4px 9px; border: 1px solid transparent; border-radius: 7px; background: transparent; color: var(--muted); font-size: 10px; font-weight: 650; }

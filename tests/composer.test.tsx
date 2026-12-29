@@ -20,7 +20,9 @@ beforeEach(() => {
     voiceProcessing: false, agentMode: false, agentBusy: false, agentRepository: null,
     canInteractWithAgent: true, agentWorkspaceActive: false, agentWorkspaceAppliedLocally: false,
     agentWorkspaceReadOnlySnapshot: false, hasMessages: false,
-    modelLabel: 'Gemini · gemini-3.5-flash-lite', usageLabel: '914 tokens', onOpenModelSettings: vi.fn(),
+    modelLabel: 'Gemini · gemini-3.5-flash-lite', usageLabel: '914 tokens',
+    modelOptions: ['gemini-3.8-flash', 'gemini-3.5-flash-lite', 'gemini-custom-x'], selectedModel: 'gemini-3.5-flash-lite',
+    onSelectModel: vi.fn(), onOpenModelSettings: vi.fn(),
     onDraft: vi.fn(), onJump: vi.fn(), onSend: vi.fn(), onAgentModeChange: vi.fn(),
     onChooseAgentRepository: vi.fn(), onOpenGitHubPicker: vi.fn(), onAgentSend: vi.fn(), onVoiceStart: vi.fn(), onVoiceStop: vi.fn(),
     onVoiceCancel: vi.fn(), onRemoveVoice: vi.fn(), onStop: vi.fn(), onAttach: vi.fn(),
@@ -65,20 +67,39 @@ describe('unified composer', () => {
     expect(form.contains(send())).toBe(true);
   });
 
-  it('shows the model pill and token usage on the primary row, and the pill opens Settings', async () => {
+  it('shows the model pill and token usage, and the pill opens a model menu', async () => {
     await render();
     const primary = container.querySelector('.composer-mode-primary')!;
     const pill = primary.querySelector<HTMLButtonElement>('.model-pill')!;
     expect(pill.textContent).toContain('Gemini · gemini-3.5-flash-lite');
-    expect(pill.title).toContain('Change model in Settings');
+    expect(pill.title).toContain('Choose model');
     expect(primary.querySelector('.composer-tokens')?.textContent).toContain('914 tokens');
     expect(primary.querySelector('.mode-switch')).toBeTruthy();
     // Chat mode has no repository button, scope info, or GitHub toolbar button.
     expect(primary.querySelector('.agent-repository')).toBeNull();
     expect(container.querySelector('.agent-scope-info')).toBeNull();
     expect(container.querySelector('.github-picker-button')).toBeNull();
+
+    // Clicking the pill opens the menu in place — Settings is not opened.
     await act(async () => pill.click());
+    expect(props.onOpenModelSettings).not.toHaveBeenCalled();
+    expect(pill.getAttribute('aria-expanded')).toBe('true');
+    const options = [...primary.querySelectorAll<HTMLButtonElement>('.model-menu li[role="option"] button')];
+    expect(options.map(option => option.textContent)).toEqual(props.modelOptions);
+    expect(primary.querySelector('.model-menu button.is-selected')?.textContent).toBe('gemini-3.5-flash-lite');
+
+    // Picking a model reports it and closes the menu.
+    await act(async () => options.find(option => option.textContent === 'gemini-3.8-flash')!.click());
+    expect(props.onSelectModel).toHaveBeenCalledWith('gemini-3.8-flash');
+    expect(primary.querySelector('.model-menu')).toBeNull();
+
+    // The menu footer still offers the full Settings page (provider/keys/custom models).
+    await act(async () => pill.click());
+    const footer = [...primary.querySelectorAll<HTMLButtonElement>('.model-menu button')]
+      .find(button => button.textContent === 'Model settings…')!;
+    await act(async () => footer.click());
     expect(props.onOpenModelSettings).toHaveBeenCalledOnce();
+    expect(primary.querySelector('.model-menu')).toBeNull();
 
     await render({ usageLabel: undefined });
     expect(container.querySelector('.composer-tokens')).toBeNull();

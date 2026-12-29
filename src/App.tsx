@@ -1,7 +1,7 @@
 import { useCallback, useEffect, useLayoutEffect, useRef, useState, type DragEvent } from 'react';
 import { flushSync } from 'react-dom';
 import {
-  appName, documentSummaryPrompt, type AgentProgress, type AgentRepository, type AgentTaskInput, type AgentTaskResult,
+  appName, documentSummaryPrompt, geminiModelOptions, type AgentProgress, type AgentRepository, type AgentTaskInput, type AgentTaskResult,
   type Attachment, type AudioPayload, type ChatRequestMessage, type Settings,
 } from '../shared/protocol';
 import { api, errorText, providerNames } from './api';
@@ -321,6 +321,30 @@ export default function App() {
       attachments.clear();
       if (audio) setVoiceAudio(null);
     }, audio));
+  }
+
+  /**
+   * Persists a model picked from the composer's pill menu. Only the model changes: theme and
+   * reveal settings are omitted (preserved by the save), the API key is left untouched
+   * (empty + no clear), and prompts/hosts are carried over from the loaded settings.
+   */
+  function selectModel(model: string) {
+    if (!settings || model === settings.model) return;
+    const current = settings;
+    void runExclusive(async () => {
+      const saved = await api.save({
+        provider: current.provider,
+        model,
+        apiKey: '',
+        clearKey: false,
+        prompts: current.prompts,
+        activePromptId: current.activePromptId,
+        ollamaHost: current.ollamaHost,
+        customBaseUrl: current.customBaseUrl,
+      });
+      setSettings(saved);
+      setError('');
+    });
   }
 
   async function runExclusive(work: () => Promise<void>) {
@@ -781,13 +805,20 @@ export default function App() {
   );
 
   // The header is just the app name + version; the active provider/model is shown by the
-  // composer's model pill (and changed from Settings, which the pill opens). While a reply is
-  // streaming, the pill keeps showing the sending turn's model, as the old header subtitle did.
+  // composer's model pill, which also picks the model (Settings stays for provider/keys).
+  // While a reply is streaming, the pill keeps showing the sending turn's model, as the old
+  // header subtitle did.
   const modelLabel = chat.sending && chat.activeModel
     ? chat.activeModel
     : settings
       ? providerNames[settings.provider] + (settings.model ? ' · ' + settings.model : '')
       : 'Loading model';
+  // Models offered by the pill menu: Gemini suggestions (plus a custom current model, so it
+  // stays selectable/visible), or just the current model for other providers — provider and
+  // API-key changes remain in Settings, via the menu's footer item.
+  const modelOptions = !settings ? [] : settings.provider === 'gemini'
+    ? [...new Set([...geminiModelOptions, ...(settings.model ? [settings.model] : [])])]
+    : settings.model ? [settings.model] : [];
   const statusLine = over
     ? (busy ? busyDropMessage : 'Drop to attach')
     : status;
@@ -992,6 +1023,9 @@ export default function App() {
         agentWorkspaceReadOnlySnapshot={Boolean(agentResult?.readOnlySnapshot)}
         hasMessages={!agentMode && chat.messages.length > 0}
         modelLabel={modelLabel}
+        modelOptions={modelOptions}
+        selectedModel={settings?.model}
+        onSelectModel={selectModel}
         // Agent turns report no token usage, so the count is chat-only; showing the last chat
         // reply's number in Agent mode would be stale and misleading.
         usageLabel={!agentMode && chat.usage && !busy ? formatTokens(chat.usage) : undefined}
