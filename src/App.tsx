@@ -780,16 +780,17 @@ export default function App() {
     />
   );
 
-  const subtitle = agentMode
-    ? `Agent · ${settings?.model ?? 'Loading model'} · ${settings ? providerNames[settings.provider] : 'provider'}${agentRepository ? ` · ${agentRepository.name}` : ''}`
-    : chat.sending && chat.activeModel
-      ? chat.activeModel
-      : settings
-        ? providerNames[settings.provider] + ' · ' + settings.model
-        : 'Desktop assistant';
+  // The header is just the app name + version; the active provider/model is shown by the
+  // composer's model pill (and changed from Settings, which the pill opens). While a reply is
+  // streaming, the pill keeps showing the sending turn's model, as the old header subtitle did.
+  const modelLabel = chat.sending && chat.activeModel
+    ? chat.activeModel
+    : settings
+      ? providerNames[settings.provider] + (settings.model ? ' · ' + settings.model : '')
+      : 'Loading model';
   const statusLine = over
     ? (busy ? busyDropMessage : 'Drop to attach')
-    : status + (chat.usage && !busy ? (status ? ' • ' : '• ') + formatTokens(chat.usage) : '');
+    : status;
   const missing = conversations.missing;
   const transcriptEmpty = agentMode
     ? agentMessages.length === 0 && !agentAnswer
@@ -800,7 +801,6 @@ export default function App() {
     <UpdateNotice target={updateTarget} />
     {open ? <main className={'panel' + dropState + (closing ? ' closing' : '')} {...dropHandlers}>
       <Header
-        subtitle={subtitle}
         view={view}
         onToggle={next => { setThemePreview(undefined); setView(current => (current === next ? 'chat' : next)); }}
         onCollapse={() => void expand(false)}
@@ -898,7 +898,7 @@ export default function App() {
               <h2>Code with Agila</h2>
               <p>{agentRepository
                 ? `Ask questions or request changes in ${agentRepository.name}. Follow-ups stay in this isolated workspace.`
-                : 'Choose a Git repository above to start a coding conversation.'}</p>
+                : 'Choose a Git repository in the composer below to start a coding conversation.'}</p>
             </div>
           ) : (
             <div className="welcome">
@@ -991,6 +991,11 @@ export default function App() {
         agentWorkspaceAppliedLocally={Boolean(agentResult?.appliedLocally)}
         agentWorkspaceReadOnlySnapshot={Boolean(agentResult?.readOnlySnapshot)}
         hasMessages={!agentMode && chat.messages.length > 0}
+        modelLabel={modelLabel}
+        // Agent turns report no token usage, so the count is chat-only; showing the last chat
+        // reply's number in Agent mode would be stale and misleading.
+        usageLabel={!agentMode && chat.usage && !busy ? formatTokens(chat.usage) : undefined}
+        onOpenModelSettings={() => { setThemePreview(undefined); setView('settings'); }}
         onJump={jumpToLatest}
         onSend={send}
         onAgentModeChange={enabled => { setAgentMode(enabled); setView('chat'); setAgentError(''); }}

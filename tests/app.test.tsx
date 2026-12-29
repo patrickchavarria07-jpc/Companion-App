@@ -637,6 +637,9 @@ describe('App and SettingsView', () => {
     await renderOpenedApp();
     expect(container.querySelector('.identity h1')?.textContent).toMatch(/^Agila v\d+\.\d+\.\d+$/);
     expect(container.querySelector('.identity h1')?.getAttribute('title')).toBe('Always-on Guide, Insight & Logical Assistant');
+    // No provider/model subtitle in the header; it lives in the composer's model pill instead.
+    expect(container.querySelector('.identity > span')).toBeNull();
+    expect(container.querySelector('.model-pill-label')?.textContent).toContain('gemini');
     expect(container.querySelector('.welcome h2')?.textContent).toBe('What’s on your mind?');
     expect(container.querySelector('.welcome .tagline')).toBeNull();
     const textarea = container.querySelector('textarea[aria-label="Your message"]') as HTMLTextAreaElement;
@@ -883,7 +886,7 @@ describe('App and SettingsView', () => {
     expect(buddyMock.expand).toHaveBeenCalledWith(true);
   });
 
-  it('shows token usage in the status line after a reply that reports it', async () => {
+  it('shows token usage beside the model pill after a reply that reports it', async () => {
     vi.mocked(buddyMock.chat).mockImplementationOnce(async () => ({
       text: 'Answer',
       sources: [],
@@ -893,7 +896,8 @@ describe('App and SettingsView', () => {
     const textarea = container.querySelector('textarea[aria-label="Your message"]') as HTMLTextAreaElement;
     await act(async () => { setInputValue(textarea, 'How many?'); });
     await act(async () => { [...container.querySelectorAll('button')].find(btn => btn.textContent === 'Send')!.click(); });
-    expect(container.querySelector('.status')?.textContent).toContain('1,234 tokens');
+    expect(container.querySelector('.composer-tokens')?.textContent).toContain('1,234 tokens');
+    expect(container.querySelector('.status')?.textContent).not.toContain('1,234 tokens');
   });
 
   it('lists saved chats and opens, renames, searches, and deletes them', async () => {
@@ -972,7 +976,7 @@ describe('App and SettingsView', () => {
       model: 'qwen2.5-7b-instruct',
       customBaseUrl: 'http://127.0.0.1:1234/v1',
     }));
-    expect(container.querySelector('.identity > span')?.textContent).toBe('OpenAI-compatible · qwen2.5-7b-instruct');
+    expect(container.querySelector('.model-pill-label')?.textContent).toBe('OpenAI-compatible · qwen2.5-7b-instruct');
   });
 
   it('downscales dropped images in the renderer and shows them above the composer until sent', async () => {
@@ -1194,7 +1198,8 @@ describe('App and SettingsView', () => {
     expect(container.querySelector('.agent-check pre')?.textContent).toContain('Found no type errors.');
     expect(container.querySelector<HTMLButtonElement>('.agent-repository')?.disabled).toBe(false);
     expect(container.querySelector<HTMLButtonElement>('.agent-repository')?.getAttribute('aria-label')).toContain('Switch repository');
-    expect(container.querySelector('.identity > span')?.textContent).toContain(makeSettings().model);
+    expect(container.querySelector('.model-pill-label')?.textContent).toContain(makeSettings().model);
+    expect(container.querySelector('.identity > span')).toBeNull();
     expect(textarea.readOnly).toBe(false);
     const continueButton = () => [...container.querySelectorAll<HTMLButtonElement>('button')]
       .find(button => button.textContent === 'Continue task')!;
