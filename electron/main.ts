@@ -42,7 +42,8 @@ app.setName(appName);
 migrateUserData(app.getPath('appData'), previousAppName, appName);
 if (process.platform === 'linux') app.commandLine.appendSwitch('ozone-platform', 'x11');
 
-const compact = { width: 104, height: 104 };
+// 50px circular launcher centered with 13px clear margin for its badge, hover scale, and shadow.
+const compact = { width: 76, height: 76 };
 const minimumPanelSize = { width: 360, height: 400 };
 let panelSize = { width: 460, height: 470 };
 const summonShortcut = 'CommandOrControl+Shift+Space';
@@ -231,7 +232,9 @@ async function createWindow() {
     anchor = clampToArea(saved, compact, screen.getDisplayMatching({ ...saved, ...compact }).workArea);
   } else {
     const area = screen.getPrimaryDisplay().workArea;
-    anchor = { x: area.x + area.width - 126, y: area.y + area.height - 126 };
+    // Bottom-right with the same comfortable 30px visual margin as before (window inset 17px
+    // plus the 13px button margin inside the compact window).
+    anchor = { x: area.x + area.width - 93, y: area.y + area.height - 93 };
   }
   expanded = false;
   const created = new BrowserWindow({

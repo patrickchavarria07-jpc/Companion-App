@@ -200,14 +200,36 @@ button:focus-visible, input:focus-visible, textarea:focus-visible, select:focus-
 }
 .widget { height: 100vh; display: grid; place-items: center; }
 .widget.opening { visibility: hidden; }
+/* Compact circular launcher: translucent dark glass (themed widget tint at 68% over a dark
+   gradient, blurred) with a warm accent-gold border, so the emblem reads on light and dark
+   desktops alike. The 76px compact window leaves 13px around the 50px button for the badge,
+   hover scale, and shadow. */
 .buddy-button {
-  width: 88px; height: 88px; display: grid; place-items: center;
-  border: 1px solid var(--widget-edge); border-radius: 30px; background: var(--widget-bg);
-  box-shadow: 0 3px 9px #0007, inset 0 0 20px var(--widget-glow);
+  position: relative;
+  width: 50px; height: 50px; display: grid; place-items: center; padding: 9px;
+  border: 1.5px solid rgb(var(--accent-rgb) / 60%); border-radius: 9999px;
+  background: linear-gradient(155deg, rgb(255 255 255 / .10), rgb(0 0 0 / .22) 60%), color-mix(in srgb, var(--widget-bg) 68%, transparent);
+  backdrop-filter: blur(12px) saturate(1.25); -webkit-backdrop-filter: blur(12px) saturate(1.25);
+  box-shadow: 0 8px 20px rgb(0 0 0 / .40), 0 2px 6px rgb(0 0 0 / .32), inset 0 1px 0 rgb(255 255 255 / .10), inset 0 0 16px var(--widget-glow);
   touch-action: none; user-select: none; cursor: grab;
+  transition: transform .16s ease, border-color .16s ease, box-shadow .16s ease;
 }
 .buddy-button:active { cursor: grabbing; }
-.widget.over .buddy-button, .buddy-button:hover { border-color: var(--accent); }
+.buddy-button:hover {
+  transform: scale(1.06); border-color: rgb(var(--accent-rgb) / 95%);
+  box-shadow: 0 0 0 3px rgb(var(--accent-rgb) / 18%), 0 12px 26px rgb(0 0 0 / .45), 0 2px 6px rgb(0 0 0 / .32), inset 0 1px 0 rgb(255 255 255 / .12), inset 0 0 18px var(--widget-glow);
+}
+.buddy-badge {
+  position: absolute; top: -2px; right: -2px; z-index: 1;
+  display: inline-flex; align-items: center; justify-content: center;
+  min-width: 18px; height: 18px; padding: 0 5px;
+  border: 1.5px solid #171310; border-radius: 9999px;
+  background: var(--accent); color: var(--on-accent);
+  font-size: 10px; font-weight: 750; line-height: 1;
+  box-shadow: 0 2px 6px rgb(0 0 0 / .40);
+  pointer-events: none;
+}
+.widget.over .buddy-button { border-color: var(--accent); }
 .widget.blocked .buddy-button, .panel.blocked { border-color: var(--danger); cursor: not-allowed; }
 .bot {
   position: relative; display: inline-flex; justify-content: center; align-items: center;
@@ -247,6 +269,7 @@ button:focus-visible, input:focus-visible, textarea:focus-visible, select:focus-
 .bar-bot { display: grid; place-items: center; border: 0; border-radius: 8px; background: transparent; padding: 0; width: 44px; height: 36px; flex: none; }
 .bar-bot:hover { background: var(--hover); }
 .bar-bot .bot { transform: scale(.65); margin-inline: -5px; }
+.buddy-button .bot { transform: scale(.55); }
 .identity { flex: 1; min-width: 0; }
 .identity h1 { font-size: 15px; margin: 0; }
 .app-version { color: var(--muted); font-size: 11px; font-weight: 400; margin-left: 4px; }
@@ -720,12 +743,12 @@ button.msg-image:hover { border-color: var(--accent); }
 /* Local, transparent artwork is used in every size of the companion. */
 .golden-eagle-icon { display: block; width: 54px; height: 54px; object-fit: cover; border-radius: 50%; flex: none; user-select: none; }
 .bar-bot .golden-eagle-icon { width: 34px; height: 34px; }
-.buddy-button .golden-eagle-icon { width: 68px; height: 68px; }
+.buddy-button .golden-eagle-icon { width: 32px; height: 32px; }
 .welcome-avatar .golden-eagle-icon { width: 56px; height: 56px; }
 .theme-card-preview .golden-eagle-icon { width: 62px; height: 62px; }
 .eagle-icon { display: block; width: 54px; height: 62px; object-fit: contain; flex: none; user-select: none; }
 .bar-bot .eagle-icon { width: 34px; height: 36px; }
-.buddy-button .eagle-icon { width: 68px; height: 78px; }
+.buddy-button .eagle-icon { width: auto; height: 34px; }
 .welcome-avatar .eagle-icon { width: 48px; height: 56px; }
 .theme-settings { margin: 8px 0 12px; }
 .theme-heading { display: flex; align-items: baseline; justify-content: space-between; gap: 8px; margin-bottom: 10px; }

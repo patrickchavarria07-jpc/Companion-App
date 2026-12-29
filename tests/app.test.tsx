@@ -213,7 +213,7 @@ afterEach(async () => {
 
 async function renderOpenedApp() {
   await act(async () => { root.render(<App />); });
-  const openBtn = container.querySelector('button[aria-label="Open Agila"]') as HTMLButtonElement;
+  const openBtn = container.querySelector('button[aria-label^="Open Agila"]') as HTMLButtonElement;
   expect(openBtn).toBeTruthy();
   await act(async () => { openBtn.click(); });
 }
@@ -646,6 +646,19 @@ describe('App and SettingsView', () => {
     expect(document.documentElement.dataset.theme).toBe('eagle');
     await collapseWidget();
     expect(container.querySelector('.buddy-button .eagle-icon')).not.toBeNull();
+  });
+
+  it('badges the collapsed launcher with 1 while an update is unseen, then clears it on open', async () => {
+    await act(async () => { root.render(<App />); });
+    expect(container.querySelector('.buddy-badge')).toBeNull();
+
+    const onReady = vi.mocked(buddyMock.onUpdateReady).mock.calls.at(-1)![0];
+    await act(async () => { onReady({ version: '9.9.9', releaseNotes: null }); });
+    expect(container.querySelector('.buddy-badge')?.textContent).toBe('1');
+
+    await act(async () => { container.querySelector<HTMLButtonElement>('button[aria-label^="Open Agila"]')!.click(); });
+    await collapseWidget();
+    expect(container.querySelector('.buddy-badge')).toBeNull();
   });
 
   it('discards an unsaved preview when collapsing Settings', async () => {
