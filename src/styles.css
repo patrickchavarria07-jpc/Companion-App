@@ -492,9 +492,9 @@ footer { position: relative; padding: 6px 12px 10px; flex: none; background: lin
 /* One row in both modes (model pill · tokens · Chat/Agent); Agent mode adds a compact
    repository button + scope-info icon on the same row, and GitHub sits in the toolbar. */
 .composer-mode-bar { padding: 2px 2px 0; }
-/* Height stability across modes: the top bar is fixed at 26px (Chat's current tallest control)
-   and the bottom toolbar at 34px further below, in both modes, with no wrapping — so Agent's
-   extra Repo/info/GitHub controls swap in without the composer growing or jumping. */
+/* Height stability across modes: the top bar and the bottom toolbar are both fixed at 26px in
+   both modes, with no wrapping — so Agent's extra Repo/info/GitHub controls swap in without
+   the composer growing or jumping, and the two rows read as matching sizes. */
 .composer-mode-primary { display: flex; align-items: center; gap: 8px; min-width: 0; height: 26px; flex-wrap: nowrap; }
 .model-pill { display: inline-flex; align-items: center; gap: 5px; min-width: 0; height: 26px; padding: 5px 9px; border: 1px solid var(--edge); border-radius: 999px; background: var(--input); color: var(--text); font-size: 11px; white-space: nowrap; }
 .model-pill:hover:not(:disabled) { border-color: var(--focus); }
@@ -545,10 +545,12 @@ footer { position: relative; padding: 6px 12px 10px; flex: none; background: lin
 .agent-scope-info { display: grid; flex: none; place-items: center; width: 26px; height: 26px; padding: 0; border: 1px solid var(--edge); border-radius: 50%; background: transparent; color: var(--muted); font-size: 12px; line-height: 1; }
 .agent-scope-info:hover { border-color: var(--focus); color: var(--text); }
 .composer-toolbar, .composer-tools { display: flex; align-items: center; gap: 4px; }
-.composer-toolbar { justify-content: space-between; gap: 8px; height: 34px; flex-wrap: nowrap; }
+.composer-toolbar { justify-content: space-between; gap: 8px; height: 26px; flex-wrap: nowrap; }
 .composer-main-actions { display: flex; align-items: center; gap: 8px; flex: none; margin-left: auto; }
 .composer-tools { min-width: 0; }
 .composer-tools .icon { display: grid; place-items: center; color: var(--muted); border-radius: 8px; }
+/* Tool icons match the 26px row height (the global .icon is 32px, sized for headers). */
+.composer-toolbar .icon { width: 26px; height: 26px; }
 .composer-tools .icon:hover:not(:disabled) { color: var(--text); background: #ffffff0a; }
 .voice-control { display: inline-flex; }
 .composer-tools .voice-button.is-recording {
@@ -561,15 +563,16 @@ footer { position: relative; padding: 6px 12px 10px; flex: none; background: lin
   to { box-shadow: 0 0 0 3px rgb(var(--accent-rgb) / 12%); }
 }
 .tool-divider { width: 1px; height: 16px; margin: 0 3px; background: var(--edge); }
-.search-toggle { display: inline-flex; align-items: center; justify-content: center; gap: 6px; padding: 7px 8px; border: 1px solid transparent; border-radius: 8px; background: transparent; color: var(--muted); font-size: 11px; white-space: nowrap; }
+.search-toggle { display: inline-flex; align-items: center; justify-content: center; gap: 6px; height: 26px; padding: 0 8px; border: 1px solid transparent; border-radius: 8px; background: transparent; color: var(--muted); font-size: 11px; white-space: nowrap; }
 .search-toggle:hover:not(:disabled) { background: #ffffff0a; }
 .search-toggle[aria-pressed=true] { color: var(--accent); border-color: rgb(var(--accent-rgb) / 20.000%); background: rgb(var(--accent-rgb) / 4.706%); }
 .search-dot { display: none; width: 5px; height: 5px; background: var(--accent); border-radius: 50%; }
 .search-toggle[aria-pressed=true] .search-dot { display: block; }
-.composer-toolbar .primary { display: inline-flex; align-items: center; justify-content: center; gap: 4px; min-height: 34px; flex: none; border-radius: 10px; }
-/* Arrow-only submit: a fixed 34px square in both modes (Arena-style), so the toolbar keeps the
-   same width in Chat and Agent and Web search/GitHub get the freed room. */
-.composer-toolbar .send { width: 34px; height: 34px; padding: 0; }
+.composer-toolbar .primary { display: inline-flex; align-items: center; justify-content: center; gap: 4px; min-height: 26px; padding: 0 11px; flex: none; border-radius: 10px; }
+/* Arrow-only submit: a fixed 26px square in both modes (Arena-style, same height as the top
+   row's pill/switch), so the toolbar keeps the same width in Chat and Agent and Web
+   search/GitHub get the freed room. */
+.composer-toolbar .send { width: 26px; height: 26px; padding: 0; }
 .composer-toolbar .send:disabled { background: var(--disabled-bg); color: var(--disabled-text); opacity: .7; }
 .composer-toolbar .stop { background: var(--stop-bg); color: var(--error-text); border-color: var(--stop-edge); }
 .sr-only { position: absolute; width: 1px; height: 1px; margin: -1px; padding: 0; overflow: hidden; clip-path: inset(50%); white-space: nowrap; border: 0; }
@@ -914,5 +917,5 @@ button.msg-image:hover { border-color: var(--accent); }
 .github-picker label { display: grid; gap: 4px; margin: 8px 0; }
 .github-picker input, .github-picker select { width: 100%; min-width: 0; padding: 6px; color: var(--text); background: var(--composer-bg); border: 1px solid var(--edge); border-radius: 6px; }
 .github-picker-actions { display: flex; gap: 6px; flex-wrap: wrap; }
-.github-picker-button { display: inline-flex; align-items: center; justify-content: center; flex: none; height: 34px; padding: 7px 10px; border: 1px solid var(--edge); border-radius: 9px; background: var(--surface); color: var(--text); font-size: 11px; font-weight: 650; }
+.github-picker-button { display: inline-flex; align-items: center; justify-content: center; flex: none; height: 26px; padding: 0 10px; border: 1px solid var(--edge); border-radius: 9px; background: var(--surface); color: var(--text); font-size: 11px; font-weight: 650; }
 .github-picker-button:hover:not(:disabled) { border-color: var(--focus); }
