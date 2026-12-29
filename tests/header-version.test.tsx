@@ -16,11 +16,13 @@ describe('panel header version', () => {
     const noop = () => {};
     await act(async () => {
       root.render(createElement(Header, {
-        subtitle: 'Chat', view: 'chat', onToggle: noop, onCollapse: noop, onQuit: noop,
+        view: 'chat', onToggle: noop, onCollapse: noop, onQuit: noop,
         dragHandlers: { onPointerDown: noop, onPointerMove: noop, onPointerUp: noop, onPointerCancel: noop, onLostPointerCapture: noop },
       }));
     });
     const badge = container.querySelector('.app-version');
+    // The header is one line: the provider/model moved into the composer's model pill.
+    expect(container.querySelector('.identity > span')).toBeNull();
     expect(badge?.textContent).toBe(`v${packageVersion}`);
     expect(container.querySelector('h1')?.textContent).toContain(`v${packageVersion}`);
     await act(async () => root.unmount());

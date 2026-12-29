@@ -43,7 +43,7 @@ export function AgentWorkspace(props: {
       {!repository && !result ? (
         <div className="agent-empty">
           <h2>Start with a repository</h2>
-          <p>Choose a local Git repository above. Agila works in an isolated branch and only reads files from that repository.</p>
+          <p>Choose a local Git repository in the composer below. Agila works in an isolated branch and only reads files from that repository.</p>
           <p>Relevant code and approved check output may be sent to your configured model provider. Project checks require your approval. Applying locally is separate from publishing or merging on GitHub.</p>
         </div>
       ) : null}

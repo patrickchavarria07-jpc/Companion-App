@@ -20,6 +20,7 @@ beforeEach(() => {
     voiceProcessing: false, agentMode: false, agentBusy: false, agentRepository: null,
     canInteractWithAgent: true, agentWorkspaceActive: false, agentWorkspaceAppliedLocally: false,
     agentWorkspaceReadOnlySnapshot: false, hasMessages: false,
+    modelLabel: 'Gemini · gemini-3.5-flash-lite', usageLabel: '914 tokens', onOpenModelSettings: vi.fn(),
     onDraft: vi.fn(), onJump: vi.fn(), onSend: vi.fn(), onAgentModeChange: vi.fn(),
     onChooseAgentRepository: vi.fn(), onOpenGitHubPicker: vi.fn(), onAgentSend: vi.fn(), onVoiceStart: vi.fn(), onVoiceStop: vi.fn(),
     onVoiceCancel: vi.fn(), onRemoveVoice: vi.fn(), onStop: vi.fn(), onAttach: vi.fn(),
@@ -62,6 +63,42 @@ describe('unified composer', () => {
     expect(props.onCapture).toHaveBeenCalledOnce();
     expect(form.contains(search())).toBe(true);
     expect(form.contains(send())).toBe(true);
+  });
+
+  it('shows the model pill and token usage on the primary row, and the pill opens Settings', async () => {
+    await render();
+    const primary = container.querySelector('.composer-mode-primary')!;
+    const pill = primary.querySelector<HTMLButtonElement>('.model-pill')!;
+    expect(pill.textContent).toContain('Gemini · gemini-3.5-flash-lite');
+    expect(pill.title).toContain('Change model in Settings');
+    expect(primary.querySelector('.composer-tokens')?.textContent).toContain('914 tokens');
+    expect(primary.querySelector('.mode-switch')).toBeTruthy();
+    // Chat mode has no repository row.
+    expect(container.querySelector('.composer-mode-agent')).toBeNull();
+    await act(async () => pill.click());
+    expect(props.onOpenModelSettings).toHaveBeenCalledOnce();
+
+    await render({ usageLabel: undefined });
+    expect(container.querySelector('.composer-tokens')).toBeNull();
+    await render({ busy: true });
+    expect(container.querySelector<HTMLButtonElement>('.model-pill')?.disabled).toBe(true);
+  });
+
+  it('puts the repository picker and GitHub button on their own row in Agent mode', async () => {
+    // App passes no usageLabel in Agent mode (agent turns report no token usage).
+    await render({ agentMode: true, usageLabel: undefined });
+    const primary = container.querySelector('.composer-mode-primary')!;
+    const agentRow = container.querySelector('.composer-mode-agent')!;
+    // Row 1 keeps the model pill and Chat/Agent switch; the long repo picker does not squeeze in there.
+    expect(primary.querySelector('.model-pill')).toBeTruthy();
+    expect(primary.querySelector('.mode-switch')).toBeTruthy();
+    expect(primary.querySelector('.agent-repository')).toBeNull();
+    expect(agentRow.querySelector('.agent-repository')?.textContent).toContain('Choose repository');
+    expect(agentRow.querySelector('.github-picker-button')?.textContent).toContain('GitHub');
+    await act(async () => agentRow.querySelector<HTMLButtonElement>('.github-picker-button')!.click());
+    expect(props.onOpenGitHubPicker).toHaveBeenCalledOnce();
+    // Agent turns report no chat usage, so no stale token count rides along.
+    expect(container.querySelector('.composer-tokens')).toBeNull();
   });
 
   it('switches to repo-scoped Agent mode and routes task submissions separately', async () => {

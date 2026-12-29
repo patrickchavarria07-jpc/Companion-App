@@ -248,9 +248,8 @@ button:focus-visible, input:focus-visible, textarea:focus-visible, select:focus-
 .bar-bot:hover { background: var(--hover); }
 .bar-bot .bot { transform: scale(.65); margin-inline: -5px; }
 .identity { flex: 1; min-width: 0; }
-.identity h1 { font-size: 15px; margin: 0 0 2px; }
+.identity h1 { font-size: 15px; margin: 0; }
 .app-version { color: var(--muted); font-size: 11px; font-weight: 400; margin-left: 4px; }
-.identity span { display: block; color: var(--muted); font-size: 11px; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 .icon, .primary, .secondary, .danger-btn {
   border: 1px solid transparent; border-radius: 9px; color: inherit; background: transparent;
 }
@@ -457,11 +456,21 @@ footer { position: relative; padding: 6px 12px 10px; flex: none; background: lin
 .composer { padding: 6px; border: 1px solid var(--composer-edge); border-radius: 16px; background: linear-gradient(155deg, #ffffff0a, transparent 60%), var(--composer-bg); box-shadow: inset 0 1px #ffffff14, 0 4px 18px #0003; transition: border-color .15s, box-shadow .15s; }
 .composer:focus-within { border-color: var(--focus); box-shadow: 0 0 0 3px rgb(var(--accent-rgb) / 3.922%), 0 4px 18px #0002; }
 .composer.agent-mode { border-color: var(--highlight-border); }
-.composer-mode-bar { display: flex; flex-direction: row-reverse; align-items: center; justify-content: flex-start; gap: 8px; padding: 2px 2px 0; }
-.mode-switch { display: inline-flex; align-items: center; gap: 2px; padding: 2px; border: 1px solid var(--edge); border-radius: 10px; background: var(--input); }
+/* Row 1 (model pill · tokens · Chat/Agent) is shared by both modes; Agent mode stacks the
+   repository picker on row 2 at full width so its name is never squeezed by the other controls. */
+.composer-mode-bar { display: flex; flex-direction: column; gap: 6px; padding: 2px 2px 0; }
+.composer-mode-primary { display: flex; align-items: center; gap: 8px; min-width: 0; }
+.composer-mode-agent { display: flex; align-items: center; gap: 8px; min-width: 0; }
+.model-pill { display: inline-flex; align-items: center; gap: 5px; min-width: 0; padding: 5px 9px; border: 1px solid var(--edge); border-radius: 999px; background: var(--input); color: var(--text); font-size: 11px; white-space: nowrap; }
+.model-pill:hover:not(:disabled) { border-color: var(--focus); }
+.model-pill-spark { flex: none; color: var(--accent); font-size: 11px; }
+.model-pill-label { min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.model-pill-chevron { flex: none; color: var(--muted); font-size: 10px; }
+.composer-tokens { flex: none; color: var(--muted); font-size: 11px; white-space: nowrap; }
+.mode-switch { display: inline-flex; align-items: center; gap: 2px; margin-left: auto; flex: none; padding: 2px; border: 1px solid var(--edge); border-radius: 10px; background: var(--input); }
 .mode-switch button { padding: 4px 9px; border: 1px solid transparent; border-radius: 7px; background: transparent; color: var(--muted); font-size: 10px; font-weight: 650; }
 .mode-switch button.is-selected { border-color: var(--edge); background: var(--surface); color: var(--text); }
-.agent-repository { display: inline-flex; align-items: center; gap: 5px; max-width: 62%; overflow: hidden; padding: 5px 8px; border: 1px solid var(--edge); border-radius: 9px; background: var(--surface); color: var(--text); font-size: 10px; }
+.agent-repository { display: inline-flex; flex: 1; min-width: 0; align-items: center; gap: 5px; overflow: hidden; padding: 5px 8px; border: 1px solid var(--edge); border-radius: 9px; background: var(--surface); color: var(--text); font-size: 10px; }
 .agent-repository-name { min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 .agent-repository-action { flex: none; color: var(--accent); font-size: 9px; font-weight: 650; }
 .agent-repository:hover:not(:disabled) { border-color: var(--focus); }
@@ -507,6 +516,9 @@ textarea { resize: vertical; }
 .composer-meta .reset { margin: 0; padding: 0; color: var(--muted); font-size: 10px; text-decoration: none; }
 .composer-meta .reset:hover:not(:disabled) { color: var(--accent); }
 @media (max-width: 400px) {
+  /* At the narrowest panel widths the token count yields its space to the model pill and mode
+     switch (and, in Agent mode, the repository name); the pill itself ellipsizes instead. */
+  .composer-tokens { display: none; }
   .search-toggle > span:not(.search-dot) { display: none; }
   footer { padding-inline: 10px; }
   .composer-tools { gap: 1px; }
@@ -803,4 +815,5 @@ button.msg-image:hover { border-color: var(--accent); }
 .github-picker label { display: grid; gap: 4px; margin: 8px 0; }
 .github-picker input, .github-picker select { width: 100%; min-width: 0; padding: 6px; color: var(--text); background: var(--composer-bg); border: 1px solid var(--edge); border-radius: 6px; }
 .github-picker-actions { display: flex; gap: 6px; flex-wrap: wrap; }
-.github-picker-button { font-size: 10px; }
+.github-picker-button { flex: none; padding: 5px 10px; border: 1px solid var(--edge); border-radius: 9px; background: var(--surface); color: var(--text); font-size: 10px; font-weight: 650; }
+.github-picker-button:hover:not(:disabled) { border-color: var(--focus); }

@@ -54,6 +54,12 @@ export function Composer(props: {
   agentWorkspaceAppliedLocally: boolean;
   agentWorkspaceReadOnlySnapshot: boolean;
   hasMessages: boolean;
+  /** `Provider · model` shown in the composer's model pill; omitted hides the pill. */
+  modelLabel?: string;
+  /** Formatted token usage for the last chat reply, shown beside the model pill. */
+  usageLabel?: string;
+  /** Opens Settings, where the provider/model are changed; omitted renders the pill inert. */
+  onOpenModelSettings?: () => void;
   onJump: () => void;
   onSend: (text: string, search: boolean, audio?: AudioPayload) => void;
   onAgentModeChange: (enabled: boolean) => void;
@@ -78,6 +84,7 @@ export function Composer(props: {
     hidden, draft, onDraft, files, images, busy, sending, copyingCapture, attaching, error, status, showJump, searchKeySource,
     voiceEnabled, voiceAudio, voiceRecording, voiceStarting, voiceProcessing,
     agentMode, agentBusy, agentRepository, canInteractWithAgent, agentWorkspaceActive, agentWorkspaceAppliedLocally, agentWorkspaceReadOnlySnapshot, hasMessages,
+    modelLabel, usageLabel, onOpenModelSettings,
     onJump, onSend, onAgentModeChange, onChooseAgentRepository, onOpenGitHubPicker, onAgentSend,
     onVoiceStart, onVoiceStop, onVoiceCancel, onRemoveVoice, onStop, onAttach, onRemoveFile, onRemoveImage,
     onClipboard, onCapture, onCaptureAction, onExport, onNewChat,
@@ -205,33 +212,60 @@ export function Composer(props: {
             event.currentTarget.value = '';
           }}
         />
+        {/*
+          Two-row mode bar. Row 1 is identical in Chat and Agent mode — model pill on the left,
+          token usage beside it, Chat/Agent on the right — so toggling modes never moves them.
+          Agent mode adds row 2 for the repository picker: at panel widths (360–460px) the repo
+          button plus the model pill, GitHub, and the mode switch cannot share one row without
+          truncating the repository name to nothing, so the picker gets the full row instead and
+          ellipsizes only genuinely long names.
+        */}
         <div className="composer-mode-bar">
-          <div className="mode-switch" role="group" aria-label="Conversation mode">
-            <button type="button" className={!agentMode ? 'is-selected' : ''} aria-pressed={!agentMode}
-              disabled={composerBusy} onClick={() => onAgentModeChange(false)}>Chat</button>
-            <button type="button" className={agentMode ? 'is-selected' : ''} aria-pressed={agentMode}
-              disabled={composerBusy || (!agentMode && (hasAttachments || Boolean(voiceAudio)))}
-              title={!agentMode && (hasAttachments || voiceAudio) ? 'Send or remove attachments before switching to Agent mode.' : 'Work on a selected Git repository'}
-              onClick={() => onAgentModeChange(true)}>Agent</button>
+          <div className="composer-mode-primary">
+            {modelLabel && (
+              <button
+                type="button"
+                className="model-pill"
+                disabled={composerBusy || !onOpenModelSettings}
+                onClick={() => onOpenModelSettings?.()}
+                title={`${modelLabel} · Change model in Settings`}
+                aria-label={`Model: ${modelLabel}. Open Settings to change it.`}
+              >
+                <span className="model-pill-spark" aria-hidden="true">✦</span>
+                <span className="model-pill-label">{modelLabel}</span>
+                {onOpenModelSettings && <span className="model-pill-chevron" aria-hidden="true">⌄</span>}
+              </button>
+            )}
+            {usageLabel && <span className="composer-tokens" title={`Token usage for the last reply: ${usageLabel}`}>· {usageLabel}</span>}
+            <div className="mode-switch" role="group" aria-label="Conversation mode">
+              <button type="button" className={!agentMode ? 'is-selected' : ''} aria-pressed={!agentMode}
+                disabled={composerBusy} onClick={() => onAgentModeChange(false)}>Chat</button>
+              <button type="button" className={agentMode ? 'is-selected' : ''} aria-pressed={agentMode}
+                disabled={composerBusy || (!agentMode && (hasAttachments || Boolean(voiceAudio)))}
+                title={!agentMode && (hasAttachments || voiceAudio) ? 'Send or remove attachments before switching to Agent mode.' : 'Work on a selected Git repository'}
+                onClick={() => onAgentModeChange(true)}>Agent</button>
+            </div>
           </div>
-          {agentMode && <button type="button" className="github-picker-button" disabled={composerBusy}
-            onClick={onOpenGitHubPicker}>GitHub</button>}
           {agentMode && (
-            <button
-              type="button"
-              className="agent-repository"
-              disabled={composerBusy}
-              onClick={onChooseAgentRepository}
-              aria-label={agentRepository ? `Switch repository, currently ${agentRepository.name}` : 'Choose a repository'}
-              title={agentWorkspaceActive
-                ? 'Choose another repository. Agila will ask before removing this local Agent workspace.'
-                : agentRepository?.path ?? 'Choose a Git repository'}
-            >
-              <span aria-hidden="true">⌂</span>
-              <span className="agent-repository-name">{agentRepository?.name ?? 'Choose repository'}</span>
-              <small className="agent-repository-action">{agentRepository ? 'Switch' : 'Browse'}</small>
-              <span aria-hidden="true">⌄</span>
-            </button>
+            <div className="composer-mode-agent">
+              <button
+                type="button"
+                className="agent-repository"
+                disabled={composerBusy}
+                onClick={onChooseAgentRepository}
+                aria-label={agentRepository ? `Switch repository, currently ${agentRepository.name}` : 'Choose a repository'}
+                title={agentWorkspaceActive
+                  ? 'Choose another repository. Agila will ask before removing this local Agent workspace.'
+                  : agentRepository?.path ?? 'Choose a Git repository'}
+              >
+                <span aria-hidden="true">⌂</span>
+                <span className="agent-repository-name">{agentRepository?.name ?? 'Choose repository'}</span>
+                <small className="agent-repository-action">{agentRepository ? 'Switch' : 'Browse'}</small>
+                <span aria-hidden="true">⌄</span>
+              </button>
+              <button type="button" className="github-picker-button" disabled={composerBusy}
+                title="Choose a GitHub repository" onClick={onOpenGitHubPicker}>GitHub</button>
+            </div>
           )}
         </div>
         {agentMode && (
