@@ -135,10 +135,14 @@ export function Composer(props: {
 
   return (
     <footer hidden={hidden}>
-      <div className="status-strip">
-        <div className="status" role="status">{status}</div>
-        {showJump && <button type="button" className="jump" onClick={onJump}>↓ Latest</button>}
-      </div>
+      {/* Rendered only when it has something to say: an always-present empty strip reserved 24px
+          that, in Agent mode's already-tall composer, came straight out of the conversation area. */}
+      {(status || showJump) && (
+        <div className="status-strip">
+          <div className="status" role="status">{status}</div>
+          {showJump && <button type="button" className="jump" onClick={onJump}>↓ Latest</button>}
+        </div>
+      )}
       {!!images.length && (
         <div className="pending-images" aria-label="Images to send with your next message">
           {images.map(image => {
@@ -274,22 +278,24 @@ export function Composer(props: {
         </div>
         {agentMode && (
           <div className="agent-scope-note">
+            {/* Kept short on purpose: at minimum panel width a long note wrapped to 3–4 lines and
+                squeezed the conversation area. Essentials only (scope, sending, approval, states). */}
             {!agentWorkspaceActive
-              ? 'Only this repository is in scope. Relevant code and approved check output may be sent to your selected model; running checks requires approval. Agent mode needs a model that supports tools (function calling).'
+              ? 'Only this repo is in scope. Code may be sent to your model; checks need approval. Needs a tool-calling model.'
               : agentWorkspaceAppliedLocally
-                ? 'The changes are applied to your checkout. Read-only Agent questions remain available; commit or stash the edits, then discard this workspace before another Agent edit.'
+                ? 'Changes are applied to your checkout. Read-only Agent questions remain available — commit/stash the edits, then discard this workspace before another edit.'
                 : agentWorkspaceReadOnlySnapshot
-                  ? 'Read-only follow-ups inspect the current checkout, including local edits. Close this inspection, then commit or stash before starting an Agent edit.'
+                  ? 'Read-only follow-ups inspect this checkout, including local edits. Close the inspection, then commit/stash before an Agent edit.'
                   : canInteractWithAgent
-                    ? 'Follow-ups stay in this isolated workspace. Switch repository to choose another; Agila will ask before removing this local workspace.'
-                    : 'A pull request already exists. Switching removes only this local worktree; the pull request stays on GitHub.'}
+                    ? 'Follow-ups stay in this isolated workspace. Switch repo to choose another; Agila will ask before removing this workspace.'
+                    : 'A pull request exists. Switching removes only this local worktree; the pull request stays on GitHub.'}
           </div>
         )}
         <textarea
           id="chat-message"
           aria-label="Your message"
           aria-describedby="composer-help"
-          rows={2}
+          rows={agentMode ? 3 : 2}
           placeholder={agentWorkspaceLocked
             ? agentWorkspaceAppliedLocally ? 'Commit or stash local changes, then discard this workspace…' : 'Discard the local workspace to start a new task…'
             : agentMode && agentWorkspaceActive

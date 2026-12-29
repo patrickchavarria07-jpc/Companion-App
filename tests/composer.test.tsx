@@ -99,6 +99,10 @@ describe('unified composer', () => {
     expect(props.onOpenGitHubPicker).toHaveBeenCalledOnce();
     // Agent turns report no chat usage, so no stale token count rides along.
     expect(container.querySelector('.composer-tokens')).toBeNull();
+    // Tasks get a taller starting textarea than chat messages (it still auto-grows as you type).
+    expect(input().getAttribute('rows')).toBe('3');
+    // The scope note stays short so it cannot wrap into several lines at minimum panel width.
+    expect(container.querySelector('.agent-scope-note')?.textContent?.length).toBeLessThan(120);
   });
 
   it('switches to repo-scoped Agent mode and routes task submissions separately', async () => {
@@ -299,7 +303,8 @@ describe('unified composer', () => {
     expect(props.onExport).toHaveBeenCalledOnce();
     expect(props.onNewChat).toHaveBeenCalledOnce();
     await render({ status: '', showJump: false });
-    expect(container.querySelector('.status-strip')).not.toBeNull();
-    expect(container.querySelector('.status-strip .jump')).toBeNull();
+    // No status and no jump target: the strip is not rendered at all, so it reserves no height
+    // above the composer (that space belongs to the conversation area).
+    expect(container.querySelector('.status-strip')).toBeNull();
   });
 });

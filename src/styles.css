@@ -508,6 +508,10 @@ textarea, input, select {
 }
 textarea { resize: vertical; }
 .composer textarea { display: block; width: 100%; min-height: 42px; max-height: 160px; field-sizing: content; overflow-y: auto; resize: none; border: 0; border-radius: 10px; background: transparent; padding: 7px 8px; font-size: 13px; line-height: 1.6; }
+/* Agent tasks are usually longer than chat messages: start at 3 rows. The height saved by the
+   shorter scope note and the now-conditional status strip pays for this without the composer
+   growing overall — the conversation area keeps the rest. */
+.composer.agent-mode textarea { min-height: 62px; }
 .composer textarea:focus-visible { outline: none; }
 .composer textarea::placeholder { color: var(--placeholder); }
 .primary, .secondary { padding: 8px 11px; font-weight: 650; font-size: 12px; }

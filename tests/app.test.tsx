@@ -897,7 +897,7 @@ describe('App and SettingsView', () => {
     await act(async () => { setInputValue(textarea, 'How many?'); });
     await act(async () => { [...container.querySelectorAll('button')].find(btn => btn.textContent === 'Send')!.click(); });
     expect(container.querySelector('.composer-tokens')?.textContent).toContain('1,234 tokens');
-    expect(container.querySelector('.status')?.textContent).not.toContain('1,234 tokens');
+    expect(container.querySelector('.status')?.textContent ?? '').not.toContain('1,234 tokens');
   });
 
   it('lists saved chats and opens, renames, searches, and deletes them', async () => {
@@ -1003,7 +1003,7 @@ describe('App and SettingsView', () => {
     await act(async () => { (container.querySelector('button[aria-label="Remove image chart.png"]') as HTMLButtonElement).click(); });
     expect(container.querySelector('.pending-image')).toBeNull();
     expect(URL.revokeObjectURL).toHaveBeenCalled();
-    expect(container.querySelector('.status')?.textContent).toBe('');
+    expect(container.querySelector('.status')?.textContent ?? '').toBe('');
     expect(container.querySelector('.attachment span')?.textContent).toBe('📄 notes.txt');
   });
 
@@ -1525,7 +1525,7 @@ describe('App and SettingsView', () => {
 
     await act(async () => { container.querySelector<HTMLButtonElement>('.pending-image button')!.click(); });
     expect(container.querySelector('.pending-image')).toBeNull();
-    expect(container.querySelector('.status')?.textContent).toBe('');
+    expect(container.querySelector('.status')?.textContent ?? '').toBe('');
     expect(URL.revokeObjectURL).toHaveBeenCalledTimes(2);
     expect(container.querySelector<HTMLButtonElement>('.composer button[type="submit"]')!.disabled).toBe(true);
   });
