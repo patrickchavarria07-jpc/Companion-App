@@ -775,9 +775,30 @@ export async function streamWithTools(
       options.onText(text);
     },
   };
-  const maxRounds = 12;
-  const maxToolCalls = 24;
+  // Budgets are generous enough that a trivial edit (a version bump, say) finishes even when the
+  // model verifies thoroughly, while still bounding a runaway loop's cost and time.
+  const maxRounds = 16;
+  const maxToolCalls = 40;
   const maxResultCharacters = 24_000;
+
+  // Budget exhausted: instead of throwing away the ending, give the model one tools-off round to
+  // summarize what was actually done. Partial changes stay in the isolated worktree behind the
+  // user's explicit Apply, so reporting them honestly is safe — and far more useful than an error.
+  async function finishAtLimit(): Promise<Usage | undefined> {
+    const note = 'The tool-call budget for this task has been reached, so no more tools can be called. '
+      + 'Briefly summarize what you already changed, which checks ran and their results, and what remains unfinished. '
+      + 'Say plainly that the tool-call limit was reached.';
+    try {
+      const result = await streamOnce(
+        { ...settings, systemPrompt: [settings.systemPrompt, note].filter(Boolean).join('\n\n') },
+        key, history, tracked, false,
+      );
+      return result.usage ?? usage;
+    } catch (error) {
+      if (options.signal.aborted) throw error;
+      throw new Error('The agent reached its tool-call limit. Review the partial changes or start a smaller task.', { cause: error });
+    }
+  }
 
   for (let round = 0; round < maxRounds; round++) {
     options.signal.throwIfAborted();
@@ -795,7 +816,7 @@ export async function streamWithTools(
     usage = result.usage ?? usage;
     if (!result.toolCalls.length) return usage;
     if (callCount + result.toolCalls.length > maxToolCalls || round === maxRounds - 1) {
-      throw new Error('The agent reached its tool-call limit. Review the partial changes or start a smaller task.');
+      return await finishAtLimit();
     }
     callCount += result.toolCalls.length;
     const responses: string[] = [];
@@ -820,7 +841,7 @@ export async function streamWithTools(
     }
     history = [...history, ...toolTurn(result.toolCalls, result.geminiParts, responses)];
   }
-  throw new Error('The agent reached its tool-call limit. Review the partial changes or start a smaller task.');
+  return await finishAtLimit();
 }
 
 async function streamOnce(

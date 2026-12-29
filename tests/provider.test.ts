@@ -568,6 +568,36 @@ describe('streamWithTools', () => {
       { role: 'user', parts: [{ functionResponse: { name: 'read_file', response: { content: expect.stringContaining('export const answer') } } }] },
     ]);
   });
+
+  it('summarizes partial work instead of throwing when the tool-call budget runs out', async () => {
+    const tool = {
+      name: 'read_file', description: 'Read a repository file.',
+      parameters: { type: 'object', properties: { path: { type: 'string' } }, required: ['path'] },
+    };
+    let calls = 0;
+    const fetchMock = mockFetch(() => {
+      calls++;
+      if (calls <= 14) {
+        const toolCalls = [0, 1, 2].map(index => ({
+          index, id: `call-${calls}-${index}`, type: 'function',
+          function: { name: 'read_file', arguments: '{"path":"src/example.ts"}' },
+        }));
+        return streamOf(['data: ' + JSON.stringify({ choices: [{ delta: { tool_calls: toolCalls }, finish_reason: 'tool_calls' }] }) + '\n\n', 'data: [DONE]\n\n']);
+      }
+      return streamOf([openAiChunk('Partial summary: limit reached.', 'stop'), 'data: [DONE]\n\n']);
+    });
+    const execute = vi.fn(async () => JSON.stringify({ ok: true, content: 'export const answer = 42;' }));
+    let text = '';
+    await streamWithTools(settings('groq'), key, messages, {
+      signal: new AbortController().signal,
+      onText: chunk => { text += chunk; },
+    }, [tool], execute);
+
+    expect(text).toContain('Partial summary');
+    // 13 rounds x 3 calls fit the 40-call budget; the 14th round's calls are not executed.
+    expect(execute).toHaveBeenCalledTimes(39);
+    expect(fetchMock).toHaveBeenCalledTimes(15);
+  });
 });
 
 describe('streamWithTools without provider tool support', () => {
