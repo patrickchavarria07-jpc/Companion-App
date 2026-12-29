@@ -154,7 +154,9 @@ describe('unified composer', () => {
     await act(async () => send().click());
     expect(props.onAgentSend).toHaveBeenCalledWith(props.draft, false);
     expect(props.onSend).not.toHaveBeenCalled();
-    expect(send().textContent).toContain('Run task');
+    expect(send().getAttribute('aria-label')).toContain('Run task');
+    // Arrow-only submit: no visible text in any mode; the label lives in aria-label/title.
+    expect(send().textContent).toBe('');
 
     await render({ agentWorkspaceActive: true });
     expect(input().readOnly).toBe(false);
@@ -162,19 +164,19 @@ describe('unified composer', () => {
     // Selected state shows the real repository name (no Switch suffix; the aria-label carries it).
     expect(container.querySelector('.agent-repository-name')?.textContent).toBe('Companion-App');
     expect(container.querySelector<HTMLButtonElement>('.agent-repository')?.getAttribute('aria-label')).toContain('Switch repository');
-    expect(send().textContent).toContain('Continue task');
+    expect(send().getAttribute('aria-label')).toContain('Continue task');
     expect(send().disabled).toBe(false);
     await act(async () => send().click());
     expect(props.onAgentSend).toHaveBeenCalledTimes(2);
 
     await render({ canInteractWithAgent: false });
     expect(send().disabled).toBe(true);
-    expect(send().textContent).toContain('PR created');
+    expect(send().getAttribute('aria-label')).toContain('PR created');
     expect(input().readOnly).toBe(true);
     expect(container.querySelector<HTMLButtonElement>('.agent-scope-info')?.title).toContain('the pull request stays on GitHub');
 
     await render({ canInteractWithAgent: true, agentWorkspaceAppliedLocally: true });
-    expect(send().textContent).toContain('Ask Agent');
+    expect(send().getAttribute('aria-label')).toContain('Ask Agent');
     expect(send().disabled).toBe(false);
     expect(input().readOnly).toBe(false);
     expect(input().placeholder).toContain('read-only question');
@@ -190,7 +192,7 @@ describe('unified composer', () => {
     expect(input().readOnly).toBe(false);
     expect(input().placeholder).toContain('read-only follow-up');
     expect(container.querySelector<HTMLButtonElement>('.agent-scope-info')?.title).toContain('including local edits');
-    expect(send().textContent).toContain('Ask Agent');
+    expect(send().getAttribute('aria-label')).toContain('Ask Agent');
   });
 
   it('keeps normal chat inputs available in Agent mode and forwards web search with the task', async () => {

@@ -244,7 +244,7 @@ export function Composer(props: {
           compact controls after the pill: the repository button (icon + "Repo" before a repo is
           chosen, then the real name, truncated if needed, since which repo Agent is scoped to
           is safety-relevant) and an ⓘ whose tooltip carries the scope/privacy text that used
-          to be a visible multi-line note. GitHub lives in the toolbar (next to Run task) so
+          to be a visible multi-line note. GitHub lives in the toolbar (next to the send arrow) so
           this row stays uncrowded at minimum panel width.
         */}
         <div className="composer-mode-bar">
@@ -430,6 +430,8 @@ export function Composer(props: {
               onClick={() => setSearchEnabled(current => !current)}
             ><ToolIcon name="search" /><span>Web search</span><span className="search-dot" aria-hidden="true" /></button>
           </div>
+          {/* Arrow-only submit in both modes (Arena-style square button); the action name
+              lives in aria-label/title ("Run task", "Continue task", "Send", …). */}
           <div className="composer-main-actions">
             {agentMode && (
               <button type="button" className="github-picker-button" disabled={composerBusy}
@@ -443,8 +445,9 @@ export function Composer(props: {
               <button type="button" className="primary stop" onClick={onStop}>{attaching ? 'Cancel' : 'Stop'}</button>
             ) : (
               <button type="submit" className="primary send" disabled={composerBusy || !canSend}
+                aria-label={agentMode ? agentSubmitLabel : 'Send'}
                 title={agentMode ? agentSubmitTitle : 'Send message (Enter)'}>
-                <ToolIcon name="send" />{agentMode ? agentSubmitLabel : 'Send'}
+                <ToolIcon name="send" />
               </button>
             )}
           </div>
