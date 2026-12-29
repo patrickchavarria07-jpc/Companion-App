@@ -1020,9 +1020,10 @@ export default function App() {
         <div ref={bottom} />
       </section>
 
-      {view === 'chat' && agentMode && githubPickerOpen && (
-        <GitHubPicker onClose={() => setGitHubPickerOpen(false)} onChoose={chooseGitHubRepository} />
-      )}
+      <div className="composer-stack">
+        {view === 'chat' && agentMode && githubPickerOpen && (
+          <GitHubPicker onClose={() => setGitHubPickerOpen(false)} onChoose={chooseGitHubRepository} />
+        )}
       <Composer
         hidden={view !== 'chat'}
         draft={draft}
@@ -1077,7 +1078,8 @@ export default function App() {
         onClipboard={() => void askClipboard()}
         onExport={() => downloadMarkdown(chat.messages, conversations.title)}
         onNewChat={() => void newChat()}
-      />
+        />
+      </div>
     </main> : widget}
     </ThemeContext.Provider>
   );

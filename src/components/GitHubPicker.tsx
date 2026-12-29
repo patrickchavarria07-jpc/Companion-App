@@ -43,7 +43,7 @@ export function GitHubPicker({ onClose, onChoose }: {
         <button type="button" onClick={() => void connect()} disabled={busy}>Connect GitHub</button>
       </> : <>
         <p>Connected as <strong>{account}</strong>. <button type="button" onClick={() => void connect()} disabled={busy}>Refresh</button></p>
-        <label>Filter repositories <input value={filter} onChange={event => { setFilter(event.target.value); setSelected(''); }} disabled={busy} /></label>
+        <label>Filter repositories <input autoFocus value={filter} placeholder="Type to filter by name…" onChange={event => { setFilter(event.target.value); setSelected(''); }} disabled={busy} /></label>
         <label>Repository <select value={selected} onChange={event => setSelected(event.target.value)} disabled={busy}>
           <option value="">Choose a repository</option>
           {visible.map(repository => <option key={repository.name} value={repository.name}>{repository.name}{repository.private ? ' · private' : ''}</option>)}
