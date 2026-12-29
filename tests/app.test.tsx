@@ -83,6 +83,8 @@ function agentFiles(paths: string[]): AgentChangedFile[] {
 const buddyMock: Buddy = {
   expand: vi.fn(async () => {}),
   drag: vi.fn(),
+  resizeWindow: vi.fn(),
+  resetPanelSize: vi.fn(),
   hide: vi.fn(),
   quit: vi.fn(),
   onBeforeQuit: vi.fn<NonNullable<Buddy['onBeforeQuit']>>(() => () => {}),
@@ -714,6 +716,23 @@ describe('App and SettingsView', () => {
     const launcherImg = container.querySelector<HTMLImageElement>('.buddy-button img')!;
     expect(launcherImg.src).toContain('golden-eagle.jpg');
     expect(launcherImg.src).not.toContain('shades');
+  });
+
+  it('resizes through the edge handles and resets the panel size from the header', async () => {
+    await renderOpenedApp();
+    expect(container.querySelectorAll('.resize-handle')).toHaveLength(8);
+
+    const left = container.querySelector<HTMLDivElement>('.resize-handle.left')!;
+    const fire = (type: string) => left.dispatchEvent(new MouseEvent(type, { bubbles: true, button: 0, cancelable: true }));
+    await act(async () => { fire('pointerdown'); });
+    expect(buddyMock.resizeWindow).toHaveBeenCalledWith('left', 'start');
+    await act(async () => { fire('pointermove'); });
+    expect(buddyMock.resizeWindow).toHaveBeenCalledWith('left', 'move');
+    await act(async () => { fire('pointerup'); });
+    expect(buddyMock.resizeWindow).toHaveBeenCalledWith('left', 'end');
+
+    await act(async () => { container.querySelector<HTMLButtonElement>('button[aria-label="Reset window size"]')!.click(); });
+    expect(buddyMock.resetPanelSize).toHaveBeenCalledOnce();
   });
 
   it('discards an unsaved preview when collapsing Settings', async () => {

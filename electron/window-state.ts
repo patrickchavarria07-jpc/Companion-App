@@ -1,4 +1,5 @@
 import { readFile, rename, writeFile } from 'node:fs/promises';
+import type { ResizeEdge } from '../shared/protocol';
 import { isRecord } from './validation';
 
 export type Point = { x: number; y: number };
@@ -59,6 +60,38 @@ export function computeWindowBounds(
     ? { x: onLeft ? anchor.x : anchor.x + compact.width - width, y: anchor.y + compact.height - height }
     : anchor;
   return { ...clampToArea(target, { width, height }, workArea), width, height };
+}
+
+/**
+ * Bounds after dragging `edge` by (`dx`, `dy`) from `start`: the dragged edge(s) follow the
+ * cursor, the opposite edge stays fixed, the result never drops below `minimum` (again keeping
+ * the fixed edge put), and — when a work `area` is given — never extends outside it.
+ */
+export function resizedBounds(start: Area, edge: ResizeEdge, dx: number, dy: number, minimum: Size, area?: Area): Area {
+  let { x, y, width, height } = start;
+  const left = edge.includes('left');
+  const right = edge.includes('right');
+  const top = edge.includes('top');
+  const bottom = edge.includes('bottom');
+  if (left) { x += dx; width -= dx; }
+  if (right) width += dx;
+  if (top) { y += dy; height -= dy; }
+  if (bottom) height += dy;
+  if (width < minimum.width) {
+    if (left && !right) x -= minimum.width - width;
+    width = minimum.width;
+  }
+  if (height < minimum.height) {
+    if (top && !bottom) y -= minimum.height - height;
+    height = minimum.height;
+  }
+  if (area) {
+    if (x < area.x) { width -= area.x - x; x = area.x; }
+    if (y < area.y) { height -= area.y - y; y = area.y; }
+    if (x + width > area.x + area.width) width = area.x + area.width - x;
+    if (y + height > area.y + area.height) height = area.y + area.height - y;
+  }
+  return { x: Math.round(x), y: Math.round(y), width: Math.round(width), height: Math.round(height) };
 }
 
 /** Derives the collapsed-widget anchor from the current window bounds. */

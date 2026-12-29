@@ -11,6 +11,7 @@ import { Composer } from './components/Composer';
 import { GitHubPicker } from './components/GitHubPicker';
 import { ConversationList } from './components/ConversationList';
 import { Header } from './components/Header';
+import { ResizeHandles } from './components/ResizeHandles';
 import { MessageList } from './components/MessageList';
 import { Widget } from './components/Widget';
 import { downloadMarkdown, formatTokens } from './format';
@@ -856,9 +857,11 @@ export default function App() {
     <ThemeContext.Provider value={theme}>
     <UpdateNotice target={updateTarget} />
     {open ? <main className={'panel' + dropState + (closing ? ' closing' : '') + (agentMode ? ' agent-mode' : '')} {...dropHandlers}>
+      <ResizeHandles />
       <Header
         view={view}
         agentMode={agentMode}
+        onResetSize={() => api.resetPanelSize()}
         onToggle={next => { setThemePreview(undefined); setView(current => (current === next ? 'chat' : next)); }}
         onCollapse={() => void expand(false)}
         onQuit={requestQuit}
