@@ -272,7 +272,11 @@ export function Composer(props: {
                 >
                   <span className="model-pill-spark" aria-hidden="true">✦</span>
                   <span className="model-pill-label">{modelLabel}</span>
-                  {(onSelectModel || onOpenModelSettings) && <span className="model-pill-chevron" aria-hidden="true">⌄</span>}
+                  {(onSelectModel || onOpenModelSettings) && (
+                    <span className="model-pill-chevron" aria-hidden="true">
+                      <svg width="12" height="12" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2.2" strokeLinecap="round" strokeLinejoin="round"><path d="m6 9 6 6 6-6" /></svg>
+                    </span>
+                  )}
                 </button>
                 {onSelectModel && modelMenuOpen && (
                   <ul className="model-menu" role="listbox" aria-label="Models">
@@ -321,7 +325,7 @@ export function Composer(props: {
                 >
                   <span aria-hidden="true">⌂</span>
                   <span className="agent-repository-name">{agentRepository?.name ?? 'Repo'}</span>
-                  <span aria-hidden="true">⌄</span>
+                  <span aria-hidden="true"><svg width="12" height="12" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2.2" strokeLinecap="round" strokeLinejoin="round"><path d="m6 9 6 6 6-6" /></svg></span>
                 </button>
                 <button
                   type="button"
