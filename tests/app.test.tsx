@@ -452,7 +452,7 @@ describe('App and SettingsView', () => {
     await renderOpenedApp();
     const textarea = container.querySelector('textarea[aria-label="Your message"]') as HTMLTextAreaElement;
     await act(async () => { setInputValue(textarea, 'Stream test'); });
-    const sendBtn = [...container.querySelectorAll('button')].find(btn => btn.textContent === 'Send')!;
+    const sendBtn = [...container.querySelectorAll('button')].find(btn => btn.getAttribute('aria-label') === 'Send')!;
     await act(async () => { sendBtn.click(); });
 
     // Open Settings while stream is still active.
@@ -711,7 +711,7 @@ describe('App and SettingsView', () => {
     expect(container.querySelector('.welcome .tagline')).toBeNull();
     const textarea = container.querySelector('textarea[aria-label="Your message"]') as HTMLTextAreaElement;
     await act(async () => { setInputValue(textarea, 'Hello'); });
-    await act(async () => { [...container.querySelectorAll<HTMLButtonElement>('button')].find(btn => btn.textContent === 'Send')!.click(); });
+    await act(async () => { [...container.querySelectorAll<HTMLButtonElement>('button')].find(btn => btn.getAttribute('aria-label') === 'Send')!.click(); });
     expect(container.querySelector('.message.assistant strong')?.textContent).toBe('Agila');
   });
 
@@ -813,7 +813,7 @@ describe('App and SettingsView', () => {
     await flush();
     const textarea = container.querySelector('textarea[aria-label="Your message"]') as HTMLTextAreaElement;
     await act(async () => { setInputValue(textarea, 'Follow-up question'); });
-    await act(async () => { [...container.querySelectorAll('button')].find(btn => btn.textContent === 'Send')!.click(); });
+    await act(async () => { [...container.querySelectorAll('button')].find(btn => btn.getAttribute('aria-label') === 'Send')!.click(); });
     expect(buddyMock.saveConversation).not.toHaveBeenCalled();
     const beforeQuit = vi.mocked(buddyMock.onBeforeQuit!).mock.calls.at(-1)![0];
     await act(async () => { await beforeQuit(); });
@@ -857,7 +857,7 @@ describe('App and SettingsView', () => {
     await renderOpenedApp();
     const textarea = container.querySelector('textarea[aria-label="Your message"]') as HTMLTextAreaElement;
     await act(async () => { setInputValue(textarea, 'A question worth keeping'); });
-    await act(async () => { [...container.querySelectorAll('button')].find(btn => btn.textContent === 'Send')!.click(); });
+    await act(async () => { [...container.querySelectorAll('button')].find(btn => btn.getAttribute('aria-label') === 'Send')!.click(); });
     // The autosave is debounced (~400ms); wait for it to flush.
     await act(async () => { await new Promise(resolve => setTimeout(resolve, 500)); });
     expect(buddyMock.saveConversation).toHaveBeenCalled();
@@ -902,7 +902,7 @@ describe('App and SettingsView', () => {
     await renderOpenedApp();
     const textarea = container.querySelector('textarea[aria-label="Your message"]') as HTMLTextAreaElement;
     await act(async () => { setInputValue(textarea, question); });
-    await act(async () => { [...container.querySelectorAll('button')].find(btn => btn.textContent === 'Send')!.click(); });
+    await act(async () => { [...container.querySelectorAll('button')].find(btn => btn.getAttribute('aria-label') === 'Send')!.click(); });
     expect(container.querySelectorAll('.message').length).toBe(2);
     expect(container.querySelector('.geometry-right-angle')).toBeTruthy();
 
@@ -929,7 +929,7 @@ describe('App and SettingsView', () => {
     await renderOpenedApp();
     const textarea = container.querySelector('textarea[aria-label="Your message"]') as HTMLTextAreaElement;
     await act(async () => { setInputValue(textarea, 'Original question'); });
-    await act(async () => { [...container.querySelectorAll('button')].find(btn => btn.textContent === 'Send')!.click(); });
+    await act(async () => { [...container.querySelectorAll('button')].find(btn => btn.getAttribute('aria-label') === 'Send')!.click(); });
     expect(container.textContent).toContain('Original answer');
 
     const editBtn = [...container.querySelectorAll<HTMLButtonElement>('button')].find(btn => btn.getAttribute('aria-label') === 'Edit message')!;
@@ -962,7 +962,7 @@ describe('App and SettingsView', () => {
     await renderOpenedApp();
     const textarea = container.querySelector('textarea[aria-label="Your message"]') as HTMLTextAreaElement;
     await act(async () => { setInputValue(textarea, 'How many?'); });
-    await act(async () => { [...container.querySelectorAll('button')].find(btn => btn.textContent === 'Send')!.click(); });
+    await act(async () => { [...container.querySelectorAll('button')].find(btn => btn.getAttribute('aria-label') === 'Send')!.click(); });
     expect(container.querySelector('.composer-tokens')?.textContent).toContain('1,234 tokens');
     expect(container.querySelector('.status')?.textContent ?? '').not.toContain('1,234 tokens');
   });
@@ -1088,7 +1088,7 @@ describe('App and SettingsView', () => {
     expect(container.querySelector('.pending-image')?.getAttribute('title')).toContain('Pasted image.jpg');
 
     // Send works with only an image; the composer clears and the picture appears in the message.
-    const sendBtn = () => [...container.querySelectorAll<HTMLButtonElement>('button')].find(btn => btn.textContent === 'Send')!;
+    const sendBtn = () => [...container.querySelectorAll<HTMLButtonElement>('button')].find(btn => btn.getAttribute('aria-label') === 'Send')!;
     expect(sendBtn().disabled).toBe(false);
     await act(async () => { sendBtn().click(); });
     await flush();
@@ -1129,7 +1129,7 @@ describe('App and SettingsView', () => {
     await flush();
     const textarea = container.querySelector('textarea[aria-label="Your message"]') as HTMLTextAreaElement;
     await act(async () => { setInputValue(textarea, 'What is this?'); });
-    await act(async () => { [...container.querySelectorAll<HTMLButtonElement>('button')].find(btn => btn.textContent === 'Send')!.click(); });
+    await act(async () => { [...container.querySelectorAll<HTMLButtonElement>('button')].find(btn => btn.getAttribute('aria-label') === 'Send')!.click(); });
     await flush();
 
     expect(container.querySelector('[role="alert"]')?.textContent).toContain('Model does not support images');
@@ -1156,7 +1156,7 @@ describe('App and SettingsView', () => {
     // Follow-ups tell the model the picture is no longer available.
     const textarea = container.querySelector('textarea[aria-label="Your message"]') as HTMLTextAreaElement;
     await act(async () => { setInputValue(textarea, 'And the trend?'); });
-    await act(async () => { [...container.querySelectorAll<HTMLButtonElement>('button')].find(btn => btn.textContent === 'Send')!.click(); });
+    await act(async () => { [...container.querySelectorAll<HTMLButtonElement>('button')].find(btn => btn.getAttribute('aria-label') === 'Send')!.click(); });
     await flush();
     const payload = vi.mocked(buddyMock.chat).mock.calls[0][1];
     expect(payload[0]).toEqual({
@@ -1219,7 +1219,7 @@ describe('App and SettingsView', () => {
     await flush();
     await act(async () => setInputValue(container.querySelector<HTMLTextAreaElement>('textarea[aria-label="Your message"]')!, 'Explain this repository'));
     await act(async () => [...container.querySelectorAll<HTMLButtonElement>('button')]
-      .find(button => button.textContent === 'Run task')!.click());
+      .find(button => button.getAttribute('aria-label') === 'Run task')!.click());
     await flush();
     await act(async () => { await new Promise(resolve => setTimeout(resolve, 500)); });
     expect(buddyMock.saveConversation).toHaveBeenCalledWith(expect.objectContaining({
@@ -1243,7 +1243,7 @@ describe('App and SettingsView', () => {
 
     const textarea = container.querySelector<HTMLTextAreaElement>('textarea[aria-label="Your message"]')!;
     await act(async () => { setInputValue(textarea, 'Add a small greeting helper'); });
-    await act(async () => { [...container.querySelectorAll<HTMLButtonElement>('button')].find(button => button.textContent === 'Run task')!.click(); });
+    await act(async () => { [...container.querySelectorAll<HTMLButtonElement>('button')].find(button => button.getAttribute('aria-label') === 'Run task')!.click(); });
     await flush();
     await act(async () => { await new Promise(resolve => setTimeout(resolve, 500)); });
     expect(buddyMock.agentTask).toHaveBeenCalledWith(expect.any(String), expect.objectContaining({
@@ -1269,7 +1269,7 @@ describe('App and SettingsView', () => {
     expect(container.querySelector('.identity > span')).toBeNull();
     expect(textarea.readOnly).toBe(false);
     const continueButton = () => [...container.querySelectorAll<HTMLButtonElement>('button')]
-      .find(button => button.textContent === 'Continue task')!;
+      .find(button => button.getAttribute('aria-label') === 'Continue task')!;
     expect(continueButton().disabled).toBe(true);
     expect(container.querySelector<HTMLButtonElement>('.agent-scope-info')?.title).toContain('Follow-ups stay in this isolated workspace');
 
@@ -1294,7 +1294,7 @@ describe('App and SettingsView', () => {
     expect(buddyMock.agentCreatePullRequest).toHaveBeenCalledOnce();
     expect(container.querySelector('.agent-pr-card')?.textContent).toContain('PR #101 is open');
     expect(textarea.readOnly).toBe(true);
-    expect([...container.querySelectorAll<HTMLButtonElement>('button')].find(button => button.textContent === 'PR created')?.disabled).toBe(true);
+    expect([...container.querySelectorAll<HTMLButtonElement>('button')].find(button => button.getAttribute('aria-label') === 'PR created')?.disabled).toBe(true);
 
     await act(async () => { [...container.querySelectorAll<HTMLButtonElement>('button')].find(button => button.textContent === 'Merge PR #101')!.click(); });
     await flush();
@@ -1352,7 +1352,7 @@ describe('App and SettingsView', () => {
     expect(container.querySelectorAll('.agent-conversation .message.user')).toHaveLength(2);
     expect(container.querySelectorAll('.agent-conversation .message.assistant')).toHaveLength(2);
     expect(container.querySelector('.agent-context-note')?.textContent).toContain('stay visible for reference');
-    expect(container.querySelector('.composer button[type="submit"]')?.textContent).toContain('Run task');
+    expect(container.querySelector('.composer button[type="submit"]')?.getAttribute('aria-label')).toContain('Run task');
 
     await act(async () => { setInputValue(textarea, 'Now edit the README'); });
     await act(async () => { container.querySelector<HTMLButtonElement>('.composer button[type="submit"]')!.click(); });
@@ -1411,7 +1411,7 @@ describe('App and SettingsView', () => {
       branch: 'agila/agent-test', changedFiles: ['src/example.ts'], files: agentFiles(['src/example.ts']),
       diff: 'diff --git a/src/example.ts b/src/example.ts', checks: [], appliedLocally: true,
     });
-    expect(container.querySelector('.composer button[type="submit"]')?.textContent).toContain('Ask Agent');
+    expect(container.querySelector('.composer button[type="submit"]')?.getAttribute('aria-label')).toContain('Ask Agent');
     expect(buddyMock.agentCreatePullRequest).not.toHaveBeenCalled();
 
     await act(async () => { setInputValue(textarea, 'Can you explain what changed?'); });
@@ -1523,7 +1523,7 @@ describe('App and SettingsView', () => {
 
     const textarea = container.querySelector<HTMLTextAreaElement>('textarea[aria-label="Your message"]')!;
     await act(async () => { setInputValue(textarea, 'Add a retryable helper'); });
-    await act(async () => { [...container.querySelectorAll<HTMLButtonElement>('button')].find(button => button.textContent === 'Run task')!.click(); });
+    await act(async () => { [...container.querySelectorAll<HTMLButtonElement>('button')].find(button => button.getAttribute('aria-label') === 'Run task')!.click(); });
     await flush();
     expect(container.querySelectorAll('.agent-conversation .message.user')).toHaveLength(1);
     expect(container.querySelector('.agent-conversation .message.assistant')?.textContent).toContain('Provider quota reached.');
@@ -1562,7 +1562,7 @@ describe('App and SettingsView', () => {
 
     const textarea = container.querySelector<HTMLTextAreaElement>('textarea[aria-label="Your message"]')!;
     await act(async () => { setInputValue(textarea, 'Add a helper'); });
-    await act(async () => { [...container.querySelectorAll<HTMLButtonElement>('button')].find(button => button.textContent === 'Run task')!.click(); });
+    await act(async () => { [...container.querySelectorAll<HTMLButtonElement>('button')].find(button => button.getAttribute('aria-label') === 'Run task')!.click(); });
     await flush();
     const workspaceId = vi.mocked(buddyMock.agentTask).mock.calls[0][0];
     vi.mocked(buddyMock.chooseAgentRepository).mockResolvedValueOnce({ name: 'Other-Repo', path: '/tmp/Other-Repo', branch: 'main' });
