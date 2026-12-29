@@ -1322,7 +1322,8 @@ describe('App and SettingsView', () => {
     await act(async () => clone().click());
     await flush();
     expect(container.querySelector('.github-picker')).toBeTruthy();
-    expect(container.querySelector('.agent-repository-name')?.textContent).toBe('Repo');
+    expect(container.querySelector('.agent-repository-name')).toBeNull();
+    expect(container.querySelector('.agent-repository-icon')).not.toBeNull();
     await act(async () => clone().click());
     await flush();
     expect(container.querySelector('.github-picker [role="alert"]')?.textContent).toContain('Clone failed');
