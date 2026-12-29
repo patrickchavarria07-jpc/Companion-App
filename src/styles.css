@@ -573,10 +573,29 @@ textarea { resize: vertical; }
 .settings label { display: grid; gap: 4px; font-size: 12px; }
 .settings label.check { display: flex; align-items: center; }
 .settings .hint { margin: 0; }
-.gemini-model-options { display: grid; gap: 5px; font-size: 12px; }
-.gemini-model-options ul { list-style: none; display: grid; gap: 4px; margin: 0; padding: 0; }
-.gemini-model-options button { width: 100%; padding: 6px 8px; text-align: left; font: inherit; }
-.gemini-model-options button[aria-pressed="true"] { border-color: var(--accent); }
+/* Gemini model suggestions in the Model field's own dropdown (replaces the native datalist,
+   whose arrow proved unreliable, and the old always-visible options list below the field). */
+.model-input-wrap { position: relative; display: block; min-width: 0; }
+.model-input-wrap input { width: 100%; padding-right: 34px; }
+.model-dropdown-toggle {
+  position: absolute; top: 50%; right: 4px; transform: translateY(-50%);
+  display: grid; place-items: center; width: 26px; height: 26px; padding: 0;
+  border: 0; border-radius: 6px; background: transparent; color: var(--muted); font-size: 12px; line-height: 1;
+}
+.model-dropdown-toggle:hover:not(:disabled) { background: var(--hover); color: var(--text); }
+.model-dropdown {
+  position: absolute; z-index: 20; top: calc(100% + 4px); left: 0; right: 0;
+  max-height: 176px; overflow: auto; margin: 0; padding: 4px; list-style: none;
+  border: 1px solid var(--highlight-border); border-radius: 10px; background: var(--surface);
+  box-shadow: 0 8px 24px #0009;
+}
+.model-dropdown li + li { margin-top: 2px; }
+.model-dropdown button {
+  width: 100%; padding: 7px 9px; text-align: left; font: inherit; font-size: 12px;
+  border: 1px solid transparent; border-radius: 7px; background: transparent; color: var(--text);
+}
+.model-dropdown button:hover:not(:disabled) { background: var(--hover); }
+.model-dropdown button.is-selected { border-color: var(--accent); background: var(--input); }
 .settings-actions { flex: none; display: flex; align-items: center; gap: 8px; border-top: 1px solid var(--edge); padding-top: 10px; }
 .settings code { font-family: var(--font-mono); font-size: 11px; }
 .chats { flex: 1; min-height: 0; padding: 5px 16px 16px; overflow: auto; display: flex; flex-direction: column; gap: 8px; }

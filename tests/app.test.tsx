@@ -3,7 +3,7 @@ import { act } from 'react';
 import { createRoot, type Root } from 'react-dom/client';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import {
-  defaultPrompt, models,
+  defaultPrompt, geminiModelOptions, models,
   type AgentChunk, type AgentProgress, type AgentChangedFile, type AgentTaskInput, type Buddy, type Conversation, type ConversationSummary, type Provider, type Settings, type StreamEvent,
 } from '../shared/protocol';
 
@@ -502,6 +502,41 @@ describe('App and SettingsView', () => {
       tavilyApiKey: 'tvly-new-secret',
       ollamaHost: 'gpu-box:11434',
     }));
+  });
+
+  it('picks a Gemini model from the Model field dropdown, with no separate options list', async () => {
+    await renderOpenedApp();
+    await openSettings();
+    // The old always-visible options list and the native datalist are gone.
+    expect(container.querySelector('.gemini-model-options')).toBeNull();
+    expect(container.querySelector('datalist')).toBeNull();
+
+    // Non-Gemini providers get no toggle (their Model field is plain free text).
+    await act(async () => { setInputValue(container.querySelector<HTMLSelectElement>('.settings select')!, 'ollama'); });
+    expect(container.querySelector('.model-dropdown-toggle')).toBeNull();
+    await act(async () => { setInputValue(container.querySelector<HTMLSelectElement>('.settings select')!, 'gemini'); });
+
+    const toggle = container.querySelector<HTMLButtonElement>('.model-dropdown-toggle')!;
+    expect(toggle.getAttribute('aria-expanded')).toBe('false');
+    expect(container.querySelector('.model-dropdown')).toBeNull();
+    await act(async () => toggle.click());
+    expect(container.querySelector<HTMLButtonElement>('.model-dropdown-toggle')?.getAttribute('aria-expanded')).toBe('true');
+
+    const options = [...container.querySelectorAll<HTMLButtonElement>('.model-dropdown button')];
+    expect(options.map(option => option.textContent)).toEqual(geminiModelOptions);
+    await act(async () => options.find(option => option.textContent === 'gemini-3.5-flash-lite')!.click());
+    expect((container.querySelector('.settings input[required]') as HTMLInputElement).value).toBe('gemini-3.5-flash-lite');
+    expect(container.querySelector('.model-dropdown')).toBeNull();
+    expect(container.querySelector('.settings-actions .hint')?.textContent).toBe('Unsaved changes');
+
+    // Escape closes the menu again without changing the field.
+    await act(async () => container.querySelector<HTMLButtonElement>('.model-dropdown-toggle')!.click());
+    expect(container.querySelector('.model-dropdown')).not.toBeNull();
+    await act(async () => {
+      (container.querySelector('.settings input[required]') as HTMLInputElement)
+        .dispatchEvent(new KeyboardEvent('keydown', { key: 'Escape', bubbles: true }));
+    });
+    expect(container.querySelector('.model-dropdown')).toBeNull();
   });
 
   it('splits settings into pages and keeps Save available on each', async () => {
