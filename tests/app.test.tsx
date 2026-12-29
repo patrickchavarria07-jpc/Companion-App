@@ -566,8 +566,11 @@ describe('App and SettingsView', () => {
     const tabs = () => [...container.querySelectorAll<HTMLLabelElement>('.settings-tabs label')];
     expect(tabs().map(tab => tab.textContent)).toEqual(['Chat', 'Replies', 'Appearance', 'System prompt']);
 
-    // Chat is the page shown on open, and it holds the connection fields.
+    // Chat is the page shown on open, and it holds the connection fields. Save/Cancel stay
+    // hidden until something changes, then follow the user across pages.
     expect(container.querySelector('.settings select')).toBeTruthy();
+    expect(container.querySelector('.settings-actions')).toBeNull();
+    await act(async () => setInputValue(container.querySelector<HTMLSelectElement>('.settings select')!, 'groq'));
     expect(container.querySelector('.settings-actions .primary')?.textContent).toBe('Save settings');
 
     await selectSettingsTab('Appearance');
@@ -591,6 +594,51 @@ describe('App and SettingsView', () => {
     await act(async () => setInputValue(container.querySelector<HTMLSelectElement>('.settings select')!, 'groq'));
     expect(container.querySelector('.settings-actions .hint')?.textContent).toBe('Unsaved changes');
     await act(async () => container.querySelector('.settings form')!.dispatchEvent(new Event('submit', { bubbles: true, cancelable: true })));
+    expect(container.querySelector('.settings')).toBeNull();
+  });
+
+  it('returns to chat from a clean Settings via Back, with no Save/Cancel buttons shown', async () => {
+    await renderOpenedApp();
+    await openSettings();
+    expect(container.querySelector('.settings-actions')).toBeNull();
+    expect([...container.querySelectorAll('button')].some(b => b.textContent === 'Save settings')).toBe(false);
+
+    const savesBefore = vi.mocked(buddyMock.save).mock.calls.length;
+    await act(async () => container.querySelector<HTMLButtonElement>('.settings-back')!.click());
+    expect(container.querySelector('.settings')).toBeNull();
+    expect(vi.mocked(buddyMock.save).mock.calls.length).toBe(savesBefore);
+  });
+
+  it('prompts to save when Back is pressed with unsaved changes', async () => {
+    await renderOpenedApp();
+    await openSettings();
+    await act(async () => setInputValue(container.querySelector<HTMLSelectElement>('.settings select')!, 'groq'));
+    const back = () => container.querySelector<HTMLButtonElement>('.settings-back')!;
+    const promptButton = (label: string) => [...container.querySelectorAll<HTMLButtonElement>('.confirm-bar button')].find(b => b.textContent === label)!;
+
+    await act(async () => back().click());
+    expect(container.querySelector('.settings')).not.toBeNull();
+    expect(container.textContent).toContain('unsaved changes. Save them before going back?');
+
+    await act(async () => promptButton('Keep editing').click());
+    expect(container.querySelector('.confirm-bar')).toBeNull();
+    expect(container.querySelector('.settings')).not.toBeNull();
+
+    const savesBefore = vi.mocked(buddyMock.save).mock.calls.length;
+    await act(async () => back().click());
+    await act(async () => promptButton('Discard').click());
+    expect(container.querySelector('.settings')).toBeNull();
+    expect(vi.mocked(buddyMock.save).mock.calls.length).toBe(savesBefore);
+  });
+
+  it('saves from the leave prompt and returns to chat', async () => {
+    await renderOpenedApp();
+    await openSettings();
+    await act(async () => setInputValue(container.querySelector<HTMLSelectElement>('.settings select')!, 'groq'));
+    await act(async () => container.querySelector<HTMLButtonElement>('.settings-back')!.click());
+    await act(async () => { [...container.querySelectorAll<HTMLButtonElement>('.confirm-bar button')].find(b => b.textContent === 'Save changes')!.click(); });
+    await flush();
+    expect(buddyMock.save).toHaveBeenCalledWith(expect.objectContaining({ provider: 'groq' }));
     expect(container.querySelector('.settings')).toBeNull();
   });
 
