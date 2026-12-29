@@ -135,8 +135,8 @@ const buddyMock: Buddy = {
     number: 101, url: 'https://github.com/example/repo/pull/101', title: 'Agent task',
     state: 'OPEN' as const, mergeable: 'MERGEABLE' as const, checks: { passed: 2, failed: 0, pending: 0 },
   })),
-  agentMergePullRequest: vi.fn(async () => {}),
-  agentDiscard: vi.fn(async () => {}),
+  agentMergePullRequest: vi.fn(async () => true),
+  agentDiscard: vi.fn(async () => true),
   onAgentProgress: callback => {
     agentProgressListeners.push(callback);
     return () => { agentProgressListeners = agentProgressListeners.filter(item => item !== callback); };
@@ -1425,6 +1425,38 @@ describe('App and SettingsView', () => {
     expect(container.querySelector('.agent-pr-card')?.textContent).toContain('PR #101 merged');
     await act(async () => container.querySelector<HTMLButtonElement>('button[aria-label="Quit"]')!.click());
     expect(container.querySelector('.confirm-bar')?.textContent).toContain('Agent PR #101 remains on GitHub');
+  });
+
+  it('shows a failed Create PR error inside the workspace panel, and treats cancel as a no-op', async () => {
+    await renderOpenedApp();
+    await act(async () => {
+      [...container.querySelectorAll<HTMLButtonElement>('.mode-switch button')]
+        .find(button => button.textContent === 'Agent')!.click();
+    });
+    await act(async () => container.querySelector<HTMLButtonElement>('.agent-repository')!.click());
+    await flush();
+    const textarea = container.querySelector<HTMLTextAreaElement>('textarea[aria-label="Your message"]')!;
+    await act(async () => { setInputValue(textarea, 'Change the version to 1.5.7'); });
+    await act(async () => { container.querySelector<HTMLButtonElement>('.composer button[type="submit"]')!.click(); });
+    await flush();
+    expect(container.querySelector('.agent-result')).toBeTruthy();
+
+    vi.mocked(buddyMock.agentCreatePullRequest).mockRejectedValueOnce(
+      new Error('Publishing is blocked because the reviewed changes include package.json, which also carry your uncommitted local edits.'),
+    );
+    await act(async () => { [...container.querySelectorAll<HTMLButtonElement>('button')].find(button => button.textContent === 'Create PR')!.click(); });
+    await flush();
+    // The failure is shown next to the buttons the user clicked, not in a banner scrolled off-screen.
+    expect(container.querySelector('.agent-workspace .error.agent-error')?.textContent).toContain('Publishing is blocked');
+    expect(container.querySelectorAll('.agent-error')).toHaveLength(1);
+
+    // Cancelling the confirmation dialog is a silent no-op, not an error.
+    vi.mocked(buddyMock.agentCreatePullRequest).mockResolvedValueOnce(null);
+    await act(async () => { [...container.querySelectorAll<HTMLButtonElement>('button')].find(button => button.textContent === 'Create PR')!.click(); });
+    await flush();
+    expect(container.querySelector('.agent-workspace .error.agent-error')).toBeNull();
+    expect(container.querySelector('.agent-pr-card')).toBeNull();
+    expect([...container.querySelectorAll<HTMLButtonElement>('.agent-actions button')].some(button => button.textContent === 'Discard local workspace')).toBe(true);
   });
 
   it('runs Agent tasks in an editable workspace with normal follow-ups and discard', async () => {

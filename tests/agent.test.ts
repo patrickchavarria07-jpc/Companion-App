@@ -1752,6 +1752,27 @@ describe('Agent apply and repository selection hardening (second audit)', () => 
     await expect(manager.createPullRequest(result.id)).rejects.toThrow('also carry your uncommitted local edits');
   });
 
+  it('explains how to fix a GitHub CLI that is not signed in when publishing', async () => {
+    git(repositoryPath, 'remote', 'set-url', 'origin', 'https://github.com/example/source.git');
+    git(repositoryPath, 'remote', 'set-url', '--push', 'origin', originPath);
+    const manager = new AgentWorkspaceManager(userDataPath);
+    streamMock.mockImplementation(isolationMock({ path: 'src/new.ts', content: 'export const added = true;\n' }));
+    const result = await manager.runTask(await createTaskOptions(manager));
+
+    // A `gh` binary that exists but is not signed in: the failure must name the fix, not dump raw CLI output.
+    const bin = join(tempRoot, 'bin');
+    await mkdir(bin, { recursive: true });
+    await writeFile(join(bin, 'gh'), '#!/bin/sh\nexit 1\n');
+    await chmod(join(bin, 'gh'), 0o755);
+    const previousPath = process.env.PATH;
+    process.env.PATH = `${bin}:${previousPath}`;
+    try {
+      await expect(manager.createPullRequest(result.id)).rejects.toThrow('gh auth login');
+    } finally {
+      process.env.PATH = previousPath;
+    }
+  });
+
   it('still refuses to apply over an untracked file the user made during the task', async () => {
     const manager = new AgentWorkspaceManager(userDataPath);
     streamMock.mockImplementation(isolationMock({ path: 'src/new.ts', content: 'export const added = true;\n' }));
