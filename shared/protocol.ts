@@ -364,6 +364,12 @@ export type AgentTaskResult = {
   sources?: WebSource[];
   /** Set when an edit request produced no verified file changes in the isolated worktree. */
   verificationWarning?: string;
+  /**
+   * Files the Agent changed that also carry the user's uncommitted local edits mirrored at
+   * workspace start. Applying locally preserves those edits in place; publishing a PR includes
+   * them in the pull request diff, which the publish confirmation calls out by name.
+   */
+  localEditOverlaps?: string[];
   /** True after the reviewed diff was applied as unstaged changes to the selected repository checkout. */
   appliedLocally?: boolean;
   error?: string;

@@ -788,7 +788,9 @@ handle('buddy:agentCreatePullRequest', async id => {
     type: 'warning',
     title: 'Push changes and create a pull request?',
     message: `Agila will push branch ${task.branch} from ${task.repositoryName}.`,
-    detail: 'The task changes will be committed and sent to the GitHub remote. Review the diff and PR before merging.',
+    detail: task.localEditOverlaps?.length
+      ? `The reviewed changes include ${task.localEditOverlaps.join(', ')}, which also contain your uncommitted local edits from your checkout. Publishing will include those local edits in the pull request diff against your base branch. Continue only if you are happy to publish them.`
+      : 'The task changes will be committed and sent to the GitHub remote. Review the diff and PR before merging.',
     buttons: ['Push and create PR', 'Cancel'],
     defaultId: 1,
     cancelId: 1,

@@ -1224,6 +1224,57 @@ describe('Agent per-file review and git tools', () => {
     }
   });
 
+  it('publishes overlapping local edits with the Agent changes, and no other local files', async () => {
+    git(repositoryPath, 'remote', 'set-url', 'origin', 'https://github.com/example/source.git');
+    git(repositoryPath, 'remote', 'set-url', '--push', 'origin', originPath);
+    const fake = await installFakeGitHub({
+      number: 7, url: 'https://github.com/example/source/pull/7', title: 'Bump the version',
+      state: 'OPEN', mergeable: 'MERGEABLE',
+    });
+    try {
+      // The user's uncommitted edit sits in the same file the Agent will change (the version-bump
+      // shape), plus an unrelated local draft that must never be published.
+      await writeFile(join(repositoryPath, 'src', 'base.ts'), 'export const base = true;\nexport const local = true;\n');
+      await writeFile(join(repositoryPath, 'draft.txt'), 'unpublished local draft\n');
+      const manager = new AgentWorkspaceManager(userDataPath);
+      streamMock.mockImplementation(async (
+        _settings: ProviderSettings,
+        _key: string,
+        _messages: RequestMessage[],
+        options: StreamOptions,
+        _tools: readonly FunctionDeclaration[],
+        executeTool: AgentToolExecutor,
+      ) => {
+        await executeTool('write_file', {
+          path: 'src/base.ts',
+          content: 'export const base = true;\nexport const local = true;\nexport const agent = true;\n',
+        }, options.signal);
+        options.onText('Bumped the version.');
+        return undefined;
+      });
+      const task = await createTaskOptions(manager);
+      task.task = 'Bump the version';
+      task.message = { role: 'user', content: task.task };
+      const result = await manager.runTask(task);
+      expect(result.localEditOverlaps).toEqual(['src/base.ts']);
+
+      const pullRequest = await manager.createPullRequest(result.id);
+      expect(pullRequest).toMatchObject({ number: 7, state: 'OPEN' });
+
+      // The pushed branch carries the final content (local edits included) for the overlapped file…
+      const published = git(originPath, 'show', `${result.branch}:src/base.ts`);
+      expect(published).toContain('export const local = true;');
+      expect(published).toContain('export const agent = true;');
+      // …but the unrelated local draft was never staged or pushed.
+      expect(git(originPath, 'ls-tree', '-r', '--name-only', result.branch)).not.toContain('draft.txt');
+      // Publishing never touches the selected checkout.
+      expect(await readFile(join(repositoryPath, 'src', 'base.ts'), 'utf8'))
+        .toBe('export const base = true;\nexport const local = true;\n');
+    } finally {
+      fake.restore();
+    }
+  });
+
   it('refuses to merge a conflicting or red pull request', async () => {
     git(repositoryPath, 'remote', 'set-url', 'origin', 'https://github.com/example/source.git');
     git(repositoryPath, 'remote', 'set-url', '--push', 'origin', originPath);
@@ -1740,7 +1791,7 @@ describe('Agent apply and repository selection hardening (second audit)', () => 
     await expect(manager.applyChangesLocally(result.id)).rejects.toThrow('changed since this Agent workspace started');
   });
 
-  it('blocks publishing when the Agent changes overlap the user\u2019s local edits', async () => {
+  it('reports which Agent changes overlap the user\u2019s local edits', async () => {
     await writeFile(join(repositoryPath, 'src', 'base.ts'), 'export const base = true;\nexport const local = true;\n');
     const manager = new AgentWorkspaceManager(userDataPath);
     streamMock.mockImplementation(isolationMock({
@@ -1749,7 +1800,8 @@ describe('Agent apply and repository selection hardening (second audit)', () => 
     }));
     const result = await manager.runTask(await createTaskOptions(manager));
 
-    await expect(manager.createPullRequest(result.id)).rejects.toThrow('also carry your uncommitted local edits');
+    // Surfaced so the publish confirmation can name the files before anything is pushed.
+    expect(result.localEditOverlaps).toEqual(['src/base.ts']);
   });
 
   it('explains how to fix a GitHub CLI that is not signed in when publishing', async () => {

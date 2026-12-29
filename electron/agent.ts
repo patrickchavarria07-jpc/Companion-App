@@ -1367,11 +1367,10 @@ export class AgentWorkspaceManager {
     if (workflow) {
       throw new Error(`Publishing is blocked because the change includes the GitHub Actions workflow ${workflow}. A pushed workflow file can run with repository permissions, so review it and push it yourself.`);
     }
+    // Changed files that overlap the mirrored local edits are published with their final content
+    // (local edits included): the publish confirmation in the main process names those files and
+    // warns exactly about this, so nothing reaches GitHub behind the user's back.
     const snapshotPaths = workspace.snapshotPaths ?? [];
-    const localOverlap = workspace.changedFiles.filter(file => snapshotPaths.includes(file));
-    if (localOverlap.length) {
-      throw new Error(`Publishing is blocked because the reviewed changes include ${localOverlap.join(', ')}, which also carry your uncommitted local edits. Apply the changes locally instead and commit them yourself, so your local edits are not published as Agent changes.`);
-    }
     if (workspace.baseBranch === '(detached HEAD)') {
       throw new Error('This workspace started from a detached HEAD, so there is no branch to open a pull request against. Start a new workspace from a branch.');
     }
@@ -1389,8 +1388,9 @@ export class AgentWorkspaceManager {
     if (status.trim() && !workspace.committed) {
       if (snapshotPaths.length) {
         // The worktree index mirrors the user's local edits; reset it to HEAD and stage only the
-        // reviewed Agent files (disjoint from those local edits, checked above), so the commit —
-        // and therefore the pull request — contains Agent changes only.
+        // reviewed Agent files, so the commit contains the Agent's final content for exactly those
+        // files — including any local edits overlapping them (disclosed at confirmation time) —
+        // and no other local files.
         await this.git(['reset', '--mixed', workspace.baseCommit], workspace.path);
         await this.git(['add', '-A', '--', ...workspace.changedFiles.map(literalPathspec)], workspace.path);
       } else {
@@ -1943,6 +1943,7 @@ export class AgentWorkspaceManager {
   }
 
   private toResult(workspace: AgentWorkspace): AgentTaskResult {
+    const localEditOverlaps = workspace.changedFiles.filter(file => workspace.snapshotPaths?.includes(file));
     return {
       id: workspace.id,
       repositoryName: workspace.repository.name,
@@ -1956,6 +1957,7 @@ export class AgentWorkspaceManager {
       checks: workspace.checks.map(check => ({ ...check })),
       ...(workspace.sources?.length ? { sources: workspace.sources.map(source => ({ ...source })) } : {}),
       ...(workspace.verificationWarning ? { verificationWarning: workspace.verificationWarning } : {}),
+      ...(localEditOverlaps.length ? { localEditOverlaps } : {}),
       ...(workspace.appliedLocally ? { appliedLocally: true } : {}),
       ...(workspace.error ? { error: workspace.error } : {}),
       ...(workspace.pullRequest ? { pullRequest: workspace.pullRequest } : {}),
