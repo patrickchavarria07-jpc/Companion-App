@@ -1333,7 +1333,7 @@ describe('App and SettingsView', () => {
     vi.mocked(buddyMock.agentTask).mockResolvedValueOnce({
       id: 'inspection', repositoryName: 'Companion-App', task: 'Explain this repository',
       reply: 'It is a desktop app.', summary: 'Repository overview', branch: 'main',
-      changedFiles: [], files: agentFiles([]), diff: '', checks: [], readOnlySnapshot: true,
+      changedFiles: [], files: agentFiles([]), diff: '', checks: [],
     });
     await renderOpenedApp();
     await act(async () => [...container.querySelectorAll<HTMLButtonElement>('.mode-switch button')]
@@ -1427,15 +1427,15 @@ describe('App and SettingsView', () => {
     expect(container.querySelector('.confirm-bar')?.textContent).toContain('Agent PR #101 remains on GitHub');
   });
 
-  it('opens a read-only inspection directly when the checkout has uncommitted changes', async () => {
-    const readOnlyResult = {
-      id: 'read-only-inspection', repositoryName: 'Companion-App', task: 'What is in the repo?',
-      reply: 'The repository contains a README and source files.', summary: 'Repository overview.', branch: 'main',
-      changedFiles: [], files: agentFiles([]), diff: '', checks: [], readOnlySnapshot: true as const,
+  it('runs Agent tasks in an editable workspace with normal follow-ups and discard', async () => {
+    const workspaceResult = {
+      id: 'agent-workspace-1', repositoryName: 'Companion-App', task: 'What is in the repo?',
+      reply: 'The repository contains a README and source files.', summary: 'Repository overview.', branch: 'agila/companion-app-1',
+      changedFiles: [], files: agentFiles([]), diff: '', checks: [],
     };
-    vi.mocked(buddyMock.agentTask).mockResolvedValueOnce(readOnlyResult);
+    vi.mocked(buddyMock.agentTask).mockResolvedValueOnce(workspaceResult);
     vi.mocked(buddyMock.agentTask).mockResolvedValueOnce({
-      ...readOnlyResult, task: 'Summarize the README', reply: 'The README explains the project.', summary: 'README summary.',
+      ...workspaceResult, task: 'Summarize the README', reply: 'The README explains the project.', summary: 'README summary.',
     });
     await renderOpenedApp();
     await act(async () => {
@@ -1449,15 +1449,16 @@ describe('App and SettingsView', () => {
     await act(async () => { container.querySelector<HTMLButtonElement>('.composer button[type="submit"]')!.click(); });
     await flush();
 
-    expect(container.querySelector('.agent-conversation .message.assistant')?.textContent).toContain('uncommitted local edits');
-    expect(container.querySelector('.agent-branch')?.textContent).toContain('Read-only checkout');
-    expect(container.querySelector('.agent-worktree-note')?.textContent).toContain('including uncommitted local edits');
-    expect(container.querySelector('.agent-review-details summary small')?.textContent).toContain('no Agent changes');
-    expect(container.querySelector('.agent-actions button')?.textContent).toBe('Close inspection');
+    expect(container.querySelector('.agent-conversation .message.assistant')?.textContent).toContain('The repository contains a README');
+    expect(container.querySelector('.agent-conversation .message.assistant')?.textContent).not.toContain('uncommitted local edits');
+    expect(container.querySelector('.agent-branch')?.textContent).toContain('Branch');
+    expect(container.querySelector('.agent-branch')?.textContent).toContain('agila/companion-app-1');
+    expect(container.querySelector('.agent-review-details summary')?.textContent).toContain('Workspace review');
+    expect(container.querySelector('.agent-actions button')?.textContent).toBe('Discard local workspace');
+    // No changes yet, so there is nothing to apply or publish — but follow-ups stay editable.
     expect([...container.querySelectorAll<HTMLButtonElement>('.agent-actions button')]
       .some(button => button.textContent === 'Apply changes locally' || button.textContent === 'Create PR')).toBe(false);
-    expect(textarea.placeholder).toContain('read-only follow-up');
-    // A completed inspection can be retried; it simply runs read-only again.
+    expect(textarea.placeholder).toContain('Describe a follow-up task');
     expect(container.querySelector('button[aria-label="Retry Agent task"]')).not.toBeNull();
 
     await act(async () => { setInputValue(textarea, 'Summarize the README'); });
@@ -1465,24 +1466,17 @@ describe('App and SettingsView', () => {
     await flush();
 
     expect(buddyMock.agentTask).toHaveBeenCalledTimes(2);
-    expect(vi.mocked(buddyMock.agentTask).mock.calls[1][0]).toBe('read-only-inspection');
+    expect(vi.mocked(buddyMock.agentTask).mock.calls[1][0]).toBe('agent-workspace-1');
     expect(container.querySelectorAll('.agent-conversation .message.assistant')).toHaveLength(2);
 
     await act(async () => { container.querySelector<HTMLButtonElement>('.agent-actions button')!.click(); });
     await flush();
-    expect(buddyMock.agentDiscard).toHaveBeenCalledWith('read-only-inspection');
+    expect(buddyMock.agentDiscard).toHaveBeenCalledWith('agent-workspace-1');
     expect(container.querySelector('.agent-result')).toBeNull();
-    expect(container.querySelectorAll('.agent-conversation .message.user')).toHaveLength(2);
-    expect(container.querySelectorAll('.agent-conversation .message.assistant')).toHaveLength(2);
-    expect(container.querySelector('.agent-context-note')?.textContent).toContain('stay visible for reference');
+    // Discarding a workspace clears its transcript with it.
+    expect(container.querySelectorAll('.agent-conversation .message.user')).toHaveLength(0);
+    expect(container.querySelectorAll('.agent-conversation .message.assistant')).toHaveLength(0);
     expect(container.querySelector('.composer button[type="submit"]')?.getAttribute('aria-label')).toContain('Run task');
-
-    await act(async () => { setInputValue(textarea, 'Now edit the README'); });
-    await act(async () => { container.querySelector<HTMLButtonElement>('.composer button[type="submit"]')!.click(); });
-    await flush();
-    expect(buddyMock.agentTask).toHaveBeenCalledTimes(3);
-    expect(vi.mocked(buddyMock.agentTask).mock.calls[2][0]).not.toBe('read-only-inspection');
-    expect(container.querySelector('.agent-context-note')).toBeTruthy();
   });
 
   it('applies a reviewed Agent diff to the selected local checkout without creating a PR', async () => {

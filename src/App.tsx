@@ -52,9 +52,6 @@ const COLLAPSE_ANIMATION_MS = 200;
  * (the changes were already applied earlier) gets the read-only-follow-up note instead.
  */
 function agentChangesNote(result: AgentTaskResult, justApplied: boolean): string {
-  if (result.readOnlySnapshot) {
-    return 'Read-only inspection of your selected checkout, including its uncommitted local edits. No files were changed.';
-  }
   if (justApplied) {
     return 'The verified changes are now applied to your selected repository as unstaged local edits. Creating a PR is a separate GitHub workflow and does not update this checkout.';
   }
@@ -127,7 +124,6 @@ export default function App() {
   const [githubPickerOpen, setGitHubPickerOpen] = useState(false);
   const [agentRepository, setAgentRepository] = useState<AgentRepository | null>(null);
   const [agentMessages, setAgentMessages] = useState<ChatMessage[]>([]);
-  const [agentTranscriptReferenceOnly, setAgentTranscriptReferenceOnly] = useState(false);
   const [agentAnswer, setAgentAnswer] = useState('');
   const [agentTurnId, setAgentTurnId] = useState('');
   const [agentResult, setAgentResult] = useState<AgentTaskResult | null>(null);
@@ -406,7 +402,6 @@ export default function App() {
       if (agentMessages.length) await agentConversations.newChat();
       setAgentResult(null);
       setAgentMessages([]);
-      setAgentTranscriptReferenceOnly(false);
       setAgentAnswer('');
       setAgentError('');
       setAgentProgress('');
@@ -592,7 +587,7 @@ export default function App() {
   }
 
   function revertAgentFile(path: string) {
-    if (!agentResult || agentResult.readOnlySnapshot || agentResult.appliedLocally || agentResult.pullRequest) return;
+    if (!agentResult || agentResult.appliedLocally || agentResult.pullRequest) return;
     const id = agentResult.id;
     void runAgentAction(async () => {
       const result = await api.agentRevertFile(id, path);
@@ -634,16 +629,10 @@ export default function App() {
   function discardAgentWorkspace() {
     if (!agentResult) return;
     const id = agentResult.id;
-    const preserveTranscript = agentResult.readOnlySnapshot === true;
     void runAgentAction(async () => {
       await api.agentDiscard(id);
       setAgentResult(current => current?.id === id ? null : current);
-      if (preserveTranscript) {
-        setAgentTranscriptReferenceOnly(true);
-      } else {
-        setAgentMessages([]);
-        setAgentTranscriptReferenceOnly(false);
-      }
+      setAgentMessages([]);
       setAgentAnswer('');
       setAgentError('');
       setAgentProgress('');
@@ -873,11 +862,9 @@ export default function App() {
       {confirmQuit && (
         <div className="confirm-bar" role="alert">
           <span>{agentResult
-            ? `Quit ${appName}? Chats are saved. ${agentResult.readOnlySnapshot
-              ? 'This read-only inspection will not be restored after restart; your checkout and local edits remain untouched.'
-              : agentResult.pullRequest
-                ? `Agent PR #${agentResult.pullRequest.number} remains on GitHub, but its local review will not be restored after restart.`
-                : `The Agent workspace on ${agentResult.branch} is unpublished; its local review will not be restored after restart.`}`
+            ? `Quit ${appName}? Chats are saved. ${agentResult.pullRequest
+              ? `Agent PR #${agentResult.pullRequest.number} remains on GitHub, but its local review will not be restored after restart.`
+              : `The Agent workspace on ${agentResult.branch} is unpublished; its local review will not be restored after restart.`}`
             : `Quit ${appName}? Your chats are saved; attached documents will need re-attaching.`}</span>
           <div className="confirm-actions">
             <button type="button" className="secondary" onClick={() => { cancelVoice(); setConfirmQuit(false); api.hide(); }}>Hide to tray</button>
@@ -938,11 +925,6 @@ export default function App() {
         onScroll={onScroll}
         hidden={view !== 'chat'}
       >
-        {agentTranscriptReferenceOnly && agentMode && (
-          <div className="notice agent-context-note" role="status">
-            Messages from the closed read-only inspection stay visible for reference but are not included in Agent context. Restate any details a new task needs.
-          </div>
-        )}
         {agentError && agentMode && <div role="alert" className="error agent-error">{agentError}</div>}
         <MessageList
           key={agentMode ? (agentTurnId || 'agent') : conversations.currentId}
@@ -995,12 +977,10 @@ export default function App() {
         {agentMode && agentRepository && (
           <details className="agent-review-details">
             <summary>
-              <span>{agentResult?.readOnlySnapshot ? 'Read-only inspection' : agentResult ? 'Workspace review' : 'Repository scope'}</span>
-              <small>{agentResult?.readOnlySnapshot
-                ? 'Read-only · no Agent changes'
-                : agentResult
-                  ? `${agentResult.changedFiles.length} files · ${agentResult.checks.length} checks${agentResult.pullRequest ? ` · PR #${agentResult.pullRequest.number}${agentResult.pullRequest.state ? ` ${agentResult.pullRequest.state.toLowerCase()}` : ''}${agentResult.pullRequest.checks?.failed ? ` · ${agentResult.pullRequest.checks.failed} failing` : ''}` : ''}`
-                  : 'Isolated worktree'}</small>
+              <span>{agentResult ? 'Workspace review' : 'Repository scope'}</span>
+              <small>{agentResult
+                ? `${agentResult.changedFiles.length} files · ${agentResult.checks.length} checks${agentResult.pullRequest ? ` · PR #${agentResult.pullRequest.number}${agentResult.pullRequest.state ? ` ${agentResult.pullRequest.state.toLowerCase()}` : ''}${agentResult.pullRequest.checks?.failed ? ` · ${agentResult.pullRequest.checks.failed} failing` : ''}` : ''}`
+                : 'Isolated worktree'}</small>
             </summary>
             <AgentWorkspace
               repository={agentRepository}
@@ -1050,7 +1030,6 @@ export default function App() {
         canInteractWithAgent={!agentResult?.pullRequest}
         agentWorkspaceActive={Boolean(agentResult || (agentTaskId.current && agentMessages.length))}
         agentWorkspaceAppliedLocally={Boolean(agentResult?.appliedLocally)}
-        agentWorkspaceReadOnlySnapshot={Boolean(agentResult?.readOnlySnapshot)}
         hasMessages={!agentMode && chat.messages.length > 0}
         modelLabel={modelLabel}
         modelOptions={modelOptions}

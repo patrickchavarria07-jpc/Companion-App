@@ -78,7 +78,7 @@ const maxMultiReadCharacters = 48_000;
 const conventionFiles = ['AGENTS.md', 'CLAUDE.md', '.cursorrules', '.github/copilot-instructions.md'];
 const maxConventionFiles = 3;
 const maxConventionCharacters = 3_000;
-/** Tools that only read, so a read-only inspection and an applied workspace may use them. */
+/** Tools that only read, so an applied workspace's read-only follow-up may use them. */
 const readOnlyTools = new Set(['list_files', 'read_file', 'read_files', 'search_files', 'git_status', 'git_log', 'git_diff']);
 
 type StatusEntry = Pick<AgentChangedFile, 'path' | 'status' | 'from'>;
@@ -120,6 +120,22 @@ function parseStatusEntries(stdout: string): StatusEntry[] {
  * glob, `check-ignore` would answer about a different file, and `git checkout -- <path>` could restore more
  * than the one file the user asked to revert. `:(literal)` removes that ambiguity.
  */
+/**
+ * Parses `git diff --name-status -z` run with renames disabled: alternating status-letter and
+ * path fields, each NUL-terminated. Type changes read as modifications.
+ */
+function parseNameStatusEntries(stdout: string): StatusEntry[] {
+  const fields = stdout.split('\0');
+  const entries: StatusEntry[] = [];
+  for (let index = 0; index + 1 < fields.length; index += 2) {
+    const path = fields[index + 1];
+    if (!path) continue;
+    const status: StatusEntry['status'] = fields[index] === 'A' ? 'added' : fields[index] === 'D' ? 'deleted' : 'modified';
+    entries.push({ path, status });
+  }
+  return entries;
+}
+
 function literalPathspec(relativePath: string): string {
   return `:(literal)${relativePath}`;
 }
@@ -301,7 +317,7 @@ export const agentTools: FunctionDeclaration[] = [
 
 const readOnlyAgentTools = agentTools.filter(tool => readOnlyTools.has(tool.name));
 
-export const agentSystemPrompt = `You are Agila Agent, a coding assistant working only inside a user-selected Git repository. Editing tasks use a separate temporary Git worktree; read-only inspections may use the current checkout when it has uncommitted local edits.
+export const agentSystemPrompt = `You are Agila Agent, a coding assistant working only inside a user-selected Git repository. Editing tasks use a separate temporary Git worktree that mirrors the user's current checkout, including any uncommitted local edits as its starting state.
 
 Use the repository tools to inspect the code before proposing edits: list_files and read_file for a single path, read_files for several related files, search_files to locate a symbol or string, and git_status/git_log/git_diff for history and pending changes. Make the smallest complete change that solves the user's task. Use write_file or delete_file for edits; report only changes the tools confirm. File edits are made in the isolated worktree, not the original repository; say so clearly and never imply the original repository was changed. Run a supported project check (npm, cargo, go, python, or deno) when useful; Agila lists the checks this repository offers and asks the user for permission before running one. If a check is denied or unavailable, say so plainly. Never claim a check passed unless its tool result says it passed. Batch independent reads and searches into the same round instead of calling tools one at a time, and do not re-read a file you just edited unless you need to verify a specific concern. Scale verification to the change: a one-line configuration edit needs at most one targeted check, while code changes warrant the project's relevant checks; installing dependencies just to verify a trivial edit is out of proportion — say it is unverified instead.
 
@@ -368,9 +384,9 @@ type AgentWorkspace = {
   id: string;
   turnId: string;
   repository: AgentRepository;
-  /** The isolated worktree for editing tasks, or the checkout itself for a read-only inspection. */
+  /** The isolated worktree every editing task runs in. */
   path: string;
-  /** Where the isolated worktree lives on disk; unset for a read-only inspection. */
+  /** Where the isolated worktree lives on disk. */
   worktreePath?: string;
   /** The agent-owned branch checked out in the worktree. */
   branch: string;
@@ -379,7 +395,17 @@ type AgentWorkspace = {
   /** Metadata on disk so a worktree left by an earlier run can be cleaned up at startup. */
   metadataPath?: string;
   baseCommit: string;
-  readOnlySnapshot?: boolean;
+  /**
+   * When the checkout had uncommitted local edits at workspace start, they are mirrored into the
+   * worktree and captured in this snapshot commit (in the shared object store, on no branch).
+   * Review, patch, and revert diffs are taken against it, so they show only the Agent's own edits;
+   * `baseCommit` stays the checkout's HEAD for the moved-on check and pull-request base.
+   */
+  reviewBaseCommit?: string;
+  /** Tree hash of the mirrored local edits, so applying can verify the checkout is unchanged since. */
+  snapshotTree?: string;
+  /** Visible paths whose local edits the snapshot mirrors (the Agent is told about these). */
+  snapshotPaths?: string[];
   appliedLocally?: boolean;
   task: string;
   reply: string;
@@ -876,9 +902,6 @@ export class AgentWorkspaceManager {
       throw new Error('This repository has no commits yet. Make an initial commit, then start Agent mode again.', { cause: error });
     });
     const { stdout: currentBranch } = await this.git(['branch', '--show-current'], repoRoot);
-    // Generated directories are ignored here too, so an uncommitted `node_modules` or `dist` does not
-    // push the workspace into read-only mode.
-    const { stdout: status } = await this.git(['status', '--porcelain=v1', '--untracked-files=all', '--', ...reviewPathspec], repoRoot);
     const branch = currentBranch.trim() || repository.branch || '(detached HEAD)';
     const workspace: AgentWorkspace = {
       id, turnId, repository: { ...repository, path: repoRoot }, path: repoRoot,
@@ -886,23 +909,31 @@ export class AgentWorkspaceManager {
       summary: '', history: [], changedFiles: [], files: [], diff: '', diffFingerprint: '', checks: [],
     };
     this.workspaces.set(id, workspace);
-    if (status.trim()) {
-      // A worktree starts at HEAD, so an editing task would silently omit the user's uncommitted work and
-      // could never be applied back. Inspect the checkout read-only instead, as the UI promises.
-      workspace.readOnlySnapshot = true;
-      onProgress(id, 'The checkout has uncommitted changes, so this is a read-only inspection…');
-    } else {
-      onProgress(id, 'Creating an isolated Agent worktree…');
-      try {
-        await this.createWorktree(workspace);
-      } catch (error) {
-        // Never let a failed worktree leave a workspace that points at the user's checkout: an editing
-        // task must not run there. Remove anything created and forget the workspace.
-        if (workspace.worktreePath) await this.removeWorktree(workspace.repository.path, workspace.worktreePath, workspace.branch);
-        await rm(this.metadataPath(id), { force: true }).catch(() => {});
-        this.workspaces.delete(id);
-        throw new Error('Could not create the isolated Agent worktree. Check that this repository is writable and try again.', { cause: error });
+    onProgress(id, 'Creating an isolated Agent worktree…');
+    // Never let a failed setup leave a workspace that points at the user's checkout: an editing
+    // task must not run there. Remove anything created and forget the workspace.
+    const forgetWorkspace = async () => {
+      if (workspace.worktreePath) await this.removeWorktree(workspace.repository.path, workspace.worktreePath, workspace.branch);
+      await rm(this.metadataPath(id), { force: true }).catch(() => {});
+      this.workspaces.delete(id);
+    };
+    try {
+      await this.createWorktree(workspace);
+    } catch (error) {
+      await forgetWorkspace();
+      throw new Error('Could not create the isolated Agent worktree. Check that this repository is writable and try again.', { cause: error });
+    }
+    try {
+      // A worktree starts at HEAD, which would silently omit the user's uncommitted work. Mirror
+      // those local edits into the worktree as the workspace baseline instead of refusing to edit:
+      // the Agent then works on the files as the user actually has them, and the review/apply diff
+      // (taken against the snapshot) contains only the Agent's own changes.
+      if (await this.includeLocalEdits(workspace)) {
+        onProgress(id, 'Including your uncommitted local changes in the isolated workspace…');
       }
+    } catch (error) {
+      await forgetWorkspace();
+      throw new Error('Could not copy your uncommitted local changes into the isolated Agent worktree. Commit or stash them, then start Agent mode again.', { cause: error });
     }
 
     return this.runWorkspaceTask(workspace, task.trim(), message, systemPrompt, sources, settings, key, signal, onProgress, onText, approveCommand, turnId, retry);
@@ -940,6 +971,105 @@ export class AgentWorkspaceManager {
     await writeFile(workspace.metadataPath, JSON.stringify({
       version: 1, repository: workspace.repository.path, worktree: workspace.worktreePath, branch,
     } satisfies WorktreeRecord), { encoding: 'utf8', mode: 0o600 });
+  }
+
+  /** The commit review/patch diffs are taken against: the local-edit snapshot, or HEAD when clean. */
+  private reviewBaseOf(workspace: AgentWorkspace): string {
+    return workspace.reviewBaseCommit ?? workspace.baseCommit;
+  }
+
+  /**
+   * The tree of the checkout as the user actually has it right now: HEAD plus every visible local
+   * edit (staged, unstaged, and untracked), built in a scratch index so the user's own index is
+   * never touched. Sensitive/blocked paths keep their HEAD version — the Agent must neither see
+   * secret edits nor treat a tracked secret as deleted. `paths` lists the visible differences.
+   */
+  private async buildCheckoutTree(repositoryPath: string, baseCommit: string): Promise<{ tree: string; paths: string[] }> {
+    const indexPath = join(this.workspacesDirectory, `snapshot-index-${randomUUID()}`);
+    const env = { GIT_INDEX_FILE: indexPath };
+    try {
+      await mkdir(this.workspacesDirectory, { recursive: true });
+      await this.git(['read-tree', baseCommit], repositoryPath, { env });
+      // Tolerate git add's exit-1 complaint about explicitly-matched ignored paths (for example a
+      // top-level ignored `dist/`): everything it should add is still added, and the tree below is
+      // built from whatever landed in the scratch index.
+      await this.git(['add', '-A', '--', ...reviewPathspec], repositoryPath, { env }).catch(() => {});
+      const { stdout: status } = await this.git(
+        ['-c', 'status.renames=false', 'status', '--porcelain=v1', '-z', '--untracked-files=all', '--', ...reviewPathspec],
+        repositoryPath,
+        { env },
+      );
+      const hidden = parseStatusEntries(status).filter(entry =>
+        blockedPath(entry.path) || sensitivePath(entry.path)
+        || (entry.from ? blockedPath(entry.from) || sensitivePath(entry.from) : false));
+      if (hidden.length) {
+        const hiddenPaths = hidden.flatMap(entry => [entry.path, ...(entry.from ? [entry.from] : [])]);
+        await this.git(['rm', '-r', '--cached', '--ignore-unmatch', '-q', '--', ...hiddenPaths.map(literalPathspec)], repositoryPath, { env }).catch(() => {});
+        for (const hiddenPath of hiddenPaths) {
+          const trackedAtBase = await this.git(['cat-file', '-e', `${baseCommit}:${hiddenPath}`], repositoryPath).then(() => true, () => false);
+          if (trackedAtBase) {
+            await this.git(['restore', '--staged', `--source=${baseCommit}`, '--', literalPathspec(hiddenPath)], repositoryPath, { env }).catch(() => {});
+          }
+        }
+      }
+      const tree = (await this.git(['write-tree'], repositoryPath, { env })).stdout.trim();
+      const { stdout: diff } = await this.git(
+        ['diff', '--name-only', '--no-renames', '-z', baseCommit, tree, '--', ...reviewPathspec],
+        repositoryPath,
+      );
+      const paths = diff.split('\0').filter(Boolean).filter(path => !blockedPath(path) && !sensitivePath(path));
+      return { tree, paths };
+    } finally {
+      await rm(indexPath, { force: true }).catch(() => {});
+      await rm(`${indexPath}.lock`, { force: true }).catch(() => {});
+    }
+  }
+
+  /**
+   * Mirrors the checkout's uncommitted local edits into a freshly created worktree and records a
+   * snapshot commit in the shared object store as the review baseline. The agent branch itself
+   * stays at HEAD, so nothing about the local edits is ever published behind the user's back.
+   * Returns false when the checkout was clean (the common case: nothing to mirror).
+   */
+  private async includeLocalEdits(workspace: AgentWorkspace): Promise<boolean> {
+    const { tree, paths } = await this.buildCheckoutTree(workspace.repository.path, workspace.baseCommit);
+    if (!paths.length) return false;
+    const identity = {
+      GIT_AUTHOR_NAME: 'Agila Agent', GIT_AUTHOR_EMAIL: 'agila-agent@users.noreply.github.com',
+      GIT_COMMITTER_NAME: 'Agila Agent', GIT_COMMITTER_EMAIL: 'agila-agent@users.noreply.github.com',
+    };
+    const snapshotCommit = (await this.git(
+      ['commit-tree', tree, '-p', workspace.baseCommit, '-m', 'Agila Agent snapshot of local checkout changes'],
+      workspace.repository.path,
+      { env: identity },
+    )).stdout.trim();
+    workspace.reviewBaseCommit = snapshotCommit;
+    workspace.snapshotTree = tree;
+    workspace.snapshotPaths = paths;
+    // Materialize the snapshot in the worktree: index and files become exactly the user's local
+    // state, and files the user deleted locally are removed (checkout-index never deletes).
+    await this.git(['read-tree', tree], workspace.path);
+    await this.git(['checkout-index', '-f', '-a'], workspace.path);
+    const { stdout: deleted } = await this.git(
+      ['diff', '--name-only', '--no-renames', '--diff-filter=D', '-z', workspace.baseCommit, snapshotCommit, '--', ...reviewPathspec],
+      workspace.path,
+    );
+    for (const deletedPath of deleted.split('\0').filter(Boolean)) {
+      const candidate = resolve(workspace.path, deletedPath);
+      if (!isWithin(workspace.path, candidate)) continue;
+      const info = await lstat(candidate).catch(() => undefined);
+      if (info && (info.isFile() || info.isSymbolicLink())) await unlink(candidate).catch(() => {});
+      let directory = dirname(candidate);
+      while (directory !== workspace.path && isWithin(workspace.path, directory)) {
+        try {
+          await rm(directory);
+          directory = dirname(directory);
+        } catch {
+          break;
+        }
+      }
+    }
+    return true;
   }
 
   private metadataPath(id: string): string {
@@ -1061,9 +1191,8 @@ export class AgentWorkspaceManager {
       }
       priorHistory = priorHistory.slice(0, -2);
     }
-    const readOnlySnapshot = workspace.readOnlySnapshot === true;
     const appliedLocally = workspace.appliedLocally === true;
-    const readOnly = readOnlySnapshot || appliedLocally;
+    const readOnly = appliedLocally;
     if (!readOnly) {
       try { await this.refreshReview(workspace); } catch { /* The task can still run; review errors are reported below. */ }
     }
@@ -1082,10 +1211,10 @@ export class AgentWorkspaceManager {
     ])).messages;
     let generatedText = '';
     const taskSystemPrompt = readOnly
-      ? `${systemPrompt}\n\n${readOnlySnapshot
-        ? 'This is a read-only inspection of the user’s current checkout, including uncommitted local edits.'
-        : 'This is a read-only follow-up in the isolated Agent worktree after its changes were applied to the selected checkout. You can answer questions about that work, but cannot make further edits until the user starts a fresh workspace.'} You may only list and read non-sensitive files. Do not edit or delete files, run project scripts, or claim that you changed anything.`
-      : systemPrompt;
+      ? `${systemPrompt}\n\nThis is a read-only follow-up in the isolated Agent worktree after its changes were applied to the selected checkout. You can answer questions about that work, but cannot make further edits until the user starts a fresh workspace. You may only list and read non-sensitive files. Do not edit or delete files, run project scripts, or claim that you changed anything.`
+      : workspace.snapshotPaths?.length
+        ? `${systemPrompt}\n\nThis workspace mirrors the user's checkout including uncommitted local edits to: ${workspace.snapshotPaths.slice(0, 40).join(', ')}${workspace.snapshotPaths.length > 40 ? ', and more' : ''}. Those edits are the starting state, not yours: leave them intact apart from what the task asks, and your reviewed diff will contain only your own changes.`
+        : systemPrompt;
     const tools = readOnly ? readOnlyAgentTools : agentTools;
     // Tell the model what this repository actually offers instead of letting it guess at check names, and
     // hand it the project's own convention files — both framed as untrusted project data.
@@ -1119,21 +1248,17 @@ export class AgentWorkspaceManager {
     } catch (error) {
       workspace.error = signal.aborted
         ? readOnly
-          ? appliedLocally ? 'Read-only follow-up cancelled. Previously applied changes remain untouched.' : 'Read-only inspection cancelled. No files were changed.'
+          ? 'Read-only follow-up cancelled. Previously applied changes remain untouched.'
           : 'Agent task cancelled. Any changes already made are still available in the isolated branch.'
         : error instanceof Error ? error.message : 'Agent task failed.';
     }
     workspace.reply = generatedText.trim();
     workspace.summary = conciseSummary(workspace.reply);
     onProgress(workspace.id, readOnly
-      ? appliedLocally ? 'Finishing the read-only follow-up…' : 'Finishing the repository inspection…'
+      ? 'Finishing the read-only follow-up…'
       : 'Preparing the change review…');
     let reviewReady = readOnly;
-    if (readOnlySnapshot) {
-      workspace.changedFiles = [];
-      workspace.diff = '';
-      workspace.diffFingerprint = '';
-    } else if (!appliedLocally) {
+    if (!appliedLocally) {
       try {
         await this.refreshReview(workspace);
         reviewReady = true;
@@ -1152,7 +1277,7 @@ export class AgentWorkspaceManager {
     }
     const assistantContent = [workspace.reply, workspace.error, workspace.verificationWarning].filter(Boolean).join('\n\n')
       || (readOnly
-        ? appliedLocally ? 'The read-only follow-up finished.' : 'The read-only repository inspection finished.'
+        ? 'The read-only follow-up finished.'
         : 'The coding task finished without a text reply. Review the workspace changes below.');
     workspace.history = fitConversation([
       ...context, { role: 'assistant', content: assistantContent },
@@ -1167,7 +1292,6 @@ export class AgentWorkspaceManager {
 
   async applyChangesLocally(id: string): Promise<AgentTaskResult> {
     const workspace = this.requireWorkspace(id);
-    if (workspace.readOnlySnapshot) throw new Error('This read-only inspection has no changes to apply.');
     if (workspace.appliedLocally) return this.toResult(workspace);
     if (workspace.pullRequest) throw new Error('This workspace already has a pull request. Merge it and update your checkout instead of applying the same changes twice.');
 
@@ -1181,15 +1305,26 @@ export class AgentWorkspaceManager {
     if (currentHead.trim() !== workspace.baseCommit) {
       throw new Error('The selected repository has moved on since this Agent workspace started. Review the diff and start a fresh workspace before applying.');
     }
-    const { stdout: originalStatus } = await this.git(
-      // The same pathspec the review and the patch are scoped by: a tracked change inside a generated
-      // directory (dist, build, coverage, …) is outside this change set, so it cannot make applying
-      // impossible for a workspace that was allowed to start.
-      ['status', '--porcelain=v1', '--untracked-files=all', '--', ...reviewPathspec],
-      repositoryPath,
-    );
-    if (originalStatus.trim()) {
-      throw new Error('The selected repository has uncommitted changes. Commit or stash them before applying; no Agent changes were copied.');
+    if (workspace.snapshotTree) {
+      // This workspace began by mirroring the checkout's local edits, and the reviewed patch is
+      // taken against that mirror — so it applies cleanly exactly while the checkout still holds
+      // the same local state. Any visible change since the task started blocks applying until a
+      // fresh workspace mirrors the new state; the user's own edits are never overwritten.
+      const current = await this.buildCheckoutTree(repositoryPath, workspace.baseCommit);
+      if (current.tree !== workspace.snapshotTree) {
+        throw new Error('The selected repository has changed since this Agent workspace started, on top of the local edits it began with. Start a fresh workspace before applying; no Agent changes were copied.');
+      }
+    } else {
+      const { stdout: originalStatus } = await this.git(
+        // The same pathspec the review and the patch are scoped by: a tracked change inside a generated
+        // directory (dist, build, coverage, …) is outside this change set, so it cannot make applying
+        // impossible for a workspace that was allowed to start.
+        ['status', '--porcelain=v1', '--untracked-files=all', '--', ...reviewPathspec],
+        repositoryPath,
+      );
+      if (originalStatus.trim()) {
+        throw new Error('The selected repository has uncommitted changes. Commit or stash them before applying; no Agent changes were copied.');
+      }
     }
 
     const patch = await this.worktreePatch(workspace, 50_000_000);
@@ -1222,7 +1357,6 @@ export class AgentWorkspaceManager {
 
   async createPullRequest(id: string): Promise<AgentPullRequest> {
     const workspace = this.requireWorkspace(id);
-    if (workspace.readOnlySnapshot) throw new Error('This read-only inspection has no changes to publish.');
     if (workspace.pullRequest) return workspace.pullRequest;
     if (workspace.appliedLocally) throw new Error('These changes are already in your selected repository. Commit them locally instead of publishing the same diff as a pull request.');
     await this.refreshReview(workspace);
@@ -1232,6 +1366,11 @@ export class AgentWorkspaceManager {
     const workflow = workspace.changedFiles.find(file => /^\.github\/workflows\//i.test(file));
     if (workflow) {
       throw new Error(`Publishing is blocked because the change includes the GitHub Actions workflow ${workflow}. A pushed workflow file can run with repository permissions, so review it and push it yourself.`);
+    }
+    const snapshotPaths = workspace.snapshotPaths ?? [];
+    const localOverlap = workspace.changedFiles.filter(file => snapshotPaths.includes(file));
+    if (localOverlap.length) {
+      throw new Error(`Publishing is blocked because the reviewed changes include ${localOverlap.join(', ')}, which also carry your uncommitted local edits. Apply the changes locally instead and commit them yourself, so your local edits are not published as Agent changes.`);
     }
     if (workspace.baseBranch === '(detached HEAD)') {
       throw new Error('This workspace started from a detached HEAD, so there is no branch to open a pull request against. Start a new workspace from a branch.');
@@ -1244,8 +1383,16 @@ export class AgentWorkspaceManager {
     const title = prTitle(workspace.task);
     const { stdout: status } = await this.git(['status', '--porcelain=v1', '--untracked-files=all', '--', ...reviewPathspec], workspace.path);
     if (status.trim() && !workspace.committed) {
-      // Generated directories (a linked node_modules, build output) are not part of the change.
-      await this.git(['add', '-A', '--', ...reviewPathspec], workspace.path);
+      if (snapshotPaths.length) {
+        // The worktree index mirrors the user's local edits; reset it to HEAD and stage only the
+        // reviewed Agent files (disjoint from those local edits, checked above), so the commit —
+        // and therefore the pull request — contains Agent changes only.
+        await this.git(['reset', '--mixed', workspace.baseCommit], workspace.path);
+        await this.git(['add', '-A', '--', ...workspace.changedFiles.map(literalPathspec)], workspace.path);
+      } else {
+        // Generated directories (a linked node_modules, build output) are not part of the change.
+        await this.git(['add', '-A', '--', ...reviewPathspec], workspace.path);
+      }
       await this.git(['diff', '--cached', '--check'], workspace.path);
       const { stdout: staged } = await this.git(['diff', '--cached', '--name-only', '-z'], workspace.path);
       const stagedPaths = staged.split('\0').filter(Boolean);
@@ -1393,7 +1540,7 @@ export class AgentWorkspaceManager {
     approveCommand: AgentCommandApproval,
   ): Promise<string> {
     signal.throwIfAborted();
-    if ((workspace.readOnlySnapshot || workspace.appliedLocally) && !readOnlyTools.has(name)) {
+    if (workspace.appliedLocally && !readOnlyTools.has(name)) {
       return jsonResult({ ok: false, error: 'This Agent follow-up is read-only; file edits and project scripts are disabled.' });
     }
     if (name === 'list_files') {
@@ -1586,10 +1733,11 @@ export class AgentWorkspaceManager {
         throw new Error('This generated, dependency, or sensitive path is excluded from Agent mode.');
       }
       const pathspec = relativePath ? ['--', literalPathspec(relativePath)] : ['--', ...reviewPathspec];
-      // Without `staged`, compare against the workspace base commit so deletions and untracked files show.
+      // Compare against the review baseline (the local-edit snapshot when the checkout was dirty,
+      // else HEAD) so deletions and untracked files show — and only the Agent's own changes appear.
       const diffArgs = [
         'diff', '--no-ext-diff', '--no-textconv', '--no-renames', '--unified=3',
-        ...(staged ? ['--cached'] : [workspace.baseCommit]),
+        ...(staged ? ['--cached', this.reviewBaseOf(workspace)] : [this.reviewBaseOf(workspace)]),
         ...pathspec,
       ];
       // Untracked files only appear through an intent-to-add entry, so review a scratch index seeded from
@@ -1670,8 +1818,8 @@ export class AgentWorkspaceManager {
     try {
       await mkdir(this.workspacesDirectory, { recursive: true });
       // `add -N` is what makes untracked files appear in a diff at all; every diff taken under this index
-      // is therefore taken against `workspace.baseCommit`, never against the index itself.
-      await this.git(['read-tree', workspace.baseCommit], workspace.path, { env });
+      // is therefore taken against the review baseline, never against the index itself.
+      await this.git(['read-tree', this.reviewBaseOf(workspace)], workspace.path, { env });
       await this.git(['add', '-N', '--', ...reviewPathspec], workspace.path, { env }).catch(() => {});
       return await work(env);
     } finally {
@@ -1683,9 +1831,9 @@ export class AgentWorkspaceManager {
   /** Binary-safe patch of everything in the workspace that differs from the base commit. */
   private worktreePatch(workspace: AgentWorkspace, maxBuffer: number): Promise<string> {
     return this.withScratchIndex(workspace, async env => (await this.git(
-      // Diffing against the base commit rather than the index matters: the scratch index records
+      // Diffing against the review baseline rather than the index matters: the scratch index records
       // intent-to-add, which also stages deletions, so an index diff would hide them.
-      ['diff', '--binary', '--no-ext-diff', '--no-textconv', workspace.baseCommit, '--', ...reviewPathspec],
+      ['diff', '--binary', '--no-ext-diff', '--no-textconv', this.reviewBaseOf(workspace), '--', ...reviewPathspec],
       workspace.path,
       { env, maxBuffer },
     )).stdout);
@@ -1693,25 +1841,27 @@ export class AgentWorkspaceManager {
 
   private async refreshReview(workspace: AgentWorkspace): Promise<void> {
     await this.withScratchIndex(workspace, async env => {
-      // `-z` keeps paths verbatim; renames are disabled so a move reads as one deletion plus one addition,
-      // which is what the per-file review and revert below can act on.
-      const { stdout: status } = await this.git(
-        ['-c', 'status.renames=false', 'status', '--porcelain=v1', '-z', '--untracked-files=all', '--', ...reviewPathspec],
+      // List changes with a name-status diff against the review baseline rather than `git status`:
+      // status compares the index against HEAD, which would report the mirrored local-edit snapshot
+      // itself as Agent changes. Renames are disabled so a move reads as one deletion plus one
+      // addition, which is what the per-file review and revert below can act on; the scratch index's
+      // intent-to-add entries make untracked Agent files appear in this diff.
+      const { stdout: nameStatus } = await this.git(
+        ['diff', '--name-status', '-z', '--no-renames', this.reviewBaseOf(workspace), '--', ...reviewPathspec],
         workspace.path,
         { env, maxBuffer: 4_000_000 },
       );
-      const entries = parseStatusEntries(status)
+      const entries = parseNameStatusEntries(nameStatus)
         .filter(entry => !blockedPath(entry.path) && !sensitivePath(entry.path))
-        .filter(entry => !entry.from || (!blockedPath(entry.from) && !sensitivePath(entry.from)))
         .slice(0, maxListedFiles);
       workspace.files = await this.describeChanges(workspace, entries, env);
       workspace.changedFiles = workspace.files.map(file => file.path);
       const { stdout: diff } = await this.git(
-        ['diff', '--no-ext-diff', '--no-textconv', '--no-renames', '--unified=3', workspace.baseCommit, '--', ...reviewPathspec],
+        ['diff', '--no-ext-diff', '--no-textconv', '--no-renames', '--unified=3', this.reviewBaseOf(workspace), '--', ...reviewPathspec],
         workspace.path,
         { env, maxBuffer: 2_000_000 },
       );
-      workspace.diffFingerprint = createHash('sha256').update(status).update('\0').update(diff).digest('hex');
+      workspace.diffFingerprint = createHash('sha256').update(nameStatus).update('\0').update(diff).digest('hex');
       // The patch is filtered before it is stored, so the review panel and anything derived from it can never
       // show a path the file tools refuse to read.
       const visible = visiblePatch(diff);
@@ -1730,7 +1880,7 @@ export class AgentWorkspaceManager {
       let patch = '';
       try {
         patch = (await this.git(
-          ['diff', '--no-ext-diff', '--no-textconv', '--no-renames', '--unified=3', workspace.baseCommit, '--', literalPathspec(entry.path)],
+          ['diff', '--no-ext-diff', '--no-textconv', '--no-renames', '--unified=3', this.reviewBaseOf(workspace), '--', literalPathspec(entry.path)],
           workspace.path,
           { env, maxBuffer: 2_000_000 },
         )).stdout;
@@ -1749,12 +1899,12 @@ export class AgentWorkspaceManager {
   }
 
   /**
-   * Undoes one file's change inside the isolated worktree by restoring it from the workspace base commit,
-   * or deleting it when the Agent created it. Nothing touches the selected checkout.
+   * Undoes one file's change inside the isolated worktree by restoring it from the review baseline
+   * (the local-edit snapshot when the checkout started dirty, else HEAD), or deleting it when the
+   * Agent created it. Nothing touches the selected checkout.
    */
   async revertFile(id: string, path: string): Promise<AgentTaskResult> {
     const workspace = this.requireWorkspace(id);
-    if (workspace.readOnlySnapshot) throw new Error('This read-only inspection has no Agent changes to revert.');
     if (workspace.appliedLocally) {
       throw new Error('These changes are already in your selected checkout. Undo them there with your own Git tools.');
     }
@@ -1767,10 +1917,10 @@ export class AgentWorkspaceManager {
     if (!workspace.changedFiles.includes(relativePath)) {
       throw new Error('That file is not part of this Agent change, so there is nothing to revert.');
     }
-    const inBase = await this.git(['cat-file', '-e', `${workspace.baseCommit}:${relativePath}`], workspace.path, { timeout: 30_000 })
+    const inBase = await this.git(['cat-file', '-e', `${this.reviewBaseOf(workspace)}:${relativePath}`], workspace.path, { timeout: 30_000 })
       .then(() => true, () => false);
     if (inBase) {
-      await this.git(['checkout', workspace.baseCommit, '--', literalPathspec(relativePath)], workspace.path, { timeout: 60_000 });
+      await this.git(['checkout', this.reviewBaseOf(workspace), '--', literalPathspec(relativePath)], workspace.path, { timeout: 60_000 });
     } else {
       // Files the Agent created have nothing to restore, so they are removed — one regular file, never a
       // directory and never through a symbolic link.
@@ -1802,7 +1952,6 @@ export class AgentWorkspaceManager {
       checks: workspace.checks.map(check => ({ ...check })),
       ...(workspace.sources?.length ? { sources: workspace.sources.map(source => ({ ...source })) } : {}),
       ...(workspace.verificationWarning ? { verificationWarning: workspace.verificationWarning } : {}),
-      ...(workspace.readOnlySnapshot ? { readOnlySnapshot: true } : {}),
       ...(workspace.appliedLocally ? { appliedLocally: true } : {}),
       ...(workspace.error ? { error: workspace.error } : {}),
       ...(workspace.pullRequest ? { pullRequest: workspace.pullRequest } : {}),

@@ -530,11 +530,12 @@ describe('Agent repository isolation', () => {
     expect(result.changedFiles).toEqual([]);
   });
 
-  it('inspects a dirty checkout read-only and never writes into it', async () => {
+  it('mirrors a dirty checkout into the worktree and edits there, never the checkout', async () => {
     await writeFile(join(repositoryPath, 'uncommitted.txt'), 'Keep this user edit out of the Agent branch.');
     const manager = new AgentWorkspaceManager(userDataPath);
     let availableTools: string[] = [];
     let writeResult = '';
+    let readResult = '';
     streamMock.mockImplementation(async (
       _settings: ProviderSettings,
       _key: string,
@@ -544,25 +545,32 @@ describe('Agent repository isolation', () => {
       executeTool: AgentToolExecutor,
     ) => {
       availableTools = tools.map(tool => tool.name);
+      readResult = await executeTool('read_file', { path: 'uncommitted.txt' }, options.signal);
       writeResult = await executeTool('write_file', { path: 'src/edited.ts', content: 'export const edited = true;\n' }, options.signal);
-      options.onText('This checkout has uncommitted edits, so I only inspected it.');
+      options.onText('Edited the isolated workspace that mirrors your local edits.');
       return undefined;
     });
 
     const result = await manager.runTask(await createTaskOptions(manager));
 
-    expect(availableTools).toEqual(['list_files', 'read_file', 'read_files', 'search_files', 'git_status', 'git_log', 'git_diff']);
-    expect(result.readOnlySnapshot).toBe(true);
-    expect(result.changedFiles).toEqual([]);
-    expect(result.diff).toBe('');
-    expect(JSON.parse(writeResult)).toMatchObject({ ok: false });
-    expect(JSON.parse(writeResult).error).toContain('read-only');
+    // Editing tools are available even though the checkout started dirty...
+    expect(availableTools).toContain('write_file');
+    expect(availableTools).toContain('run_project_check');
+    // ...the user's local edit is the workspace baseline the Agent can read...
+    expect(JSON.parse(readResult)).toMatchObject({ ok: true });
+    expect(JSON.parse(readResult).content).toContain('Keep this user edit out of the Agent branch.');
+    // ...and the review diff is only the Agent's own change, with the local edit left out of it.
+    expect(result.changedFiles).toEqual(['src/edited.ts']);
+    expect(result.diff).toContain('src/edited.ts');
+    expect(result.diff).not.toContain('uncommitted.txt');
+    expect(JSON.parse(writeResult)).toMatchObject({ ok: true });
+    // The selected checkout itself is never written to.
     await expect(readFile(join(repositoryPath, 'src', 'edited.ts'), 'utf8')).rejects.toThrow();
     expect(await readFile(join(repositoryPath, 'uncommitted.txt'), 'utf8')).toBe('Keep this user edit out of the Agent branch.');
-    expect(await worktreeEntries()).toEqual([]);
+    expect(await worktreeEntries()).toEqual([result.id]);
   });
 
-  it('keeps a dirty-checkout inspection read-only across follow-up turns', async () => {
+  it('keeps editing a mirrored dirty checkout across follow-up turns, leaving local files intact', async () => {
     await writeFile(join(repositoryPath, 'README.md'), 'Local README edits are present.\n');
     await writeFile(join(repositoryPath, 'local-note.txt'), 'Untracked local work stays safe.');
     const manager = new AgentWorkspaceManager(userDataPath);
@@ -578,8 +586,9 @@ describe('Agent repository isolation', () => {
       availableTools.push(tools.map(tool => tool.name));
       const existing = await executeTool('read_file', { path: 'README.md' }, options.signal);
       expect(JSON.parse(existing)).toMatchObject({ ok: true });
+      expect(JSON.parse(existing).content).toContain('Local README edits are present.');
       await executeTool('write_file', { path: 'README.md', content: 'Updated README edits.\n' }, options.signal);
-      options.onText('Inspected the checkout without changing it.');
+      options.onText('Updated the README in the isolated workspace.');
       return undefined;
     });
     const task = await createTaskOptions(manager);
@@ -592,12 +601,18 @@ describe('Agent repository isolation', () => {
       message: { role: 'user', content: 'Update the README' },
     });
 
-    expect(availableTools).toEqual([['list_files', 'read_file', 'read_files', 'search_files', 'git_status', 'git_log', 'git_diff'], ['list_files', 'read_file', 'read_files', 'search_files', 'git_status', 'git_log', 'git_diff']]);
-    expect(result.readOnlySnapshot).toBe(true);
-    expect(followUp.readOnlySnapshot).toBe(true);
+    // Both turns get the full editing tool set: the dirty checkout is mirrored, not locked read-only.
+    expect(availableTools).toHaveLength(2);
+    for (const tools of availableTools) {
+      expect(tools).toContain('write_file');
+      expect(tools).toContain('delete_file');
+    }
+    expect(result.changedFiles).toEqual(['README.md']);
+    expect(result.diff).toContain('+Updated README edits.');
+    expect(followUp.changedFiles).toEqual(['README.md']);
     expect(await readFile(join(repositoryPath, 'README.md'), 'utf8')).toBe('Local README edits are present.\n');
     expect(await readFile(join(repositoryPath, 'local-note.txt'), 'utf8')).toBe('Untracked local work stays safe.');
-    expect(await worktreeEntries()).toEqual([]);
+    expect(await worktreeEntries()).toEqual([result.id]);
 
     await manager.discard(result.id);
     expect(await readFile(join(repositoryPath, 'README.md'), 'utf8')).toBe('Local README edits are present.\n');
@@ -1133,10 +1148,11 @@ describe('Agent per-file review and git tools', () => {
     expect(JSON.parse(toolResults.logClamped).commits).toContain('Initial commit');
   });
 
-  it('offers the read-only git tools in a dirty-checkout inspection', async () => {
+  it('mirrors untracked local work into the worktree git tools', async () => {
     await writeFile(join(repositoryPath, 'local-work.txt'), 'a local draft\n');
     const manager = new AgentWorkspaceManager(userDataPath);
     let statusResult = '';
+    let readResult = '';
     streamMock.mockImplementation(async (
       _settings: ProviderSettings,
       _key: string,
@@ -1146,17 +1162,22 @@ describe('Agent per-file review and git tools', () => {
       executeTool: AgentToolExecutor,
     ) => {
       statusResult = await executeTool('git_status', {}, options.signal);
+      readResult = await executeTool('read_file', { path: 'local-work.txt' }, options.signal);
       await executeTool('git_log', {}, options.signal);
       await executeTool('git_diff', {}, options.signal);
-      options.onText('Read the checkout state.');
+      options.onText('Read the mirrored checkout state.');
       return undefined;
     });
 
     const result = await manager.runTask(await createTaskOptions(manager));
 
-    expect(result.readOnlySnapshot).toBe(true);
-    expect(JSON.parse(statusResult)).toMatchObject({ ok: true, branch: 'main' });
+    expect(JSON.parse(statusResult)).toMatchObject({ ok: true, branch: result.branch });
+    // The mirrored local file is staged in the worktree index (the snapshot), so it shows in
+    // git_status but is not part of the Agent's reviewed diff.
     expect(JSON.parse(statusResult).status).toContain('local-work.txt');
+    expect(JSON.parse(readResult).content).toContain('a local draft');
+    expect(result.changedFiles).toEqual([]);
+    expect(result.diff).toBe('');
   });
 
   it('reads mergeability and checks back from GitHub, and skips a merge GitHub already finished', async () => {
@@ -1515,6 +1536,7 @@ describe('Agent review hardening (post-implementation review)', () => {
     ) => {
       results.diff = await executeTool('git_diff', {}, options.signal);
       results.status = await executeTool('git_status', {}, options.signal);
+      results.read = await executeTool('read_file', { path: 'src/base.ts' }, options.signal);
       results.pathDiff = await executeTool('git_diff', { path: 'src/base.ts' }, options.signal);
       results.secretDiff = await executeTool('git_diff', { path: '.env' }, options.signal)
         .catch((error: Error) => error.message);
@@ -1522,13 +1544,15 @@ describe('Agent review hardening (post-implementation review)', () => {
       return undefined;
     });
 
-    const result = await manager.runTask(await createTaskOptions(manager));
+    await manager.runTask(await createTaskOptions(manager));
 
-    expect(result.readOnlySnapshot).toBe(true);
-    // The ordinary edit is visible…
-    expect(JSON.parse(results.diff).diff).toContain('src/base.ts');
-    expect(JSON.parse(results.pathDiff).diff).toContain('+export const base = false;');
-    // …while secret contents and even their names stay out of everything the model sees.
+    // The ordinary local edit is mirrored as the workspace baseline the Agent reads…
+    expect(JSON.parse(results.read).content).toContain('export const base = false;');
+    // …so Agent-relative diffs are empty, while git_status shows the staged mirror of that edit…
+    expect(JSON.parse(results.diff).diff).toBe('');
+    expect(JSON.parse(results.pathDiff).diff).toBe('');
+    expect(JSON.parse(results.status).status).toContain('src/base.ts');
+    // …and secret contents and even their names stay out of everything the model sees.
     for (const leaked of ['sk-live-should-never-leave', 'hunter2', 'PRIVATE-KEY-MATERIAL']) {
       expect(results.diff).not.toContain(leaked);
       expect(results.status).not.toContain(leaked);
@@ -1678,12 +1702,54 @@ describe('Agent apply and repository selection hardening (second audit)', () => 
     streamMock.mockImplementation(isolationMock({ path: 'src/new.ts', content: 'export const added = true;\n' }));
     const result = await manager.runTask(await createTaskOptions(manager));
 
-    expect(result.readOnlySnapshot).toBeUndefined();
     const applied = await manager.applyChangesLocally(result.id);
 
     expect(applied.appliedLocally).toBe(true);
     expect(await readFile(join(repositoryPath, 'src', 'new.ts'), 'utf8')).toBe('export const added = true;\n');
     expect(await readFile(join(repositoryPath, 'dist', 'bundle.js'), 'utf8')).toBe('built locally\n');
+  });
+
+  it('applies Agent changes over the local edits the workspace started from, preserving both', async () => {
+    // The user has an uncommitted edit to src/base.ts; the workspace mirrors it, the Agent adds its
+    // own line on top of that mirrored state, and applying must keep both lines.
+    await writeFile(join(repositoryPath, 'src', 'base.ts'), 'export const base = true;\nexport const local = true;\n');
+    const manager = new AgentWorkspaceManager(userDataPath);
+    streamMock.mockImplementation(isolationMock({
+      path: 'src/base.ts',
+      content: 'export const base = true;\nexport const local = true;\nexport const agent = true;\n',
+    }));
+    const result = await manager.runTask(await createTaskOptions(manager));
+
+    expect(result.changedFiles).toEqual(['src/base.ts']);
+    expect(result.diff).toContain('+export const agent = true;');
+    expect(result.diff).not.toContain('+export const local = true;');
+
+    const applied = await manager.applyChangesLocally(result.id);
+    expect(applied.appliedLocally).toBe(true);
+    expect(await readFile(join(repositoryPath, 'src', 'base.ts'), 'utf8'))
+      .toBe('export const base = true;\nexport const local = true;\nexport const agent = true;\n');
+  });
+
+  it('refuses to apply when the checkout changes on top of the mirrored local edits during the task', async () => {
+    await writeFile(join(repositoryPath, 'draft.txt'), 'version 1\n');
+    const manager = new AgentWorkspaceManager(userDataPath);
+    streamMock.mockImplementation(isolationMock({ path: 'src/new.ts', content: 'export const added = true;\n' }));
+    const result = await manager.runTask(await createTaskOptions(manager));
+    await writeFile(join(repositoryPath, 'draft.txt'), 'version 2, edited during the task\n');
+
+    await expect(manager.applyChangesLocally(result.id)).rejects.toThrow('changed since this Agent workspace started');
+  });
+
+  it('blocks publishing when the Agent changes overlap the user\u2019s local edits', async () => {
+    await writeFile(join(repositoryPath, 'src', 'base.ts'), 'export const base = true;\nexport const local = true;\n');
+    const manager = new AgentWorkspaceManager(userDataPath);
+    streamMock.mockImplementation(isolationMock({
+      path: 'src/base.ts',
+      content: 'export const base = true;\nexport const local = true;\nexport const agent = true;\n',
+    }));
+    const result = await manager.runTask(await createTaskOptions(manager));
+
+    await expect(manager.createPullRequest(result.id)).rejects.toThrow('also carry your uncommitted local edits');
   });
 
   it('still refuses to apply over an untracked file the user made during the task', async () => {
