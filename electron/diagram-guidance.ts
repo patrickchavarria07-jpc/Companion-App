@@ -11,7 +11,7 @@ const explicitDrawing = /\b(?:draw|show|include|add|make|create|sketch|graph|vis
  * Explicit visual intent in the latest user turn. Topic words alone ("geometry", "area", "quiz")
  * are not a request to draw, so on-request mode never injects a schema for plain math prose.
  */
-const visualRequest = /\b(?:draw|sketch|plot|graph|visuali[sz]e|illustrate|build)\b|\bmap\s+out\b|\b(?:show|include|add|make|create|give me)\b[\s\S]{0,80}\b(?:diagram|drawing|figure|picture|visual|graph|plot|chart|flowchart|triangle|circle|rectangle|square|polygon|axes|axis)\b|\bwith (?:a |the )?(?:diagram|drawing|graph|plot|figure|illustration)\b|\b(?:diagram|flowchart|graph|plot)\s+of\b/i;
+const visualRequest = /\b(?:draw|sketch|plot|graph|visuali[sz]e|illustrate|build)\b|\bmap\s+out\b|\b(?:show|include|add|make|create|give me)\b[\s\S]{0,80}\b(?:diagram|drawing|figure|picture|visual|graph|plot|chart|flowchart|triangle|circle|rectangle|square|polygon|axes|axis|angles?)\b|\bwith (?:a |the )?(?:diagram|drawing|graph|plot|figure|illustration)\b|\b(?:diagram|flowchart|graph|plot)\s+of\b/i;
 /** Figure-tweaking continuations ("make it bigger") extend an explicit request instead of re-asking. */
 const drawingContinuation = /\b(?:it|that|this|another|one|more)\b|^next$/i;
 
@@ -97,7 +97,11 @@ export function drawingKind(messages: Message[], mode: DiagramMode = defaultDiag
       // follows the established topic, falling back to the flowchart schema when none exists.
       if (index === turns.length - 1) fallbackFlowchart = true;
       else return 'flowchart';
-    } else if (!isFollowUp(text)) return undefined;
+    } else if (/\b(?:acute|obtuse|reflex|straight|right)[ -]?angles?\b|\bangles?\b|\b\d+(?:\.\d+)?\s*(?:°|degrees?)\b/i.test(text)
+      && /\b(?:draw|show|sketch|plot|graph|visuali[sz]e|illustrate|make|create)\b/i.test(text)
+      // Shapes drawn with angle words are shape requests first ("right-angled triangle").
+      && !/\b(?:triangles?|polygons?|quadrilaterals?|rectangles?|squares?|circles?|flow ?charts?|vertices|coordinates?)\b/i.test(text)) return 'geometry';
+    else if (!isFollowUp(text)) return undefined;
   }
   return fallbackFlowchart ? 'flowchart' : undefined;
 }

@@ -130,6 +130,17 @@ describe('diagram gate (on-request mode, the default)', () => {
     expect(Boolean(drawingKind([lesson, assistant('Lesson'), user(text)]))).toBe(false);
   });
 
+  it('guides standalone angle drawings with the geometry schema', () => {
+    expect(drawingKind([user('Draw an acute angle.')])).toBe('geometry');
+    expect(drawingKind([user('draw a 40 degree angle')])).toBe('geometry');
+    expect(drawingKind([user('show a right angle')])).toBe('geometry');
+    expect(drawingKind([user('Sketch an obtuse angle and label it 120 degrees.')])).toBe('geometry');
+    // Angle words inside shape requests stay shape requests.
+    expect(drawingKind([user('Draw a right-angled triangle with legs 3 and 4.')])).toBe('triangle');
+    expect(drawingKind([user('Draw an angle of a triangle.')])).toBe('triangle');
+    expect(withDiagramGuidance(defaultPrompt, [user('Draw an acute angle.')])).toContain('"angles"');
+  });
+
   it('lets follow-ups inherit the format once the user asked to draw', () => {
     const start = [user('Draw a right-angled triangle with legs 3 and 4.'), assistant('Here it is.')];
     expect(Boolean(drawingKind([...start, user('Make it bigger.')]))).toBe(true);

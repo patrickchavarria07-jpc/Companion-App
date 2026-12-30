@@ -7,6 +7,7 @@ export type Geometry = {
   segments?: { from: GeometryPoint; to: GeometryPoint; label?: string; dashed?: boolean; rightAngle?: boolean }[];
   circles?: { center: GeometryPoint; radius: number; label?: string; dashed?: boolean }[];
   points?: { x: number; y: number; label?: string }[];
+  angles?: { vertex: GeometryPoint; from: GeometryPoint; to: GeometryPoint; label?: string }[];
   caption?: string;
 };
 type Result = { value: Geometry; error?: never } | { value?: never; error: string };
@@ -110,7 +111,22 @@ export function parseGeometry(value: unknown): Result {
       out.points.push({ x: coords[0], y: coords[1], ...(text ? { label: text } : {}) });
     }
   }
-  if (!(out.polygons?.length || out.segments?.length || out.circles?.length || out.points?.length)) {
+  if (value.angles !== undefined) {
+    if (!Array.isArray(value.angles) || value.angles.length > 80) return { error: 'Angles must be a list of at most 80 items.' };
+    out.angles = [];
+    for (const a of value.angles) {
+      if (!object(a) || !safeKeys(a)) return { error: 'Angle must be a safe object.' };
+      const vertex = geometryCoordinate(a.vertex), from = geometryCoordinate(a.from), to = geometryCoordinate(a.to);
+      if (!vertex || !from || !to || !different(vertex, from) || !different(vertex, to)) return { error: 'Each angle needs a vertex and two distinct ray endpoints.' };
+      // Collinear rays make a degenerate 0°/180° arc; the angle must be strictly between them.
+      const cross = (from[0] - vertex[0]) * (to[1] - vertex[1]) - (from[1] - vertex[1]) * (to[0] - vertex[0]);
+      if (Math.abs(cross) <= 1e-7 * Math.hypot(from[0] - vertex[0], from[1] - vertex[1]) * Math.hypot(to[0] - vertex[0], to[1] - vertex[1])) return { error: 'Angle rays must not be collinear.' };
+      const text = a.label === undefined ? '' : label(a.label);
+      if (text === undefined) return { error: 'Angle label is invalid.' };
+      out.angles.push({ vertex, from, to, ...(text ? { label: text } : {}) });
+    }
+  }
+  if (!(out.polygons?.length || out.segments?.length || out.circles?.length || out.points?.length || out.angles?.length)) {
     // Accept the common graph-style variant ("nodes" with ids plus "edges" referencing them)
     // only when it is fully specified; anything ambiguous keeps the strict error.
     const converted = nodeEdgePrimitives(value);

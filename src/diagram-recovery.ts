@@ -6,12 +6,12 @@ import { geometryColor } from '../shared/geometry';
 const optionalPaint = z.string().refine(geometryColor);
 const polygonStyles = z.object({ fill: optionalPaint.optional(), stroke: optionalPaint.refine(value => value.trim().toLowerCase() !== 'none').optional() }).passthrough();
 const record = (value: unknown): value is Record<string, unknown> => !!value && typeof value === 'object' && !Array.isArray(value);
-const geometryFields = new Set(['viewport', 'polygons', 'segments', 'circles', 'points', 'caption']);
+const geometryFields = new Set(['viewport', 'polygons', 'segments', 'circles', 'points', 'angles', 'caption']);
 
 function hasGeometryFields(value: Record<string, unknown>): boolean {
   // Points alone can also describe a sampled plot. Require a geometry-specific field.
   return Object.keys(value).every(key => geometryFields.has(key)) && (
-    record(value.viewport) || [value.polygons, value.segments, value.circles].some(items => Array.isArray(items) && items.length > 0)
+    record(value.viewport) || [value.polygons, value.segments, value.circles, value.angles].some(items => Array.isArray(items) && items.length > 0)
   );
 }
 
