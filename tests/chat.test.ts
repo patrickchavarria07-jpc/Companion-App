@@ -166,14 +166,42 @@ describe('prepareChat', () => {
     expect(prepared.request.at(-1)?.content).toContain('What is the meaning of need?');
   });
 
-  it.each([false, true])('still supplies diagram capabilities for geometry lessons (search=%s)', async search => {
+  it.each([false, true])('still supplies diagram capabilities for geometry lessons in automatic mode (search=%s)', async search => {
     const prepared = await prepareChat({
       input: [{ role: 'user', content: 'Make a lesson about the Pythagorean theorem.' }],
       attachments: [], systemPrompt: defaultPrompt, search, signal: new AbortController().signal,
+      diagramMode: 'auto',
       runSearch: async () => [],
     });
     expect(prepared.systemPrompt).toContain(diagramInstructions);
     expect(prepared.systemPrompt).toContain('separate diagram per relevant question');
+  });
+
+  it.each([false, true])('with the default on-request mode, only an explicit draw request primes diagrams (search=%s)', async search => {
+    const lesson = await prepareChat({
+      input: [{ role: 'user', content: 'Make a lesson about the Pythagorean theorem.' }],
+      attachments: [], systemPrompt: defaultPrompt, search, signal: new AbortController().signal,
+      runSearch: async () => [],
+    });
+    expect(lesson.systemPrompt).not.toContain(diagramInstructions);
+    const drawn = await prepareChat({
+      input: [{ role: 'user', content: 'Draw a right triangle with legs 3 and 4.' }],
+      attachments: [], systemPrompt: defaultPrompt, search, signal: new AbortController().signal,
+      runSearch: async () => [],
+    });
+    expect(drawn.systemPrompt).toContain(diagramInstructions);
+    expect(drawn.systemPrompt).toContain('separate diagram per relevant question');
+  });
+
+  it.each([false, true])('with diagrams off, even an explicit draw request stays plain text (search=%s)', async search => {
+    const prepared = await prepareChat({
+      input: [{ role: 'user', content: 'Draw a right triangle with legs 3 and 4.' }],
+      attachments: [], systemPrompt: defaultPrompt, search, signal: new AbortController().signal,
+      diagramMode: 'off',
+      runSearch: async () => [],
+    });
+    expect(prepared.systemPrompt).not.toContain(diagramInstructions);
+    expect(prepared.systemPrompt).not.toContain('agila-diagram');
   });
 
   it('ignores unsolicited assistant geometry when preparing the next vocabulary follow-up', async () => {

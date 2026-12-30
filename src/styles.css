@@ -670,6 +670,7 @@ textarea { resize: vertical; }
 .settings-scroll { flex: 1; min-height: 0; overflow: auto; }
 .settings-panel { display: grid; gap: 10px; align-content: start; }
 .settings-panel > .theme-settings, .settings-panel > .reveal-settings { margin: 0; }
+.diagram-options { grid-template-columns: 1fr; }
 .settings label { display: grid; gap: 4px; font-size: 12px; }
 .settings label.check { display: flex; align-items: center; }
 /* Same chevron as the Model dropdown toggle and composer model pill (inline SVGs), so every

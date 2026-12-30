@@ -2,9 +2,9 @@ import { app, safeStorage } from 'electron';
 import { mkdir, readFile, rename, rm, writeFile } from 'node:fs/promises';
 import { dirname, join } from 'node:path';
 import {
-  composeSystemPrompt, defaultMotionMode, defaultPrompt, defaultRevealSpeed, envKeyName, isMotionMode,
-  isRevealSpeed, models, promptLimits, providerNames, providers, usesApiKey,
-  type KeySource, type MotionMode, type Provider, type RevealSpeed, type SavedPrompt, type Settings,
+  composeSystemPrompt, defaultDiagramMode, defaultMotionMode, defaultPrompt, defaultRevealSpeed, envKeyName,
+  isDiagramMode, isMotionMode, isRevealSpeed, models, promptLimits, providerNames, providers, usesApiKey,
+  type DiagramMode, type KeySource, type MotionMode, type Provider, type RevealSpeed, type SavedPrompt, type Settings,
 } from '../shared/protocol';
 import { defaultTheme, isTheme, type Theme } from '../shared/themes';
 import { customEndpoint, ollamaBaseUrl } from './provider';
@@ -17,6 +17,8 @@ type Config = {
   revealSpeed: RevealSpeed;
   /** Whether the reveal animates, or follows the OS reduce-motion setting. */
   motion: MotionMode;
+  /** When Agila adds drawing guidance and renders diagrams. */
+  diagramMode: DiagramMode;
   provider: Provider;
   profiles: Partial<Record<Provider, Profile>>;
   /** Saved prompts, shared by all providers. */
@@ -32,6 +34,7 @@ const defaults = (): Config => ({
   theme: defaultTheme,
   revealSpeed: defaultRevealSpeed,
   motion: defaultMotionMode,
+  diagramMode: defaultDiagramMode,
   provider: 'gemini',
   profiles: {},
   prompts: [],
@@ -120,6 +123,8 @@ export function parseConfig(value: unknown): Config | undefined {
     revealSpeed: isRevealSpeed(value.revealSpeed) ? value.revealSpeed : defaultRevealSpeed,
     // Settings saved before this existed animate: the text speed is an explicit in-app choice.
     motion: isMotionMode(value.motion) ? value.motion : defaultMotionMode,
+    // Existing profiles get the quieter on-request default rather than unsolicited figures.
+    diagramMode: isDiagramMode(value.diagramMode) ? value.diagramMode : defaultDiagramMode,
     provider: isProvider(value.provider) ? value.provider : 'gemini', profiles: {}, prompts: [],
   };
   const profiles = isRecord(value.profiles) ? value.profiles : {};
@@ -228,6 +233,7 @@ function formatSettings(config: Config, requested?: Provider): Settings {
     theme: config.theme,
     revealSpeed: config.revealSpeed,
     motion: config.motion,
+    diagramMode: config.diagramMode,
     provider,
     model: profile?.model ?? models[provider],
     prompts: config.prompts.map(prompt => ({ ...prompt })),
@@ -249,7 +255,7 @@ export function saveSettings(input: unknown): Promise<Settings> {
   return withLock(async () => {
     if (!isRecord(input)) throw new Error('Enter a valid provider, model, system prompt, and API key.');
     const {
-      provider, model, prompts, activePromptId, apiKey, clearKey, theme, revealSpeed, motion,
+      provider, model, prompts, activePromptId, apiKey, clearKey, theme, revealSpeed, motion, diagramMode,
       tavilyApiKey = '', clearTavilyKey = false, ollamaHost, customBaseUrl, dismissReset = false,
     } = input;
     if (!isProvider(provider) || typeof model !== 'string' || !model.trim() || model.length > 200 ||
@@ -263,6 +269,7 @@ export function saveSettings(input: unknown): Promise<Settings> {
     if (theme !== undefined && !isTheme(theme)) throw new Error('Choose a valid theme.');
     if (revealSpeed !== undefined && !isRevealSpeed(revealSpeed)) throw new Error('Choose a valid text speed.');
     if (motion !== undefined && !isMotionMode(motion)) throw new Error('Choose a valid text motion option.');
+    if (diagramMode !== undefined && !isDiagramMode(diagramMode)) throw new Error('Choose a valid diagram option.');
     let nextPrompts: SavedPrompt[] | undefined;
     if (prompts !== undefined) {
       if (!Array.isArray(prompts) || prompts.length > promptLimits.count) throw invalidPrompts();
@@ -292,6 +299,7 @@ export function saveSettings(input: unknown): Promise<Settings> {
     if (theme !== undefined) config.theme = theme;
     if (revealSpeed !== undefined) config.revealSpeed = revealSpeed;
     if (motion !== undefined) config.motion = motion;
+    if (diagramMode !== undefined) config.diagramMode = diagramMode;
     config.provider = provider;
     config.profiles[provider] = { model: model.trim(), key };
     if (nextPrompts) config.prompts = nextPrompts;

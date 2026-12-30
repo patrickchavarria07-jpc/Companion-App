@@ -212,8 +212,8 @@ describe('selective drawing capabilities', () => {
     ['Make a flowchart of the water cycle.', 'flowchart'], ['Draw a diagram of photosynthesis.', 'flowchart'],
     ['Draw a diagram of this short story.', 'flowchart'],
   ] as const)('selects only the requested format for %s', (request, kind) => {
-    expect(drawingKind([turn(request)])).toBe(kind);
-    const prompt = withDiagramGuidance(defaultPrompt, [turn(request)]);
+    expect(drawingKind([turn(request)], 'auto')).toBe(kind);
+    const prompt = withDiagramGuidance(defaultPrompt, [turn(request)], 'auto');
     expect(prompt).toContain(drawingInstructions(kind));
     expect(prompt).not.toContain('agila-triangle');
     for (const other of ['triangle', 'circle', 'rectangle', 'plot', 'flowchart'] as DiagramKind[]) {
@@ -234,7 +234,9 @@ describe('selective drawing capabilities', () => {
   it('inherits the current user-established type, never assistant suggestions or stale topics', () => {
     const circle = [turn('Teach me the area of a circle.')];
     expect(drawingKind([...circle, turn('Show a diagram.')])).toBe('circle');
-    expect(drawingKind([...circle, turn('Give me 3 quiz questions.')])).toBe('circle');
+    expect(drawingKind([...circle, turn('Give me 3 quiz questions.')], 'auto')).toBe('circle');
+    // In the default on-request mode the same follow-up is prose, not a drawing request.
+    expect(drawingKind([...circle, turn('Give me 3 quiz questions.')])).toBeUndefined();
     expect(drawingKind([...circle, turn('Define need.'), turn('Show a diagram.')])).toBeUndefined();
     expect(drawingKind([turn('Hello'), { role: 'assistant', content: 'Let us plot y=x' }, turn('Show a diagram.')])).toBeUndefined();
     expect(drawingKind([...circle, turn('Make a flowchart of a recipe.'), turn('One more example.')])).toBe('flowchart');

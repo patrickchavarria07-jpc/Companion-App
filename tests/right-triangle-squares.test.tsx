@@ -17,7 +17,9 @@ describe('right triangle with external squares', () => {
     expect(drawingKind([user(question)])).toBe('right-triangle-squares');
     expect(withDiagramGuidance(defaultPrompt, [user(question)])).toContain(drawingInstructions('right-triangle-squares'));
     expect(drawingKind([user(question + ' No diagrams.')])).toBeUndefined();
-    expect(drawingKind([user('Explain the Pythagorean theorem and the square root.')])).toBe('triangle');
+    // A topical mention without a draw request still selects the format in automatic mode.
+    expect(drawingKind([user('Explain the Pythagorean theorem and the square root.')], 'auto')).toBe('triangle');
+    expect(drawingKind([user('Explain the Pythagorean theorem and the square root.')])).toBeUndefined();
   });
 
   it('draws three true squares, each sharing its side with the triangle', () => {
