@@ -43,6 +43,27 @@ describe('readable flowchart layout', () => {
     expect(flowchartHeight(diagram)).toBeGreaterThan(Number(boxes[7][2]) + 46);
   });
 
+  it('keeps empty swimlanes finite and visible', () => {
+    const diagram: Flow = {
+      type: 'flowchart',
+      nodes: [{ id: 'a', label: 'Start', lane: 'occupied' }],
+      edges: [],
+      lanes: [{ id: 'empty', label: 'Empty lane' }, { id: 'occupied', label: 'Occupied lane' }],
+    };
+    const layout = flowchartLayout(diagram);
+    expect(layout.lanes).toHaveLength(2);
+    for (const lane of layout.lanes) {
+      for (const value of [lane.x, lane.y, lane.width, lane.height]) expect(Number.isFinite(value)).toBe(true);
+      expect(lane.width).toBeGreaterThan(0);
+      expect(lane.height).toBeGreaterThan(0);
+    }
+    expect(Number.isFinite(layout.width)).toBe(true);
+    expect(Number.isFinite(layout.height)).toBe(true);
+    const html = render(diagram);
+    expect(html).toContain('flow-lane');
+    expect(html).not.toMatch(/NaN|Infinity/);
+  });
+
   it('wraps long process and decision labels without losing words or shrinking text', () => {
     const long = 'Chloroplasts capture energy and transform molecules into sugars for the plant to use';
     const decision = 'Has the customer provided the required verification details before the account is unlocked';

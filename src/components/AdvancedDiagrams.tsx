@@ -1,7 +1,7 @@
 import type { Drawing } from '../../shared/drawing';
 import { fitLabel } from '../diagram-labels';
 import { flowLabelLines, structuredLayout } from './drawing-layout';
-import { sequenceHeight, sequenceWidth } from './advanced-layout';
+import { fitNetFaces, prismNetFaces, sequenceHeight, serialiseNet, sequenceWidth } from './advanced-layout';
 
 type Structured = Extract<Drawing, { type: 'mind-map' | 'state-machine' }>;
 type Sequence = Extract<Drawing, { type: 'sequence-diagram' }>;
@@ -180,28 +180,39 @@ function ProjectedSolid({ diagram }: { diagram: Solid }) {
 }
 
 function Net({ diagram }: { diagram: Solid }) {
-  if (diagram.sides !== undefined && (diagram.shape === 'prism' || diagram.shape === 'pyramid')) {
+  if (diagram.shape === 'prism') {
+    const faces = prismNetFaces(diagram), fitted = fitNetFaces(faces);
+    const polygons = faces.map((face, index) => {
+      const points = face.map(fitted.point);
+      if (diagram.sides === undefined) {
+        const xs = points.map(point => point.x), ys = points.map(point => point.y);
+        const x = Math.min(...xs), y = Math.min(...ys);
+        return <rect key={index} className="solid-face" x={x} y={y} width={Math.max(...xs) - x} height={Math.max(...ys) - y} />;
+      }
+      return <polygon key={index} className="solid-face" points={serialiseNet(points)} />;
+    });
+    return <g className="solid-net" data-net-scale={fitted.scale.toFixed(4)}>
+      {polygons}
+      <text className="solid-label" x="240" y="316" textAnchor="middle">{diagram.sides ? `${diagram.sides}-sided ` : ''}prism net</text><SolidLabel diagram={diagram} y={340} />
+    </g>;
+  }
+  if (diagram.sides !== undefined && diagram.shape === 'pyramid') {
     const sides = diagram.sides, center = { x: 220, y: 155 }, radius = 48;
     const base = Array.from({ length: sides }, (_, index) => {
       const angle = -Math.PI / 2 + index * 2 * Math.PI / sides;
       return { x: center.x + radius * Math.cos(angle), y: center.y + radius * Math.sin(angle) };
     });
-    const serialise = (items: { x: number; y: number }[]) => items.map(point => `${point.x},${point.y}`).join(' ');
     const faces = base.map((point, index) => {
       const next = base[(index + 1) % sides], midpoint = { x: (point.x + next.x) / 2, y: (point.y + next.y) / 2 };
       const length = Math.hypot(midpoint.x - center.x, midpoint.y - center.y) || 1;
       const normal = { x: (midpoint.x - center.x) / length, y: (midpoint.y - center.y) / length };
-      if (diagram.shape === 'pyramid') {
-        const height = Math.min(90, 35 + (diagram.height ?? 6) * 5), apex = { x: midpoint.x + normal.x * height, y: midpoint.y + normal.y * height };
-        return <polygon key={index} className="solid-face" points={serialise([point, next, apex])} />;
-      }
-      const depth = Math.min(48, 20 + (diagram.depth ?? 3) * 5), a = { x: point.x + normal.x * depth, y: point.y + normal.y * depth }, b = { x: next.x + normal.x * depth, y: next.y + normal.y * depth };
-      return <polygon key={index} className="solid-face" points={serialise([point, next, b, a])} />;
+      const height = Math.min(90, 35 + (diagram.height ?? 6) * 5);
+      const apex = { x: midpoint.x + normal.x * height, y: midpoint.y + normal.y * height };
+      return <polygon key={index} className="solid-face" points={serialiseNet([point, next, apex])} />;
     });
     return <g className="solid-net">
-      {faces}<polygon className="solid-face" points={serialise(base)} />
-      {diagram.shape === 'prism' && <polygon className="solid-face" points={serialise(base.map(point => ({ x: 385 + (point.x - center.x) * 0.45, y: 85 + (point.y - center.y) * 0.45 })))} />}
-      <text className="solid-label" x="240" y="316" textAnchor="middle">{sides}-sided {diagram.shape} net</text><SolidLabel diagram={diagram} y={340} />
+      {faces}<polygon className="solid-face" points={serialiseNet(base)} />
+      <text className="solid-label" x="240" y="316" textAnchor="middle">{sides}-sided pyramid net</text><SolidLabel diagram={diagram} y={340} />
     </g>;
   }
   if (diagram.shape === 'sphere') return <g className="solid-net"><circle className="solid-face" cx="240" cy="165" r="90" /><ellipse className="solid-hidden" cx="240" cy="165" rx="90" ry="28" /><text className="solid-label" x="240" y="290" textAnchor="middle">Sphere · no planar net</text><SolidLabel diagram={diagram} y={316} /></g>;
@@ -211,26 +222,14 @@ function Net({ diagram }: { diagram: Solid }) {
     const a = point(-angle / 2), b = point(angle / 2);
     return <g className="solid-net"><path className="solid-face" d={`M 220 220 L ${a.x} ${a.y} A ${radius} ${radius} 0 ${angle > Math.PI ? 1 : 0} 1 ${b.x} ${b.y} Z`} /><circle className="solid-face" cx="385" cy="100" r={Math.max(22, Math.min(50, (diagram.radius ?? 3) * 8))} /><text className="solid-label" x="240" y="316" textAnchor="middle">Cone net</text><SolidLabel diagram={diagram} y={340} /></g>;
   }
-  if (diagram.shape === 'pyramid') {
-    const size = 76, x = 202, y = 154;
-    return <g className="solid-net">
-      <rect className="solid-face" x={x} y={y} width={size} height={size} />
-      <polygon className="solid-face" points={`${x},${y} ${x + size},${y} ${x + size / 2},${y - 82}`} />
-      <polygon className="solid-face" points={`${x},${y + size} ${x + size},${y + size} ${x + size / 2},${y + size + 82}`} />
-      <polygon className="solid-face" points={`${x},${y} ${x},${y + size} ${x - 82},${y + size / 2}`} />
-      <polygon className="solid-face" points={`${x + size},${y} ${x + size},${y + size} ${x + size + 82},${y + size / 2}`} />
-      <text className="solid-label" x="240" y="316" textAnchor="middle">Pyramid net</text><SolidLabel diagram={diagram} y={340} />
-    </g>;
-  }
-  const width = diagram.width ?? 4, height = diagram.height ?? 6, depth = diagram.depth ?? 3;
-  const scale = Math.min(18, 260 / (width + 2 * depth), 220 / (height + 2 * depth));
-  const w = width * scale, h = height * scale, d = depth * scale;
-  const x = 240 - w / 2, y = 150 - h / 2;
+  const size = 76, x = 202, y = 154;
   return <g className="solid-net">
-    <rect className="solid-face" x={x} y={y} width={w} height={h} />
-    <rect className="solid-face" x={x - d} y={y} width={d} height={h} /><rect className="solid-face" x={x + w} y={y} width={d} height={h} />
-    <rect className="solid-face" x={x} y={y - d} width={w} height={d} /><rect className="solid-face" x={x} y={y + h} width={w} height={d} />
-    <text className="solid-label" x="240" y="316" textAnchor="middle">Prism net</text><SolidLabel diagram={diagram} y={340} />
+    <rect className="solid-face" x={x} y={y} width={size} height={size} />
+    <polygon className="solid-face" points={`${x},${y} ${x + size},${y} ${x + size / 2},${y - 82}`} />
+    <polygon className="solid-face" points={`${x},${y + size} ${x + size},${y + size} ${x + size / 2},${y + size + 82}`} />
+    <polygon className="solid-face" points={`${x},${y} ${x},${y + size} ${x - 82},${y + size / 2}`} />
+    <polygon className="solid-face" points={`${x + size},${y} ${x + size},${y + size} ${x + size + 82},${y + size / 2}`} />
+    <text className="solid-label" x="240" y="316" textAnchor="middle">Pyramid net</text><SolidLabel diagram={diagram} y={340} />
   </g>;
 }
 

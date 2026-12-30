@@ -64,6 +64,8 @@ should be able to draw, and what is still missing. Based on the code in `shared/
 | 23 | `solid` | Projected prism, pyramid, cone, or sphere; polygonal variants, nets, and schematic section planes | Positive bounded dimensions, optional 3–8 sides, net/solid view and section plane | 3D solid / prism / pyramid / cone / sphere request |
 | legacy | `agila-triangle` | Original label-only right-triangle schematic (kept for saved chats) | `a`, `b`, `c`, `caption` plain strings ≤16 | Deprecated; not emitted by current guidance |
 
+`inscribed-square` is directional: it means a square inside a circle. A circle inside a square is routed as one `geometry` figure containing both shapes, rather than separate `circle` and `rectangle` figures.
+
 **Also covered by recovery, not a format of its own:** a valid diagram inside a plain `json` fence
 for an explicit visual request; a `y = …` curve reconstructed from the user's request when the model
 returned only geometry points; coordinate-circle correction from the request; solved hypotenuse when
