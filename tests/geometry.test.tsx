@@ -145,3 +145,61 @@ describe('multiline geometry labels', () => {
     expect(parseDrawing(JSON.stringify(input))).toEqual({ type: 'geometry', polygons: [{ vertices: [[0, 0], [1, 0], [0, 1]] }], segments: [{ from: [0, 0], to: [1, 0] }], circles: [{ center: [0, 0], radius: 1 }], points: [{ x: 0, y: 0 }] });
   });
 });
+
+describe('graph-style node/edge geometry variant', () => {
+  // The exact shape a model produced for "can you make a simple diagram" after a right-triangle
+  // lesson: nodes with ids, edges referencing them, and an unknown extra field.
+  const reported = {
+    type: 'geometry',
+    direction: 'right',
+    caption: 'A right triangle with legs a and b, and hypotenuse c.',
+    nodes: [{ id: 'A', x: 0, y: 0, label: 'A' }, { id: 'B', x: 4, y: 0, label: 'B' }, { id: 'C', x: 0, y: 3, label: 'C' }],
+    edges: [{ from: 'A', to: 'B', label: 'b = 4' }, { from: 'A', to: 'C', label: 'a = 3' }, { from: 'B', to: 'C', label: 'c = ?' }],
+  };
+
+  it('converts the fully specified node/edge shape into segments and points', () => {
+    const data = parseDrawing(JSON.stringify(reported));
+    expect(data?.type).toBe('geometry');
+    if (data?.type !== 'geometry') throw new Error('geometry missing');
+    expect(data.segments).toEqual([
+      { from: [0, 0], to: [4, 0], label: 'b = 4' },
+      { from: [0, 0], to: [0, 3], label: 'a = 3' },
+      { from: [4, 0], to: [0, 3], label: 'c = ?' },
+    ]);
+    expect(data.points).toEqual([{ x: 0, y: 0, label: 'A' }, { x: 4, y: 0, label: 'B' }, { x: 0, y: 3, label: 'C' }]);
+  });
+
+  it('renders the converted triangle with its labels and a conversion notice', () => {
+    const html = renderToStaticMarkup(<Markdown text={block(reported)} drawingRequest="can you make a simple diagram" />);
+    expect(html).toContain('<svg');
+    expect(html).not.toContain('Could not draw');
+    expect(html).toContain('>b = 4</text>');
+    expect(html).toContain('>A</text>');
+    expect(html).toContain('Node-and-edge diagram data was converted to points and segments');
+  });
+
+  it('falls back to the node id when a node has no label, and accepts direct coordinates on edges', () => {
+    const data = parseDrawing(JSON.stringify({
+      type: 'geometry',
+      nodes: [{ id: 'A', x: 0, y: 0 }, { id: 'B', x: 2, y: 0 }],
+      edges: [{ from: 'A', to: [2, 2], dashed: true }],
+    }));
+    expect(data).toEqual({ type: 'geometry', segments: [{ from: [0, 0], to: [2, 2], dashed: true }], points: [{ x: 0, y: 0, label: 'A' }, { x: 2, y: 0, label: 'B' }] });
+  });
+
+  it('keeps the strict error for anything not fully specified', () => {
+    const invalid = [
+      { type: 'geometry', nodes: [{ id: 'A', x: 0, y: 0 }], edges: [{ from: 'A', to: 'Z' }] },
+      { type: 'geometry', nodes: [{ id: 'A', x: 0, y: 'wide' }] },
+      { type: 'geometry', nodes: [{ id: 'A', x: 0, y: 0 }, { id: 'A', x: 1, y: 1 }] },
+      { type: 'geometry', nodes: [{ id: 'A', x: 0, y: 0 }], edges: [{ from: 'A', to: 'A' }] },
+      { type: 'geometry', nodes: [{ id: 'A', x: 0, y: 0, label: '<script>' }] },
+      { type: 'geometry', nodes: 'A', edges: [] },
+      { type: 'geometry', edges: [{ from: 'A', to: 'B' }] },
+      { type: 'geometry', nodes: Array.from({ length: 101 }, (_, i) => ({ id: `n${i}`, x: i, y: i })) },
+    ];
+    for (const value of invalid) expect(parseDrawing(JSON.stringify(value))).toBeUndefined();
+    // Existing primitives are unaffected: unknown extra fields are ignored there as before.
+    expect(parseDrawing(JSON.stringify({ type: 'geometry', points: [{ x: 0, y: 0 }], nodes: [{ id: 'A', x: 9, y: 9 }] }))).toEqual({ type: 'geometry', points: [{ x: 0, y: 0 }] });
+  });
+});

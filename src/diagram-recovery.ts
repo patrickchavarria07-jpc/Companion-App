@@ -15,6 +15,19 @@ function hasGeometryFields(value: Record<string, unknown>): boolean {
   );
 }
 
+/**
+ * The graph-style node/edge geometry variant parses only after conversion to points and segments;
+ * when it was used, say so instead of silently redrawing the model's data.
+ */
+function nodeEdgeNotice(source: string, drawing: Drawing): string[] {
+  if (drawing.type !== 'geometry' || !(source.includes('"nodes"') || source.includes('"edges"'))) return [];
+  let value: unknown;
+  try { value = JSON.parse(source); } catch { return []; }
+  return record(value) && value.type === 'geometry' && (Array.isArray(value.nodes) || Array.isArray(value.edges))
+    ? ['Node-and-edge diagram data was converted to points and segments; check the drawn labels.']
+    : [];
+}
+
 /** Reject truncated object/array/string structures; recovery may fix syntax, not invent contents. */
 function structurallyComplete(source: string): boolean {
   const text = source.trim();
@@ -38,7 +51,7 @@ function structurallyComplete(source: string): boolean {
 /** Strict parse first. Recover only a completed fence, then validate the result as usual. */
 export function recoverDrawing(source: string): { drawing?: Drawing; notices: string[] } {
   const strict = parseDrawing(source);
-  if (strict) return { drawing: strict, notices: [] };
+  if (strict) return { drawing: strict, notices: nodeEdgeNotice(source, strict) };
   if (source.length > drawingLimit || !structurallyComplete(source)) return { notices: [] };
   let value: unknown, repaired = false;
   try { value = JSON.parse(source); }

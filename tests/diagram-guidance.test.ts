@@ -144,6 +144,21 @@ describe('diagram gate (on-request mode, the default)', () => {
     expect(Boolean(drawingKind([lesson, assistant('Lesson'), user('Make it bigger.')]))).toBe(false);
   });
 
+  it('lets a generic diagram request follow the established topic', () => {
+    expect(drawingKind([lesson, assistant('Lesson'), user('can you make a simple diagram')])).toBe('triangle');
+    expect(drawingKind([user('Explain the area of a circle.'), assistant('Circles'), user('Draw a simple diagram, please.')])).toBe('circle');
+    // An unrelated topic in between still breaks the inheritance.
+    expect(drawingKind([lesson, assistant('Lesson'), user('What does need mean?'), assistant('Need means require.'), user('can you make a simple diagram')])).toBeUndefined();
+  });
+
+  it('falls back to flowchart guidance when a generic diagram request has no established topic', () => {
+    expect(drawingKind([user('can you make a simple diagram')])).toBe('flowchart');
+    expect(withDiagramGuidance(defaultPrompt, [user('can you make a simple diagram')])).toContain('"type":"flowchart"');
+    // Naming a subject always stays a flowchart, even when another topic was established.
+    expect(drawingKind([lesson, assistant('Lesson'), user('Draw a diagram of photosynthesis.')])).toBe('flowchart');
+    expect(drawingKind([user('Make a diagram showing the water cycle.')])).toBe('flowchart');
+  });
+
   it.each<DiagramMode>(['off', 'request', 'auto'])('honors the current opt-out in every mode: %s', mode => {
     expect(Boolean(drawingKind([user('Draw a right triangle, but no diagram.')], mode))).toBe(false);
     expect(Boolean(drawingKind([user('Explain right triangles without diagrams.')], mode))).toBe(false);
