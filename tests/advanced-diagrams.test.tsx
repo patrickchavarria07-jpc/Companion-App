@@ -1,9 +1,11 @@
 import { renderToStaticMarkup } from 'react-dom/server';
 import { describe, expect, it } from 'vitest';
 import { Markdown } from '../src/Markdown';
-import { parseDrawing } from '../shared/drawing';
+import { parseDrawing, type Drawing } from '../shared/drawing';
 import { defaultPrompt, type Message } from '../shared/protocol';
 import { drawingKinds, withDiagramGuidance } from '../electron/diagram-guidance';
+import { fitNetFaces, prismNetFaces } from '../src/components/advanced-layout';
+import { flowLabelLines, structuredLayout } from '../src/components/drawing-layout';
 
 const block = (value: unknown) => '```agila-diagram\n' + JSON.stringify(value) + '\n```';
 const render = (value: unknown) => renderToStaticMarkup(<Markdown text={block(value)} />);
@@ -62,6 +64,90 @@ describe('richer declarative diagrams', () => {
     expect(projected).toContain('solid-prism');
     expect(projected).toContain('solid-section');
     expect(projected).toContain('Hex prism');
+  });
+
+  it('renders complete rectangular nets and connected congruent polygonal prism nets', () => {
+    const rectangular: Extract<Drawing, { type: 'solid' }> = { type: 'solid', shape: 'prism', width: 4, height: 6, depth: 3, view: 'net' };
+    const rectangularHtml = render(rectangular);
+    expect(rectangularHtml.match(/<rect class="solid-face"/g)).toHaveLength(6);
+    expect(rectangularHtml).not.toMatch(/NaN|Infinity/);
+
+    for (const sides of [3, 6, 8]) {
+      const diagram: Extract<Drawing, { type: 'solid' }> = { ...rectangular, sides, label: `${sides}-sided prism` };
+      const faces = prismNetFaces(diagram), fitted = fitNetFaces(faces);
+      const projected = faces.map(face => face.map(fitted.point));
+      expect(projected).toHaveLength(sides + 2);
+      expect(projected.flat().every(point => Number.isFinite(point.x) && Number.isFinite(point.y))).toBe(true);
+
+      const pointKey = (point: { x: number; y: number }) => `${point.x.toFixed(6)},${point.y.toFixed(6)}`;
+      const edgeUses = new Map<string, number[]>();
+      projected.forEach((face, index) => face.forEach((point, vertex) => {
+        const next = face[(vertex + 1) % face.length];
+        const edge = [pointKey(point), pointKey(next)].sort().join('|');
+        edgeUses.set(edge, [...edgeUses.get(edge) ?? [], index]);
+      }));
+      const adjacency = projected.map(() => new Set<number>());
+      for (const users of edgeUses.values()) if (users.length === 2) {
+        adjacency[users[0]].add(users[1]);
+        adjacency[users[1]].add(users[0]);
+      }
+      const visited = new Set<number>([0]), queue = [0];
+      while (queue.length) {
+        const index = queue.shift()!;
+        for (const next of adjacency[index]) if (!visited.has(next)) { visited.add(next); queue.push(next); }
+      }
+      expect(visited.size).toBe(projected.length);
+
+      const sideLengths = (face: { x: number; y: number }[]) => face.map((point, index) => {
+        const next = face[(index + 1) % face.length];
+        return Math.hypot(point.x - next.x, point.y - next.y);
+      }).sort((a, b) => a - b);
+      const base = sideLengths(projected[0]), opposite = sideLengths(projected.at(-1)!);
+      base.forEach((length, index) => expect(length).toBeCloseTo(opposite[index], 6));
+
+      const html = render(diagram);
+      expect(html.match(/<polygon class="solid-face"/g)).toHaveLength(sides + 2);
+      expect(html).not.toMatch(/NaN|Infinity/);
+    }
+  });
+
+  it('sizes structured nodes for every wrapped label line', () => {
+    const label = 'word '.repeat(48).trim();
+    const diagram: Extract<Drawing, { type: 'mind-map' }> = { type: 'mind-map', nodes: [{ id: 'root', label }], edges: [] };
+    const layout = structuredLayout(diagram), node = layout.nodes.find(item => item.node.id === 'root')!;
+    const lines = flowLabelLines({ id: 'root', label });
+    expect(lines.length).toBeGreaterThan(2);
+    expect(node.height).toBeGreaterThanOrEqual(lines.length * 16 + 14);
+    const html = render(diagram);
+    expect(html.match(/<tspan/g)).toHaveLength(lines.length);
+    expect(html).not.toMatch(/NaN|Infinity/);
+  });
+
+  it('describes solid views, dimensions, ARIA, and scale honestly', () => {
+    const accessible = (diagram: Extract<Drawing, { type: 'solid' }>) => {
+      const html = render(diagram);
+      const aria = /<svg[^>]*aria-label="([^"]+)"/.exec(html)?.[1];
+      const title = /<title>([^<]+)<\/title>/.exec(html)?.[1];
+      expect(aria).toBeDefined();
+      expect(title).toBeDefined();
+      expect(aria).toBe(title);
+      return html;
+    };
+    const projected = accessible({ type: 'solid', shape: 'cone', radius: 3, height: 8, label: 'Cone' });
+    expect(projected).toContain('Cone — projected 3D view; radius 3, height 8.');
+    expect(projected).toContain('Schematic projection, not to scale.');
+    expect(projected).not.toContain('section plane');
+    const sectioned = accessible({ type: 'solid', shape: 'cone', radius: 3, height: 8, crossSection: 'vertical', at: 0.4 });
+    expect(sectioned).toContain('vertical schematic section plane at 0.4 of the height');
+    const net = accessible({ type: 'solid', shape: 'prism', width: 4, height: 6, depth: 3, view: 'net' });
+    expect(net).toContain('Rectangular prism — flat net');
+    expect(net).toContain('Uniform scale within the net.');
+    const sphere = accessible({ type: 'solid', shape: 'sphere', radius: 3, view: 'net' });
+    expect(sphere).toContain('Sphere — no planar net');
+    expect(sphere).not.toContain('Sphere — flat net');
+    const custom = accessible({ type: 'solid', shape: 'cone', radius: 3, height: 8, label: 'My solid' });
+    expect(custom).toContain('My solid (cone) — projected 3D view');
+    expect(custom).not.toContain('My solid cone');
   });
 
   it('rejects unsafe labels and invalid references without emitting markup', () => {
@@ -148,6 +234,19 @@ describe('mixed-family guidance', () => {
     expect(circleAndRectangle).toHaveLength(2);
     expect(circleAndRectangle).toEqual(expect.arrayContaining(['coordinate-circle', 'rectangle']));
     expect(circleAndRectangle).not.toContain('geometry');
+  });
+
+  it('keeps circle-inside-square as one construction in mixed requests', () => {
+    expect(drawingKinds(user('Draw a circle inscribed in a square.'))).toEqual(['geometry']);
+    expect(drawingKinds(user('Draw a circle centered at the origin inscribed in a square.'))).toEqual(['geometry']);
+    expect(drawingKinds(user('Draw a coordinate circle inscribed in a square.'))).toEqual(['geometry']);
+    const mixed = user('Draw a circle inscribed in a square and a bar chart.');
+    expect(drawingKinds(mixed)).toEqual(['bar-chart', 'geometry']);
+    expect(withDiagramGuidance(defaultPrompt, mixed)).toContain('one geometry object containing both a square polygon and a circle');
+    expect(drawingKinds(user('Draw a circle inscribed in a square and then a rectangle.'))).toEqual(['geometry', 'rectangle']);
+    // Independent shapes remain separate, and the established reverse construction is unchanged.
+    expect(drawingKinds(user('Draw a circle and a square.'))).toEqual(['circle', 'rectangle']);
+    expect(drawingKinds(user('Draw a square inscribed in a circle.'))).toEqual(['inscribed-square']);
   });
 
   it('preserves several different diagram fences in one Markdown answer', () => {

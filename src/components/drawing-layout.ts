@@ -58,7 +58,11 @@ export function flowchartLayout(diagram: Flow) {
   const width = horizontal ? Math.min(flowNode.width, (400 - 72 * (diagram.nodes.length - 1)) / diagram.nodes.length) : flowNode.width;
   diagram.nodes.forEach(node => graph.setNode(node.id, { width, height: flowNodeHeight(node) }));
   const laneKeys = new Map((diagram.lanes ?? []).map(lane => [lane.id, `lane:${lane.id}`] as const));
-  for (const lane of diagram.lanes ?? []) graph.setNode(laneKeys.get(lane.id)!, { isCluster: true });
+  // Dagre leaves empty compound clusters without dimensions. Give every declared lane a real
+  // minimum box so an empty swimlane still has finite, visible geometry and affects the canvas.
+  for (const lane of diagram.lanes ?? []) graph.setNode(laneKeys.get(lane.id)!, {
+    isCluster: true, width: flowNode.width + 48, height: flowNode.height + 48,
+  });
   diagram.nodes.forEach(node => {
     if (node.lane) graph.setParent(node.id, laneKeys.get(node.lane)!);
   });
@@ -88,14 +92,25 @@ export function flowchartLayout(diagram: Flow) {
     adjust(edge.to, points.length - 1, points.length - 2);
     return { edge, points, labelX: item.x === undefined ? undefined : item.x + offsetX, labelY: item.y === undefined ? undefined : item.y + offsetY };
   });
-  const lanes = (diagram.lanes ?? []).map(lane => {
+  const lanes = (diagram.lanes ?? []).map((lane, index) => {
     const box = graph.node(laneKeys.get(lane.id)!);
-    return { lane, x: box.x + offsetX, y: box.y + offsetY, width: box.width, height: box.height };
+    // Keep a defensive finite fallback for Dagre versions that omit empty-cluster metrics.
+    const width = Number.isFinite(box?.width) && box.width > 0 ? box.width : flowNode.width + 48;
+    const height = Number.isFinite(box?.height) && box.height > 0 ? box.height : flowNode.height + 48;
+    const x = Number.isFinite(box?.x) ? box.x : 40 + width / 2 + index * (width + 24);
+    const y = Number.isFinite(box?.y) ? box.y : 40 + height / 2;
+    return { lane, x: x + offsetX, y: y + offsetY, width, height };
   });
   return { width: canvasWidth, height: canvasHeight, nodes, edges, lanes };
 }
 
 type Structured = Extract<Drawing, { type: 'mind-map' | 'state-machine' }>;
+
+/** Reserve enough vertical room for every wrapped line, including long unbroken labels. */
+export function structuredNodeHeight(label: string, final = false): number {
+  const lines = flowLabelLines({ id: 'label', label }).length;
+  return Math.max(final ? 62 : 52, lines * 16 + 14);
+}
 
 /** App-owned hierarchical layout for mind maps/trees and state machines. */
 export function structuredLayout(diagram: Structured) {
@@ -109,7 +124,7 @@ export function structuredLayout(diagram: Structured) {
   const nodes = 'nodes' in diagram ? diagram.nodes : diagram.states;
   nodes.forEach(node => {
     const final = 'kind' in node && (node.kind === 'final' || (diagram.type === 'state-machine' && node.id === diagram.final));
-    graph.setNode(node.id, { width: state ? 190 : 176, height: final ? 62 : 52 });
+    graph.setNode(node.id, { width: state ? 190 : 176, height: structuredNodeHeight(node.label, final) });
   });
   edges.forEach((edge, index) => graph.setEdge(edge.from, edge.to, { width: edge.label ? Math.min(150, edge.label.length * 7 + 12) : 0, height: 18 }, String(index)));
   // A root node is useful even when the supplied edge list is incomplete; do not invent an edge.

@@ -114,7 +114,7 @@ Required `nodes`: 1–24 objects with unique `id` (1–16 letters, digits, under
 
 ### 3D solids
 
-`solid` supports projected `prism`, `pyramid`, `cone`, and `sphere` schematics. Prisms and pyramids require positive `width`, `height`, and `depth`; cones require positive `radius` and `height`; spheres require positive `radius`. Optional `sides` (3–8) produces polygonal prism/pyramid projections and nets. `view:"net"` draws a flat net where meaningful; a sphere explicitly reports that it has no planar net. On a projected solid, `crossSection:"horizontal"` or `"vertical"` with `at` from 0 to 1 adds a schematic section plane (section planes are not applied to flat nets). All geometry is computed by the app; these are explanatory projections, not CAD or exact engineering drawings.
+`solid` supports projected `prism`, `pyramid`, `cone`, and `sphere` schematics. Prisms and pyramids require positive `width`, `height`, and `depth`; cones require positive `radius` and `height`; spheres require positive `radius`. Optional `sides` (3–8) produces polygonal prism/pyramid projections and nets. Prism nets include every lateral face and both congruent bases. `view:"net"` draws a flat net where meaningful; a sphere explicitly reports that it has no planar net. On a projected solid, `crossSection:"horizontal"` or `"vertical"` with `at` from 0 to 1 adds a schematic section plane (section planes are not applied to flat nets). The figure note and SVG accessibility description distinguish uniformly scaled prism nets from schematic nets and projections. All geometry is computed by the app; these are explanatory projections, not CAD or exact engineering drawings.
 
 ## Compatibility and safety
 
@@ -133,7 +133,7 @@ Required `nodes`: 1–24 objects with unique `id` (1–16 letters, digits, under
 
 ## Cartesian geometry
 
-`type: "geometry"` combines polygons, segments, circles, points and standalone angles on the same coordinate plane. Example:
+`type: "geometry"` combines polygons, segments, circles, points and standalone angles on the same coordinate plane. Request routing keeps `inscribed-square` directional: it means a square inside a circle. A circle inside a square instead uses one `geometry` figure containing both shapes, not separate circle and rectangle figures. Example:
 
 ```agila-diagram
 {"type":"geometry","polygons":[{"vertices":[[0,0],[4,0],[0,3]],"fill":"#eeeeee"}],"segments":[{"from":[0,0],"to":[4,0],"rightAngle":true},{"from":[0,0],"to":[0,3]}],"points":[{"x":0,"y":0,"label":"A"}],"angles":[{"vertex":[10,0],"from":[14,0],"to":[13,2]}]}

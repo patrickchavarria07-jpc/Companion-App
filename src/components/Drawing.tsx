@@ -192,7 +192,17 @@ function scaleNote(diagram: Drawing): string {
     case 'mind-map': return 'Hierarchical mind map / tree · app-computed layout';
     case 'state-machine': return 'State machine · initial and final notation · guarded transitions';
     case 'sequence-diagram': return 'UML sequence diagram · lifelines and messages';
-    case 'solid': return diagram.view === 'net' ? 'Flat solid net · app-computed geometry' : 'Projected 3D solid · schematic section plane';
+    case 'solid': {
+      if (diagram.view === 'net') {
+        if (diagram.shape === 'sphere') return 'Sphere · no planar net';
+        if (diagram.shape === 'prism') return 'Flat prism net · uniform scale within net · fitted to canvas';
+        if (diagram.shape === 'pyramid') return 'Flat pyramid net · schematic · not to scale';
+        return 'Flat cone net · schematic · not to scale';
+      }
+      return diagram.crossSection
+        ? 'Projected 3D solid · schematic projection with section plane · not to scale'
+        : 'Projected 3D solid · schematic projection · not to scale';
+    }
   }
 }
 
@@ -256,7 +266,32 @@ function describe(d: Drawing): string {
     case 'mind-map': return `Mind map or tree. Nodes: ${d.nodes.map(node => node.label).join('; ')}.`;
     case 'state-machine': return `State machine. Initial state: ${d.initial}. States: ${d.states.map(state => state.label).join('; ')}. Transitions: ${d.transitions.map(transition => `${transition.from} to ${transition.to}`).join('; ')}.`;
     case 'sequence-diagram': return `UML sequence diagram. Participants: ${d.participants.map(participant => participant.label).join('; ')}. Messages: ${d.messages.map(message => `${message.from} to ${message.to}${message.label ? ': ' + message.label : ''}`).join('; ')}.`;
-    case 'solid': return `${d.label ?? d.shape} ${d.shape}${d.view === 'net' ? ' net' : ' projection'}.`;
+    case 'solid': {
+      const shape = d.shape === 'prism'
+        ? d.sides === undefined ? 'rectangular prism' : `${d.sides}-sided prism`
+        : d.shape === 'pyramid'
+          ? d.sides === undefined ? 'pyramid' : `${d.sides}-sided pyramid`
+          : d.shape;
+      const label = d.label?.trim();
+      const subject = label
+        ? label.toLowerCase().includes(d.shape) ? label : `${label} (${shape})`
+        : shape;
+      const dimensions = d.shape === 'cone'
+        ? `radius ${trim(d.radius ?? 3)}, height ${trim(d.height ?? 6)}`
+        : d.shape === 'sphere'
+          ? `radius ${trim(d.radius ?? 3)}`
+          : `width ${trim(d.width ?? 4)}, height ${trim(d.height ?? 6)}, depth ${trim(d.depth ?? 3)}`;
+      const view = d.view === 'net'
+        ? d.shape === 'sphere' ? 'no planar net' : 'flat net'
+        : 'projected 3D view';
+      const section = d.view !== 'net' && d.crossSection
+        ? ` with a ${d.crossSection} schematic section plane at ${trim(d.at ?? 0.5)} of the height`
+        : '';
+      const scale = d.view === 'net'
+        ? d.shape === 'sphere' ? '' : d.shape === 'prism' ? ' Uniform scale within the net.' : ' Schematic net, not to scale.'
+        : ' Schematic projection, not to scale.';
+      return `${subject.charAt(0).toUpperCase()}${subject.slice(1)} — ${view}; ${dimensions}${section}.${scale}`;
+    }
   }
 }
 
