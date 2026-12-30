@@ -51,6 +51,7 @@ export function drawingKind(messages: Message[], mode: DiagramMode = defaultDiag
     const priorRequest = turns.slice(0, -1).some(turn => visualRequest.test(turn.content));
     if (!priorRequest || !isFollowUp(latestUser) || !drawingContinuation.test(latestUser)) return undefined;
   }
+  let fallbackFlowchart = false;
   for (let index = turns.length - 1, depth = 0; index >= 0 && depth < 8; index--, depth++) {
     const text = turns[index].content.trim();
     if (textOnly.test(text)) return undefined;
@@ -88,10 +89,17 @@ export function drawingKind(messages: Message[], mode: DiagramMode = defaultDiag
     if (geometry && /\b(?:circle|circles)\b/i.test(text)) return 'circle';
     if (geometry && /\b(?:rectangle|rectangles|square|squares)\b/i.test(text) && !/square root/i.test(text)) return 'rectangle';
     if (triangleTopic.test(text) || (geometry && /\btriangles?\b/i.test(text))) return 'triangle';
-    if (explicitDrawing.test(text) && /\bdiagram\b/i.test(text) && !isFollowUp(text)) return 'flowchart';
-    if (!isFollowUp(text)) return undefined;
+    const diagramMention = explicitDrawing.test(text) && /\bdiagram\b/i.test(text) && !isFollowUp(text);
+    if (diagramMention) {
+      // "A diagram of/about/showing X" names its own subject and stays a flowchart.
+      if (/\bdiagram\b[^\n]{0,60}\b(?:of|about|showing|depicting|illustrating|covering)\b/i.test(text)) return 'flowchart';
+      // A generic diagram request on the latest turn ("can you make a simple diagram") first
+      // follows the established topic, falling back to the flowchart schema when none exists.
+      if (index === turns.length - 1) fallbackFlowchart = true;
+      else return 'flowchart';
+    } else if (!isFollowUp(text)) return undefined;
   }
-  return undefined;
+  return fallbackFlowchart ? 'flowchart' : undefined;
 }
 
 /** Deliberately replaced system prompts remain untouched. Additive user instructions stay last. */

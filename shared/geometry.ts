@@ -110,6 +110,61 @@ export function parseGeometry(value: unknown): Result {
       out.points.push({ x: coords[0], y: coords[1], ...(text ? { label: text } : {}) });
     }
   }
-  if (!(out.polygons?.length || out.segments?.length || out.circles?.length || out.points?.length)) return { error: 'Geometry needs at least one drawable primitive.' };
+  if (!(out.polygons?.length || out.segments?.length || out.circles?.length || out.points?.length)) {
+    // Accept the common graph-style variant ("nodes" with ids plus "edges" referencing them)
+    // only when it is fully specified; anything ambiguous keeps the strict error.
+    const converted = nodeEdgePrimitives(value);
+    if (!converted) return { error: 'Geometry needs at least one drawable primitive.' };
+    if (converted.segments) out.segments = converted.segments;
+    if (converted.points) out.points = converted.points;
+  }
   return { value: out };
+}
+
+/**
+ * Converts graph-style geometry — `nodes` with id/x/y and `edges` referencing those ids — into
+ * the supported `points` and `segments`. Every coordinate and label is validated with the same
+ * helpers as the primary format, and an unresolvable or oversized variant is rejected whole
+ * rather than partially drawn.
+ */
+function nodeEdgePrimitives(value: Record<string, unknown>): Pick<Geometry, 'segments' | 'points'> | undefined {
+  if (value.nodes === undefined && value.edges === undefined) return undefined;
+  if (value.nodes !== undefined && (!Array.isArray(value.nodes) || value.nodes.length > 100)) return undefined;
+  if (value.edges !== undefined && (!Array.isArray(value.edges) || value.edges.length > 80)) return undefined;
+  const points: NonNullable<Geometry['points']> = [];
+  const ids = new Map<string, GeometryPoint>();
+  for (const node of (value.nodes as unknown[]) ?? []) {
+    if (!object(node) || !safeKeys(node)) return undefined;
+    const coords = geometryCoordinate(node);
+    if (!coords) return undefined;
+    const id = node.id === undefined ? '' : typeof node.id === 'string' && node.id.length <= 80 ? node.id.trim() : '';
+    if (node.id !== undefined && !id) return undefined;
+    // An invalid label fails strict; only a genuinely absent label falls back to the id.
+    const raw = node.label === undefined ? '' : label(node.label);
+    if (raw === undefined) return undefined;
+    const text = raw || (id ? label(id) : '');
+    if (text === undefined) return undefined;
+    if (id) {
+      if (ids.has(id)) return undefined;
+      ids.set(id, coords);
+    }
+    points.push({ x: coords[0], y: coords[1], ...(text ? { label: text } : {}) });
+  }
+  const segments: NonNullable<Geometry['segments']> = [];
+  for (const edge of (value.edges as unknown[]) ?? []) {
+    if (!object(edge) || !safeKeys(edge)) return undefined;
+    const from = typeof edge.from === 'string' ? ids.get(edge.from.trim()) : geometryCoordinate(edge.from);
+    const to = typeof edge.to === 'string' ? ids.get(edge.to.trim()) : geometryCoordinate(edge.to);
+    if (!from || !to || !different(from, to)) return undefined;
+    const text = edge.label === undefined ? '' : label(edge.label);
+    if (text === undefined) return undefined;
+    if (edge.dashed !== undefined && typeof edge.dashed !== 'boolean') return undefined;
+    if (edge.rightAngle !== undefined && typeof edge.rightAngle !== 'boolean') return undefined;
+    segments.push({
+      from, to, ...(text ? { label: text } : {}), ...(edge.dashed !== undefined ? { dashed: edge.dashed as boolean } : {}),
+      ...(edge.rightAngle !== undefined ? { rightAngle: edge.rightAngle as boolean } : {}),
+    });
+  }
+  if (!points.length && !segments.length) return undefined;
+  return { ...(segments.length ? { segments } : {}), ...(points.length ? { points } : {}) };
 }
