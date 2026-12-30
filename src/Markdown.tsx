@@ -45,7 +45,7 @@ function MarkdownPreContent({ children, node }: ComponentProps<'pre'> & ExtraPro
   if (isValidElement<ComponentProps<'code'>>(children) && typeof children.props.children === 'string') {
     const content = children.props.children;
     const language = children.props.className?.match(/(?:^|\s)language-(\S+)/)?.[1];
-    const genericDiagram = language === 'json' && requestedVisual(request.drawingRequest) && /^\s*\{[\s\S]*?"type"\s*:\s*"(?:geometry|triangle|rectangle|circle|coordinate-circle|polygon|plot|curve-plot|number-line|inequality-graph|flowchart|polygon-reflection|line-chart|bar-chart|pie-chart|triangle-incircle|cylinder-section|inscribed-square|right-triangle-squares)"/i.test(content);
+    const genericDiagram = language === 'json' && requestedVisual(request.drawingRequest) && /^\s*\{[\s\S]*?"type"\s*:\s*"(?:geometry|triangle|rectangle|circle|coordinate-circle|polygon|plot|curve-plot|number-line|inequality-graph|flowchart|mind-map|state-machine|sequence-diagram|solid|polygon-reflection|line-chart|bar-chart|pie-chart|triangle-incircle|cylinder-section|inscribed-square|right-triangle-squares)"/i.test(content);
     if (stream !== undefined && (language === triangleLanguage || genericDiagram || (language && drawingLanguage.startsWith(language) && language.startsWith('agila')))) {
       const start = node?.position?.start.offset;
       const end = node?.position?.end.offset;

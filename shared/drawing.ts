@@ -2,7 +2,7 @@ import { compileExpression } from './expression';
 import { geometryCoordinate, parseGeometry, type Geometry } from './geometry';
 
 /** Bounded declarative drawings. No model-supplied markup, code, paths, styles, or URLs. */
-export type DiagramKind = 'geometry' | 'triangle' | 'right-triangle-squares' | 'circle' | 'coordinate-circle' | 'inscribed-square' | 'rectangle' | 'polygon' | 'polygon-reflection' | 'line-chart' | 'triangle-incircle' | 'cylinder-section' | 'bar-chart' | 'pie-chart' | 'plot' | 'number-line' | 'inequality-graph' | 'curve-plot' | 'flowchart';
+export type DiagramKind = 'geometry' | 'triangle' | 'right-triangle-squares' | 'circle' | 'coordinate-circle' | 'inscribed-square' | 'rectangle' | 'polygon' | 'polygon-reflection' | 'line-chart' | 'triangle-incircle' | 'cylinder-section' | 'bar-chart' | 'pie-chart' | 'plot' | 'number-line' | 'inequality-graph' | 'curve-plot' | 'flowchart' | 'mind-map' | 'state-machine' | 'sequence-diagram' | 'solid';
 
 /**
  * A side or other length: a real number in the diagram's own unit (the figure is then drawn to
@@ -63,11 +63,54 @@ type Curve =
   | { points: [number, number][] }
   | { expression: string; from?: number; to?: number; fromClosed?: boolean; toClosed?: boolean; /** Legend text, e.g. "y = x^2 - 3x + 1". */ label?: string };
 
+export const FLOWCHART_NODE_LIMIT = 24;
+export const FLOWCHART_EDGE_LIMIT = 48;
+
+export type FlowShape = 'process' | 'decision' | 'terminator' | 'input-output' | 'database' | 'subroutine' | 'document';
 type FlowingNode = {
   id: string;
   label: string;
-  /** `process` is a plain step, `decision` a question with two or more exits. */
-  shape?: 'process' | 'decision';
+  /** Process, decision, terminator, I/O, database, subroutine, or document notation. */
+  shape?: FlowShape;
+  /** Optional swimlane ID declared in the flowchart's `lanes` list. */
+  lane?: string;
+};
+type FlowLane = { id: string; label: string };
+type GraphEdge = { from: string; to: string; label?: string };
+type MindMap = {
+  type: 'mind-map';
+  root?: string;
+  direction?: 'down' | 'right';
+  nodes: { id: string; label: string }[];
+  edges: GraphEdge[];
+};
+type StateMachine = {
+  type: 'state-machine';
+  initial: string;
+  final?: string;
+  states: { id: string; label: string; kind?: 'normal' | 'final' }[];
+  transitions: { from: string; to: string; label?: string; guard?: string }[];
+};
+type SequenceDiagram = {
+  type: 'sequence-diagram';
+  participants: { id: string; label: string }[];
+  messages: { from: string; to: string; label?: string; kind?: 'sync' | 'return' }[];
+  note?: string;
+};
+type Solid = {
+  type: 'solid';
+  shape: 'prism' | 'pyramid' | 'cone' | 'sphere';
+  width?: number;
+  height?: number;
+  depth?: number;
+  radius?: number;
+  sides?: number;
+  /** Draw a flat net instead of the projected solid. */
+  view?: 'solid' | 'net';
+  /** Optional schematic section plane, positioned as a fraction of the solid height. */
+  crossSection?: 'horizontal' | 'vertical';
+  at?: number;
+  label?: string;
 };
 
 export type Drawing = Caption & (
@@ -136,7 +179,11 @@ export type Drawing = Caption & (
     /** Legacy point list, still accepted. */
     points?: [number, number][];
   }
-  | { type: 'flowchart'; direction?: 'down' | 'right'; nodes: FlowingNode[]; edges: { from: string; to: string; label?: string }[] }
+  | { type: 'flowchart'; direction?: 'down' | 'right'; nodes: FlowingNode[]; edges: GraphEdge[]; lanes?: FlowLane[] }
+  | MindMap
+  | StateMachine
+  | SequenceDiagram
+  | Solid
 );
 export const drawingLanguage = 'agila-diagram';
 export const drawingLimit = 12000;
@@ -148,7 +195,7 @@ export const drawingLimit = 12000;
 export const NODE_LABEL_LIMIT = 240;
 
 const formats: Record<DiagramKind, string> = {
-  geometry: '{"type":"geometry","viewport":{"xMin":-1,"xMax":5,"yMin":-1,"yMax":4,"showAxes":true,"showGrid":true},"polygons":[{"vertices":[[0,0],[4,0],[0,3]],"label":"Triangle"}],"segments":[{"from":[0,0],"to":[4,0],"rightAngle":true},{"from":[0,0],"to":[0,3]}],"points":[{"x":0,"y":0,"label":"A"},{"x":4,"y":0,"label":"B"},{"x":0,"y":3,"label":"C"}]}. Use for Cartesian geometry with coordinates, polygons, segments, circles and standalone angles. For an angle use "angles":[{"vertex":[0,0],"from":[4,0],"to":[3,2],"label":"40°"}]: the app draws both rays and the arc, and computes the angle from the coordinates when "label" is omitted. The rays must not be collinear. viewport is optional and auto-fitted. Supply actual coordinates and numeric radii. Omit unused labels. Optional segment dashed/rightAngle booleans; rightAngle requires a second perpendicular segment sharing an endpoint. Optional polygon fill/stroke must be literal basic colors or hex. Each list is optional, but include at least one primitive. Coordinates are data, never SVG or code.',
+  geometry: '{"type":"geometry","viewport":{"xMin":-1,"xMax":5,"yMin":-1,"yMax":4,"showAxes":true,"showGrid":true},"polygons":[{"vertices":[[0,0],[4,0],[0,3]],"label":"Triangle"}],"segments":[{"from":[0,0],"to":[4,0],"rightAngle":true},{"from":[0,0],"to":[0,3]}],"points":[{"x":0,"y":0,"label":"A"},{"x":4,"y":0,"label":"B"},{"x":0,"y":3,"label":"C"}]}. Use for Cartesian geometry with coordinates, polygons, segments, circles and standalone angles. For an angle use "angles":[{"vertex":[0,0],"from":[4,0],"to":[3,2],"label":"40°"}]: the app draws both rays and the arc, and computes the angle from the coordinates when "label" is omitted. The rays must not be collinear. viewport is optional and auto-fitted. Supply actual coordinates and numeric radii. Omit unused labels. Optional segment dashed/rightAngle booleans; rightAngle requires a second perpendicular segment sharing an endpoint. Optional polygon fill/stroke must be literal basic colors or hex. Each list is optional, but include at least one primitive. Coordinates are data, never SVG or code. For automatic constructions, add a bounded "constructions" list (1-8 operations): regular-polygon with center/radius/sides/optional rotation; median with vertices and optional from vertex index 0-2; perpendicular-bisector with from/to and optional length; circumcircle with vertices; arc or sector with center/radius/startAngle/endAngle in degrees; transform with vertices, transform rotate/translate/dilate/similarity, optional center/angle/by/factor and transformedLabel; or unit-circle with optional center/showSpecialAngles. Constructions are appended to any explicit primitives and the app computes all coordinates. Use finite numeric values and plain-text labels.',
   triangle: '{"type":"triangle","sides":{"a":3,"b":4,"c":"?"},"angles":{"C":90}}. Give every side you know as a NUMBER in one consistent unit, and any side the user is asked to find as a string such as "?" — the app draws the figure to scale from the numbers. Optionally give interior angles opposite each side, in degrees as a number (e.g. 90) or a label. a is the side opposite angle A, and so on; c is the longest side in a right triangle. An angle of 90 marks the right angle itself. Optional "orientation" in degrees rotates the drawing. Labels <=16 chars.',
   'right-triangle-squares': '{"type":"right-triangle-squares","a":3,"b":4,"c":5}. Use this exact type for a right triangle with squares on all three sides. Supply a and b as positive NUMERIC leg lengths; optionally give c as the hypotenuse if known. The app constructs the triangle and all three squares from the legs. If the hypotenuse is an unknown in a quiz, omit c so it remains labeled ?. Never give lengths that contradict the Pythagorean theorem.',
   polygon: '{"type":"polygon","vertices":[[1,1],[5,1],[3,4]],"labels":["A (1, 1)","B (5, 1)","C (3, 4)"]}. Use this format for a triangle or polygon with given vertex coordinates. Supply 3-12 coordinate pairs in boundary order and optional one plain-text label per vertex (<=40 chars). Coordinates must be numbers; preserve their exact values and order. The app uses equal x/y scale and labels the vertices.',
@@ -165,7 +212,11 @@ const formats: Record<DiagramKind, string> = {
   'number-line': '{"type":"number-line","range":[-5,5],"intervals":[{"from":2,"fromClosed":true},{"to":-1,"toClosed":false}],"points":[0]}. Use for a number line, intervals, or inequality solution sets. Give an ascending range [min,max] (optional; otherwise fitted). Each interval has optional numeric from/to; an omitted end is unbounded, and fromClosed/toClosed booleans mark included endpoints (default open). Add points as numbers for isolated solutions. At least one interval or point is required; labels are optional plain text.',
   'inequality-graph': '{"type":"inequality-graph","xRange":[-5,5],"yRange":[-5,5],"inequalities":[{"left":"y","op":">","right":"2*x+1"},{"left":"x","op":">=","right":"0"}]}. Use for linear inequalities and their feasible region. Each inequality has left/right expressions in x and y and op <, <=, >, or >=; at most 6. The app draws boundary lines and clips the viewport to their intersection. Ranges are optional ascending pairs; otherwise use [-5,5]. Optional label names an inequality in the legend. Nonlinear boundaries are shown only approximately, without feasible-region shading.',
   'curve-plot': '{"type":"curve-plot","mode":"parametric","parameterRange":[0,6.283185307179586],"curves":[{"x":"cos(t)","y":"sin(t)","label":"Unit circle"}]}. Use mode "parametric" with x/y expressions in t, or "polar" with an expression in theta (or t) for r and x=r*cos(theta), y=r*sin(theta). parameterRange defaults to [0,2pi] for these modes; from/to can restrict each curve. For implicit curves use "mode":"implicit" and expressions in x and y equal to zero, for example {"type":"curve-plot","mode":"implicit","xRange":[-3,3],"yRange":[-3,3],"curves":[{"expression":"x^2+y^2-4"}]}. Up to 4 curves; optional xRange/yRange are ascending pairs. Implicit contours are numerical approximations.',
-  flowchart: '{"type":"flowchart","nodes":[{"id":"a","label":"Is it raining?","shape":"decision"},{"id":"b","label":"Take an umbrella"},{"id":"c","label":"Go outside"}],"edges":[{"from":"a","to":"b","label":"yes"},{"from":"a","to":"c","label":"no"}]}. 1-10 nodes, unique alphanumeric ids <=16 chars, labels <=240 chars (they wrap onto two lines and shrink to fit). Use "shape":"decision" for a question with two or more labelled exits (drawn as a diamond) and omit shape or use "process" for a step. 0-16 directed edges referencing these ids, optional label <=16 chars; a decision needs outgoing edges labelled yes/no or similar. A step may loop back to itself when the process explicitly retries it. Optional "direction":"right" for a left-to-right flow; the default is top-to-bottom.',
+  flowchart: '{"type":"flowchart","nodes":[{"id":"a","label":"Is it raining?","shape":"decision"},{"id":"b","label":"Take an umbrella"},{"id":"c","label":"Go outside"}],"edges":[{"from":"a","to":"b","label":"yes"},{"from":"a","to":"c","label":"no"}]}. Use 1-24 nodes and 0-48 directed edges with unique alphanumeric ids <=16 chars and labels <=240 chars. Shapes: process (default), decision, terminator, input-output, database, subroutine, document. Optional lanes:[{"id":"lane","label":"Team"}] and node lane:"lane" create swimlanes. Optional direction:"right"; default is down. Decisions need at least two outgoing branches; loops are allowed only when meaningful.',
+  'mind-map': '{"type":"mind-map","root":"root","nodes":[{"id":"root","label":"Photosynthesis"},{"id":"light","label":"Light"},{"id":"water","label":"Water"}],"edges":[{"from":"root","to":"light"},{"from":"root","to":"water"}]}. Use for a mind map or hierarchical tree, not a generic flowchart. Give 1-24 uniquely identified nodes and 0-48 edges; root defaults to the first node. Optional direction:"right" (default) or "down". Labels are plain text <=240 chars.',
+  'state-machine': '{"type":"state-machine","initial":"idle","final":"done","states":[{"id":"idle","label":"Idle"},{"id":"done","label":"Done","kind":"final"}],"transitions":[{"from":"idle","to":"done","label":"Finish","guard":"work complete"}]}. Use for a state machine/statechart. Give 1-24 states, an existing initial ID, optional final ID, and 0-48 transitions. State kind may be normal or final; transition label and guard are optional plain text <=240 chars.',
+  'sequence-diagram': '{"type":"sequence-diagram","participants":[{"id":"user","label":"User"},{"id":"server","label":"Server"}],"messages":[{"from":"user","to":"server","label":"Request"},{"from":"server","to":"user","label":"Response","kind":"return"}]}. Use for a UML sequence diagram. Give 2-8 uniquely identified participants and 1-40 messages referencing them. Optional message kind:"return" draws a dashed return; self-messages are allowed. Optional note is plain text <=240 chars.',
+  solid: '{"type":"solid","shape":"cone","radius":3,"height":8,"label":"Cone"}. Use for a 3D solid schematic: prism or pyramid with positive width, height, depth and optional sides (3-8), cone with radius and height, or sphere with radius. Optional view:"net" draws a flat net where supported; on the projected view, crossSection:"horizontal" or "vertical" and at (0-1) add a schematic section plane. All numbers are finite and positive; labels are plain text <=80 chars.',
 };
 
 /** Only the selected format travels with a relevant request, never the entire catalog. */
@@ -198,6 +249,14 @@ const dangerous = /^(url|href|src|srcset|image|img|svg|markup|html|action|formac
 
 function hasDangerousKey(value: Record<string, unknown>, allowed: string[]): boolean {
   return extraKeys(value, allowed).some(key => dangerous.test(key));
+}
+function validId(value: unknown): value is string {
+  return typeof value === 'string' && /^[a-zA-Z0-9_-]{1,16}$/.test(value) && !/^(?:__proto__|constructor|prototype)$/i.test(value);
+}
+function validGraphEdge(value: unknown, ids: Set<string>, extra: string[] = [], labelLimit = 16): boolean {
+  if (!record(value) || hasDangerousKey(value, ['from', 'to', 'label', ...extra])) return false;
+  return validId(value.from) && ids.has(value.from) && validId(value.to) && ids.has(value.to)
+    && (value.label === undefined || text(value.label, labelLimit));
 }
 function text(value: unknown, max: number): value is string {
   return typeof value === 'string' && value.trim().length > 0 && value.length <= max &&
@@ -597,24 +656,118 @@ export function parseDrawing(source: string): Drawing | undefined {
         break;
       }
       case 'flowchart': {
-        if (hasDangerousKey(v, [...base, 'direction', 'nodes', 'edges'])) return undefined;
+        if (hasDangerousKey(v, [...base, 'direction', 'nodes', 'edges', 'lanes'])) return undefined;
         if (v.direction === 'top-to-bottom') v.direction = 'down';
         if (v.direction === 'left-to-right') v.direction = 'right';
         if (v.direction !== undefined && v.direction !== 'down' && v.direction !== 'right') return undefined;
-        if (!Array.isArray(v.nodes) || !Array.isArray(v.edges) || v.nodes.length < 1 || v.nodes.length > 10 || v.edges.length > 16) return undefined;
+        if (!Array.isArray(v.nodes) || !Array.isArray(v.edges) || v.nodes.length < 1 || v.nodes.length > FLOWCHART_NODE_LIMIT || v.edges.length > FLOWCHART_EDGE_LIMIT) return undefined;
+        const laneIds = new Set<string>();
+        if (v.lanes !== undefined) {
+          if (!Array.isArray(v.lanes) || v.lanes.length < 1 || v.lanes.length > 8) return undefined;
+          for (const lane of v.lanes) {
+            if (!record(lane) || hasDangerousKey(lane, ['id', 'label']) || !validId(lane.id) || !text(lane.label, 80) || laneIds.has(lane.id)) return undefined;
+            laneIds.add(lane.id);
+          }
+        }
         const ids = new Set<string>();
+        const shapeAliases: Record<string, FlowShape> = {
+          process: 'process', decision: 'decision', terminator: 'terminator', start: 'terminator', end: 'terminator',
+          'input-output': 'input-output', io: 'input-output', input: 'input-output', output: 'input-output',
+          database: 'database', subroutine: 'subroutine', 'predefined-process': 'subroutine', document: 'document',
+        };
         for (const n of v.nodes) {
           // Common mathematical comparisons are plain text, not markup.
           if (record(n) && typeof n.label === 'string') n.label = n.label.replace(/<=/g, '≤').replace(/>=/g, '≥').replace(/(?<=\s)<(?=\s)/g, '＜').replace(/(?<=\s)>(?=\s)/g, '＞').replace(/>(?=\s*\d)/g, '＞').replace(/<(?=\s*\d)/g, '＜');
-          if (!record(n) || hasDangerousKey(n, ['id', 'label', 'shape']) || typeof n.id !== 'string' || !/^[a-zA-Z0-9_-]{1,16}$/.test(n.id) ||
-            !text(n.label, NODE_LABEL_LIMIT) || ids.has(n.id)) return undefined;
-          if (n.shape !== undefined && n.shape !== 'process' && n.shape !== 'decision') return undefined;
+          if (!record(n) || hasDangerousKey(n, ['id', 'label', 'shape', 'lane']) || !validId(n.id) || !text(n.label, NODE_LABEL_LIMIT) || ids.has(n.id)) return undefined;
+          if (n.shape !== undefined) {
+            if (typeof n.shape !== 'string') return undefined;
+            const alias = n.shape.toLowerCase();
+            const normalized = Object.hasOwn(shapeAliases, alias) ? shapeAliases[alias] : undefined;
+            if (!normalized) return undefined;
+            n.shape = normalized;
+          }
+          if (n.lane !== undefined && (!validId(n.lane) || !laneIds.has(n.lane))) return undefined;
           ids.add(n.id);
         }
+        const edgeCounts = new Map<string, number>();
         for (const e of v.edges) {
-          if (!record(e) || hasDangerousKey(e, ['from', 'to', 'label']) || typeof e.from !== 'string' || typeof e.to !== 'string' ||
-            !ids.has(e.from) || !ids.has(e.to) || !optionalText(e.label, 16)) return undefined;
+          if (!validGraphEdge(e, ids)) return undefined;
+          if (record(e)) {
+            const signature = JSON.stringify([e.from, e.to, e.label ?? null]);
+            edgeCounts.set(signature, (edgeCounts.get(signature) ?? 0) + 1);
+          }
         }
+        // More than sixteen copies of one identical edge is redundant overflow, not a richer graph.
+        // Distinct edges and ordinary parallel routes remain supported up to the new 48-edge cap.
+        if ([...edgeCounts.values()].some(count => count > 16)) return undefined;
+        break;
+      }
+      case 'mind-map': {
+        if (hasDangerousKey(v, [...base, 'direction', 'root', 'nodes', 'edges'])) return undefined;
+        if (v.direction === 'left-to-right') v.direction = 'right';
+        if (v.direction === 'top-to-bottom') v.direction = 'down';
+        if (v.direction !== undefined && v.direction !== 'down' && v.direction !== 'right') return undefined;
+        if (!Array.isArray(v.nodes) || !Array.isArray(v.edges) || v.nodes.length < 1 || v.nodes.length > FLOWCHART_NODE_LIMIT || v.edges.length > FLOWCHART_EDGE_LIMIT) return undefined;
+        const ids = new Set<string>();
+        for (const node of v.nodes) {
+          if (!record(node) || hasDangerousKey(node, ['id', 'label']) || !validId(node.id) || !text(node.label, NODE_LABEL_LIMIT) || ids.has(node.id)) return undefined;
+          ids.add(node.id);
+        }
+        if (v.root !== undefined && (!validId(v.root) || !ids.has(v.root))) return undefined;
+        for (const edge of v.edges) if (!validGraphEdge(edge, ids, [], NODE_LABEL_LIMIT)) return undefined;
+        break;
+      }
+      case 'state-machine': {
+        if (hasDangerousKey(v, [...base, 'initial', 'final', 'states', 'transitions'])) return undefined;
+        if (!Array.isArray(v.states) || !Array.isArray(v.transitions) || v.states.length < 1 || v.states.length > FLOWCHART_NODE_LIMIT || v.transitions.length > FLOWCHART_EDGE_LIMIT) return undefined;
+        const ids = new Set<string>();
+        for (const state of v.states) {
+          if (!record(state) || hasDangerousKey(state, ['id', 'label', 'kind']) || !validId(state.id) || !text(state.label, NODE_LABEL_LIMIT) || ids.has(state.id)) return undefined;
+          if (state.kind !== undefined && state.kind !== 'normal' && state.kind !== 'final') return undefined;
+          ids.add(state.id);
+        }
+        if (!validId(v.initial) || !ids.has(v.initial) || (v.final !== undefined && (!validId(v.final) || !ids.has(v.final)))) return undefined;
+        if (v.final !== undefined) {
+          const finalState = v.states.find(state => record(state) && state.id === v.final);
+          if (finalState) finalState.kind = 'final';
+        }
+        for (const transition of v.transitions) {
+          if (!validGraphEdge(transition, ids, ['guard'], NODE_LABEL_LIMIT) || (record(transition) && transition.guard !== undefined && !text(transition.guard, NODE_LABEL_LIMIT))) return undefined;
+        }
+        break;
+      }
+      case 'sequence-diagram': {
+        if (hasDangerousKey(v, [...base, 'participants', 'messages', 'note'])) return undefined;
+        if (!Array.isArray(v.participants) || !Array.isArray(v.messages) || v.participants.length < 2 || v.participants.length > 8 || v.messages.length < 1 || v.messages.length > 40) return undefined;
+        const ids = new Set<string>();
+        for (const participant of v.participants) {
+          if (!record(participant) || hasDangerousKey(participant, ['id', 'label']) || !validId(participant.id) || !text(participant.label, NODE_LABEL_LIMIT) || ids.has(participant.id)) return undefined;
+          ids.add(participant.id);
+        }
+        for (const message of v.messages) {
+          if (!validGraphEdge(message, ids, ['kind'], NODE_LABEL_LIMIT)) return undefined;
+          if (record(message) && message.kind !== undefined && message.kind !== 'sync' && message.kind !== 'return') return undefined;
+        }
+        if (v.note !== undefined && !text(v.note, NODE_LABEL_LIMIT)) return undefined;
+        break;
+      }
+      case 'solid': {
+        if (hasDangerousKey(v, [...base, 'shape', 'width', 'height', 'depth', 'radius', 'sides', 'view', 'crossSection', 'at', 'label'])) return undefined;
+        if (!['prism', 'pyramid', 'cone', 'sphere'].includes(v.shape as string)) return undefined;
+        for (const key of ['width', 'height', 'depth', 'radius'] as const) {
+          if (v[key] !== undefined && (!number(v[key]) || (v[key] as number) <= 0)) return undefined;
+        }
+        if (v.sides !== undefined && (!Number.isInteger(v.sides) || (v.sides as number) < 3 || (v.sides as number) > 8)) return undefined;
+        if (v.view !== undefined && v.view !== 'solid' && v.view !== 'net') return undefined;
+        if (v.view === 'net' && v.crossSection !== undefined) return undefined;
+        if (v.crossSection !== undefined && v.crossSection !== 'horizontal' && v.crossSection !== 'vertical') return undefined;
+        if (v.at !== undefined && (!number(v.at) || (v.at as number) < 0 || (v.at as number) > 1 || v.crossSection === undefined)) return undefined;
+        if (!optionalText(v.label, 80)) return undefined;
+        const positive = (key: 'width' | 'height' | 'depth' | 'radius') => typeof v[key] === 'number' && (v[key] as number) > 0;
+        if ((v.shape === 'prism' || v.shape === 'pyramid') && (!positive('width') || !positive('height') || !positive('depth'))) return undefined;
+        if (v.shape === 'cone' && (!positive('radius') || !positive('height'))) return undefined;
+        if (v.shape === 'sphere' && !positive('radius')) return undefined;
+        if (v.sides !== undefined && v.shape !== 'prism' && v.shape !== 'pyramid') return undefined;
         break;
       }
       default: return undefined;

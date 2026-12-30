@@ -1,5 +1,6 @@
 import { useEffect, useRef, useState, type ReactNode } from 'react';
 import { createPortal } from 'react-dom';
+import { downloadDiagram } from '../diagram-export';
 
 const MIN_ZOOM = 50, MAX_ZOOM = 300, ZOOM_STEP = 25;
 const clampZoom = (value: number) => Math.max(MIN_ZOOM, Math.min(MAX_ZOOM, value));
@@ -8,6 +9,7 @@ const clampZoom = (value: number) => Math.max(MIN_ZOOM, Math.min(MAX_ZOOM, value
 export function DiagramViewer({ graphic, figureClass, caption, note, warning }: { graphic: ReactNode; figureClass: string; caption?: string; note?: string; warning?: string }) {
   const [open, setOpen] = useState(false);
   const [zoom, setZoom] = useState(100);
+  const [exportStatus, setExportStatus] = useState('');
   const trigger = useRef<HTMLButtonElement>(null);
   const dialog = useRef<HTMLDivElement>(null);
   const closeButton = useRef<HTMLButtonElement>(null);
@@ -38,8 +40,26 @@ export function DiagramViewer({ graphic, figureClass, caption, note, warning }: 
     window.addEventListener('keydown', onKey, true);
     return () => { viewer?.removeEventListener('wheel', onWheel); window.removeEventListener('keydown', onKey, true); returnFocus?.focus(); };
   }, [open]);
+  const exportFigure = async (format: 'svg' | 'png') => {
+    const figure = trigger.current?.closest('figure');
+    const svg = figure?.querySelector<SVGSVGElement>('svg[role="img"]');
+    if (!svg) { setExportStatus('Diagram is not available for export.'); return; }
+    setExportStatus(`Preparing ${format.toUpperCase()}…`);
+    try {
+      const background = figure ? window.getComputedStyle(figure).backgroundColor : undefined;
+      await downloadDiagram(svg, format, background && background !== 'transparent' && background !== 'rgba(0, 0, 0, 0)' ? background : undefined);
+      setExportStatus(`${format.toUpperCase()} downloaded.`);
+    } catch {
+      setExportStatus(`${format.toUpperCase()} export failed. Try again.`);
+    }
+  };
   return <>
-    <button type="button" ref={trigger} className="diagram-expand" onClick={() => { setZoom(100); setOpen(true); }} aria-label="Expand diagram">Expand diagram</button>
+    <div className="diagram-actions">
+      <button type="button" ref={trigger} className="diagram-expand" onClick={() => { setZoom(100); setOpen(true); }} aria-label="Expand diagram">Expand diagram</button>
+      <button type="button" className="diagram-export" aria-label="Download SVG" onClick={() => void exportFigure('svg')}>Download SVG</button>
+      <button type="button" className="diagram-export" aria-label="Download PNG" onClick={() => void exportFigure('png')}>Download PNG</button>
+      {exportStatus && <span className="diagram-export-status" role="status">{exportStatus}</span>}
+    </div>
     {open && createPortal(<div className="diagram-viewer-backdrop" onClick={() => setOpen(false)}>
       <div ref={dialog} className="diagram-viewer" role="dialog" aria-modal="true" aria-label="Expanded diagram" onClick={event => event.stopPropagation()}>
         <div className="diagram-viewer-header">
