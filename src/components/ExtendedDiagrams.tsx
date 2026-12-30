@@ -47,23 +47,122 @@ export function CylinderSection({ diagram }: { diagram: Extract<Drawing, { type:
   </>;
 }
 
-export function BarChart({ diagram }: { diagram: Extract<Drawing, { type: 'bar-chart' }> }) {
-  const max = Math.max(1, ...diagram.series.flatMap(series => series.values));
-  const yMax = max * 1.15, left = 65, top = 28, bottom = 258, width = 365;
-  const y = (value: number) => bottom - value / yMax * (bottom - top);
-  const group = width / diagram.categories.length;
-  const barWidth = Math.min(28, group * 0.72 / diagram.series.length);
+type BarChartDiagram = Extract<Drawing, { type: 'bar-chart' }>;
+
+function chartDomain(values: number[]): [number, number] {
+  let low = Math.min(0, ...values), high = Math.max(0, ...values);
+  if (high - low < 1e-9) high = low + 1;
+  const span = high - low;
+  if (low < 0) low -= span * 0.08;
+  if (high > 0) high += span * 0.12;
+  return [low, high];
+}
+
+/** Grouped, stacked, signed, vertical and horizontal bars all share one zero-based domain. */
+export function BarChart({ diagram }: { diagram: BarChartDiagram }) {
+  const horizontal = diagram.orientation === 'horizontal';
+  const stacked = diagram.stacked === true;
+  const totals = diagram.categories.map((_, index) => ({
+    positive: diagram.series.reduce((sum, series) => sum + Math.max(0, series.values[index]), 0),
+    negative: diagram.series.reduce((sum, series) => sum + Math.min(0, series.values[index]), 0),
+  }));
+  const values = stacked ? totals.flatMap(total => [total.positive, total.negative]) : diagram.series.flatMap(series => series.values);
+  const [low, high] = chartDomain(values);
+  const left = horizontal ? 112 : 65, right = 430, top = 28;
+  const bottom = horizontal ? top + diagram.categories.length * 34 : 258;
+  const value = (input: number) => horizontal ? left + (input - low) / (high - low) * (right - left) : bottom - (input - low) / (high - low) * (bottom - top);
+  const zero = value(0);
+  const categoryCount = diagram.categories.length, seriesCount = diagram.series.length;
+  const group = horizontal ? 34 : (right - left) / categoryCount;
+  const barWidth = horizontal ? Math.min(24, group * 0.68 / (stacked ? 1 : seriesCount)) : Math.min(stacked ? 42 : 28, (right - left) / categoryCount * 0.72 / (stacked ? 1 : seriesCount));
+  const legendTop = horizontal ? bottom + 50 : 290;
+  const grid = horizontal
+    ? ticks(low, high, 5).map(tick => <g key={tick}><line className="plot-grid" x1={value(tick)} x2={value(tick)} y1={top} y2={bottom} /><text className="plot-tick" x={value(tick)} y={bottom + 17} textAnchor="middle">{trim(tick, 4)}</text></g>)
+    : ticks(low, high, 5).map(tick => <g key={tick}><line className="plot-grid" x1={left} x2={right} y1={value(tick)} y2={value(tick)} /><text className="plot-tick" x={left - 8} y={value(tick) + 4} textAnchor="end">{trim(tick, 4)}</text></g>);
   return <>
-    {ticks(0, yMax, 5).map(value => <g key={value}><line className="plot-grid" x1={left} x2={left + width} y1={y(value)} y2={y(value)} /><text className="plot-tick" x={left - 8} y={y(value) + 4} textAnchor="end">{trim(value, 4)}</text></g>)}
-    <line className="plot-axis" x1={left} y1={top} x2={left} y2={bottom} /><line className="plot-axis" x1={left} y1={bottom} x2={left + width} y2={bottom} />
-    {diagram.categories.map((category, i) => <g key={i}>
-      {diagram.series.map((series, j) => { const value = series.values[i], px = left + group * (i + 0.5) + (j - diagram.series.length / 2) * barWidth; return <g key={j}>
-        <rect className={`chart-bar chart-bar-${j}`} x={px} y={y(value)} width={barWidth - 2} height={bottom - y(value)}><title>{`${series.label}, ${category}: ${value}`}</title></rect>
-        <text className="chart-value" x={px + (barWidth - 2) / 2} y={y(value) - 5} textAnchor="middle">{trim(value, 4)}</text>
-      </g>; })}
-      <text className="plot-tick" {...fitLabel(category, 24, Math.max(24, group - 4))} x={left + group * (i + 0.5)} y={bottom + 17} textAnchor="middle">{category}</text>
-    </g>)}
+    {grid}
+    {horizontal ? <>
+      <line className="plot-axis" x1={zero} x2={zero} y1={top} y2={bottom} />
+      <line className="plot-axis" x1={left} x2={right} y1={bottom} y2={bottom} />
+    </> : <>
+      <line className="plot-axis" x1={left} x2={left} y1={top} y2={bottom} />
+      <line className="plot-axis" x1={left} x2={right} y1={zero} y2={zero} />
+    </>}
+    {diagram.categories.map((category, index) => {
+      let positiveBase = 0, negativeBase = 0;
+      return <g key={index}>
+        {diagram.series.map((series, seriesIndex) => {
+          const input = series.values[index];
+          let start = 0, end = input;
+          if (stacked) {
+            if (input >= 0) { start = positiveBase; end = positiveBase + input; positiveBase = end; }
+            else { start = negativeBase; end = negativeBase + input; negativeBase = end; }
+          }
+          const a = value(start), b = value(end);
+          const thickness = Math.max(1, barWidth - 2);
+          const x = horizontal ? Math.min(a, b) : left + group * (index + 0.5) + (stacked ? 0 : (seriesIndex - (seriesCount - 1) / 2) * barWidth) - thickness / 2;
+          const y = horizontal ? top + group * (index + 0.5) - thickness / 2 + (stacked ? 0 : (seriesIndex - (seriesCount - 1) / 2) * barWidth) : Math.min(a, b);
+          const width = horizontal ? Math.abs(b - a) : thickness;
+          const height = horizontal ? thickness : Math.abs(b - a);
+          const labelX = horizontal ? (input >= 0 ? Math.max(a, b) + 5 : Math.min(a, b) - 5) : x + thickness / 2;
+          const labelY = horizontal ? y + thickness / 2 + 3 : (input >= 0 ? Math.min(a, b) - 5 : Math.max(a, b) + 13);
+          const showValue = !stacked || Math.abs(b - a) >= 12;
+          return <g key={seriesIndex}>
+            <rect className={`chart-bar chart-bar-${seriesIndex}`} x={x} y={y} width={width} height={height}><title>{`${series.label}, ${category}: ${input}`}</title></rect>
+            {showValue && <text className="chart-value" x={labelX} y={labelY} textAnchor={horizontal ? (input >= 0 ? 'start' : 'end') : 'middle'}>{trim(input, 4)}</text>}
+          </g>;
+        })}
+        <text className="plot-tick" {...fitLabel(category, 24, horizontal ? 94 : Math.max(24, group - 4))} x={horizontal ? left - 8 : left + group * (index + 0.5)} y={horizontal ? top + group * (index + 0.5) + 4 : bottom + 17} textAnchor={horizontal ? 'end' : 'middle'}>{category}</text>
+      </g>;
+    })}
     <text className="plot-tick" x={left} y="17">{diagram.yLabel || 'Value'}</text>
-    {diagram.series.map((series, i) => <g key={i}><rect className={`chart-bar chart-bar-${i}`} x="75" y={290 + i * 19} width="14" height="10" /><text className="plot-legend" {...fitLabel(series.label, 40, 320)} x="96" y={299 + i * 19}>{series.label}</text></g>)}
+    {diagram.series.map((series, index) => <g key={index}>
+      <rect className={`chart-bar chart-bar-${index}`} x="75" y={legendTop + index * 19} width="14" height="10" />
+      <text className="plot-legend" {...fitLabel(series.label, 40, 320)} x="96" y={legendTop + 9 + index * 19}>{series.label}</text>
+    </g>)}
+  </>;
+}
+
+type PieChartDiagram = Extract<Drawing, { type: 'pie-chart' }>;
+
+/** App-computed wedge geometry; model data never becomes an SVG path. */
+export function PieChart({ diagram }: { diagram: PieChartDiagram }) {
+  const total = diagram.slices.reduce((sum, slice) => sum + slice.value, 0);
+  const cx = 155, cy = 145, radius = 105, inner = diagram.donut ? 58 : 0;
+  const point = (angle: number, r: number) => ({ x: cx + r * Math.cos(angle), y: cy + r * Math.sin(angle) });
+  const percent = (value: number) => value / total * 100;
+  let angle = -Math.PI / 2;
+  const wedges = diagram.slices.map((slice, index) => {
+    const start = angle, sweep = slice.value / total * Math.PI * 2;
+    angle += sweep;
+    if (slice.value <= 0) return null;
+    const end = start + sweep, large = sweep > Math.PI ? 1 : 0;
+    const outerStart = point(start, radius), outerEnd = point(end, radius);
+    let d: string;
+    if (sweep >= Math.PI * 2 - 1e-8) {
+      d = `M ${cx - radius} ${cy} a ${radius} ${radius} 0 1 0 ${radius * 2} 0 a ${radius} ${radius} 0 1 0 ${-radius * 2} 0 Z`;
+      if (inner) d += ` M ${cx - inner} ${cy} a ${inner} ${inner} 0 1 0 ${inner * 2} 0 a ${inner} ${inner} 0 1 0 ${-inner * 2} 0 Z`;
+    } else if (inner) {
+      const innerStart = point(start, inner), innerEnd = point(end, inner);
+      d = `M ${outerStart.x} ${outerStart.y} A ${radius} ${radius} 0 ${large} 1 ${outerEnd.x} ${outerEnd.y} L ${innerEnd.x} ${innerEnd.y} A ${inner} ${inner} 0 ${large} 0 ${innerStart.x} ${innerStart.y} Z`;
+    } else {
+      d = `M ${cx} ${cy} L ${outerStart.x} ${outerStart.y} A ${radius} ${radius} 0 ${large} 1 ${outerEnd.x} ${outerEnd.y} Z`;
+    }
+    const middle = start + sweep / 2, labelRadius = inner ? (radius + inner) / 2 : radius * 0.62;
+    const label = point(middle, labelRadius);
+    return <g key={index}>
+      <path className={`chart-slice chart-slice-${index % 4}`} fillRule={inner ? 'evenodd' : undefined} d={d}><title>{`${slice.label}: ${slice.value} (${percent(slice.value).toFixed(1)}%)`}</title></path>
+      {percent(slice.value) >= 5 && <text className="chart-value chart-slice-value" x={label.x} y={label.y + 4} textAnchor="middle">{`${percent(slice.value).toFixed(percent(slice.value) < 10 ? 1 : 0)}%`}</text>}
+    </g>;
+  });
+  return <>
+    {wedges}
+    {diagram.slices.map((slice, index) => {
+      const y = 42 + index * 22;
+      return <g key={`legend-${index}`}>
+        <rect className={`chart-slice chart-slice-${index % 4}`} x="300" y={y} width="14" height="12" />
+        <text className="plot-legend" {...fitLabel(`${slice.label} (${percent(slice.value).toFixed(1)}%)`, 24, 155)} x="322" y={y + 11}>{`${slice.label} (${percent(slice.value).toFixed(1)}%)`}</text>
+      </g>;
+    })}
   </>;
 }

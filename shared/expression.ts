@@ -5,7 +5,8 @@
  * itself rather than from points the model sampled. That means evaluating arithmetic here, and the
  * one thing this must never be is `eval`: no globals, no property access, no exceptions thrown at a
  * caller that is in the middle of rendering a reply. Everything below is a small, closed grammar:
- * numbers, `x`, constants, the fixed function table, and the five arithmetic operators.
+ * numbers, the coordinate/parameter variables `x`, `y`, `t` and `theta`, constants, the fixed
+ * function table, and the arithmetic operators.
  */
 
 /** Longest expression accepted, in characters. */
@@ -31,18 +32,31 @@ const hasConstant = (name: string): boolean => Object.hasOwn(constants, name);
 
 const constants: Record<string, number> = { pi: Math.PI, e: Math.E, tau: Math.PI * 2 };
 
-/** What a compiled expression is: the source, and a function that maps an x to a y. */
+/** Named values used by parametric, polar and implicit expressions. */
+export type ExpressionVariables = { x?: number; y?: number; t?: number; theta?: number };
+
+/** Structural coefficients for an expression affine in x and y; absent for other expressions. */
+export type ExpressionAffine = { x: number; y: number; c: number };
+
+/** What a compiled expression is: the source, and bounded evaluators for its declared variables. */
 export type Expression = {
   source: string;
-  /** Evaluates at `x`. Returns NaN where the expression is outside its domain (e.g. sqrt(-1)). */
-  evaluate: (x: number) => number;
+  /** Present only when the grammar proves the expression is affine in x and y. */
+  affine?: ExpressionAffine;
+  /**
+   * Evaluates with positional values. Missing variables are NaN, so an expression outside its
+   * domain (for example sqrt(-1), or y in a function of x alone) is simply not plottable.
+   */
+  evaluate: (x?: number, y?: number, t?: number, theta?: number) => number;
+  /** Named evaluation is used by the parametric/polar/implicit renderers. */
+  evaluateAt: (variables: ExpressionVariables) => number;
   /** Free variables the expression reads. Empty for a constant, which is what the calculator needs. */
   variables: string[];
 };
 
 type Node =
   | { kind: 'number'; value: number }
-  | { kind: 'variable' }
+  | { kind: 'variable'; name: 'x' | 'y' | 't' | 'theta' }
   | { kind: 'negate'; operand: Node }
   | { kind: 'binary'; op: '+' | '-' | '*' | '/' | '^'; left: Node; right: Node }
   | { kind: 'call'; name: string; argument: Node };
@@ -206,7 +220,7 @@ class Parser {
         if (!close || close.kind !== 'operator' || close.value !== ')') throw new Reject('missing )');
         return { kind: 'call', name, argument };
       }
-      if (name === 'x') return { kind: 'variable' };
+      if (name === 'x' || name === 'y' || name === 't' || name === 'theta') return { kind: 'variable', name };
       if (hasConstant(name)) return { kind: 'number', value: constants[name] };
       throw new Reject('unknown name');
     }
@@ -214,49 +228,95 @@ class Parser {
   }
 }
 
+type Evaluator = (x: number, y: number, t: number, theta: number) => number;
+
 /** Builds the evaluator. Separate from parsing so the hot path is a plain closure tree. */
-function compile(node: Node, validate?: (value: number) => number): (x: number) => number {
+function compile(node: Node, validate?: (value: number) => number): Evaluator {
   const evaluate = compileNode(node, validate);
-  return validate ? x => validate(evaluate(x)) : evaluate;
+  return validate ? (x, y, t, theta) => validate(evaluate(x, y, t, theta)) : evaluate;
 }
 
-function compileNode(node: Node, validate?: (value: number) => number): (x: number) => number {
+function compileNode(node: Node, validate?: (value: number) => number): Evaluator {
   switch (node.kind) {
     case 'number': {
       const { value } = node;
       return () => value;
     }
     case 'variable':
-      return x => x;
+      return (x, y, t, theta) => node.name === 'x' ? x : node.name === 'y' ? y : node.name === 't' ? t : theta;
     case 'negate': {
       const operand = compile(node.operand, validate);
-      return x => -operand(x);
+      return (x, y, t, theta) => -operand(x, y, t, theta);
     }
     case 'binary': {
       const left = compile(node.left, validate);
       const right = compile(node.right, validate);
       switch (node.op) {
-        case '+': return x => left(x) + right(x);
-        case '-': return x => left(x) - right(x);
-        case '*': return x => left(x) * right(x);
-        case '/': return x => left(x) / right(x);
-        case '^': return x => left(x) ** right(x);
+        case '+': return (x, y, t, theta) => left(x, y, t, theta) + right(x, y, t, theta);
+        case '-': return (x, y, t, theta) => left(x, y, t, theta) - right(x, y, t, theta);
+        case '*': return (x, y, t, theta) => left(x, y, t, theta) * right(x, y, t, theta);
+        case '/': return (x, y, t, theta) => left(x, y, t, theta) / right(x, y, t, theta);
+        case '^': return (x, y, t, theta) => left(x, y, t, theta) ** right(x, y, t, theta);
       }
       break;
     }
     case 'call': {
       const fn = functions[node.name];
       const argument = compile(node.argument, validate);
-      return x => fn(argument(x));
+      return (x, y, t, theta) => fn(argument(x, y, t, theta));
     }
   }
   throw new Reject('unreachable');
 }
 
-/** Names the expression reads as free variables. Only `x` exists, but the walk stays general. */
+/** Prove affinity from the syntax tree instead of guessing from a few probe values. */
+function affineNode(node: Node): ExpressionAffine | undefined {
+  const constant = (c: number): ExpressionAffine | undefined => Number.isFinite(c) ? { x: 0, y: 0, c } : undefined;
+  const scale = (value: ExpressionAffine, factor: number): ExpressionAffine | undefined => {
+    const result = { x: value.x * factor, y: value.y * factor, c: value.c * factor };
+    return Number.isFinite(result.x) && Number.isFinite(result.y) && Number.isFinite(result.c) ? result : undefined;
+  };
+  const combine = (left: ExpressionAffine, right: ExpressionAffine, sign: number): ExpressionAffine | undefined => {
+    const result = { x: left.x + sign * right.x, y: left.y + sign * right.y, c: left.c + sign * right.c };
+    return Number.isFinite(result.x) && Number.isFinite(result.y) && Number.isFinite(result.c) ? result : undefined;
+  };
+  const isConstant = (value: ExpressionAffine) => value.x === 0 && value.y === 0;
+  switch (node.kind) {
+    case 'number': return constant(node.value);
+    case 'variable':
+      if (node.name === 'x') return { x: 1, y: 0, c: 0 };
+      if (node.name === 'y') return { x: 0, y: 1, c: 0 };
+      return undefined;
+    case 'negate': {
+      const operand = affineNode(node.operand);
+      return operand ? scale(operand, -1) : undefined;
+    }
+    case 'binary': {
+      const left = affineNode(node.left), right = affineNode(node.right);
+      if (!left || !right) return undefined;
+      if (node.op === '+' || node.op === '-') return combine(left, right, node.op === '+' ? 1 : -1);
+      if (node.op === '*') {
+        if (isConstant(left)) return scale(right, left.c);
+        if (isConstant(right)) return scale(left, right.c);
+        return undefined;
+      }
+      if (node.op === '/') return isConstant(right) && right.c !== 0 ? scale(left, 1 / right.c) : undefined;
+      if (!isConstant(right)) return undefined;
+      if (right.c === 0) return constant(1);
+      if (right.c === 1) return left;
+      return isConstant(left) ? constant(left.c ** right.c) : undefined;
+    }
+    case 'call': {
+      const argument = affineNode(node.argument);
+      return argument && isConstant(argument) ? constant(functions[node.name](argument.c)) : undefined;
+    }
+  }
+}
+
+/** Names the expression reads as free variables. */
 function collectVariables(node: Node): string[] {
   switch (node.kind) {
-    case 'variable': return ['x'];
+    case 'variable': return [node.name];
     case 'negate': return collectVariables(node.operand);
     case 'binary': return [...collectVariables(node.left), ...collectVariables(node.right)];
     case 'call': return collectVariables(node.argument);
@@ -277,7 +337,14 @@ function parseExpression(source: string, validate?: (value: number) => number): 
   try {
     const node = new Parser(tokenize(source)).parse();
     const evaluate = compile(node, validate);
-    return { source: source.trim(), evaluate, variables: collectVariables(node) };
+    const affine = affineNode(node);
+    return {
+      source: source.trim(),
+      ...(affine ? { affine } : {}),
+      evaluate: (x = NaN, y = NaN, t = NaN, theta = NaN) => evaluate(x, y, t, theta),
+      evaluateAt: variables => evaluate(variables.x ?? NaN, variables.y ?? NaN, variables.t ?? NaN, variables.theta ?? NaN),
+      variables: collectVariables(node),
+    };
   } catch {
     return undefined;
   }

@@ -42,13 +42,59 @@ Give known `width`, `height`, `area` and `perimeter` as numbers; the app derives
 {"type":"plot","xRange":[-2,6],"curves":[{"expression":"x^2 - 3x + 1","label":"y = x² - 3x + 1"}]}
 ```
 
-`curves` (1–4) either evaluate an `expression` or supply `points`. `expression` supports `+ - * / ^`, parentheses, the variable `x`, `pi`, `e`, `tau`, `sin cos tan asin acos atan sinh cosh tanh sqrt cbrt abs exp ln log log10 log2 floor ceil`, and implicit multiplication (`2x`, `3sin(x)`); it is a bounded grammar, never `eval`. `from`/`to` restrict a curve to part of the window and `label` names it in the legend. The legacy top-level `points` list (2–80 pairs) and `{"points": [...]}` curves are still accepted.
+`curves` (1–4) either evaluate an `expression` or supply `points`. In this original `plot` format, `expression` supports `+ - * / ^`, parentheses, the variable `x`, `pi`, `e`, `tau`, `sin cos tan asin acos atan sinh cosh tanh sqrt cbrt abs exp ln log log10 log2 floor ceil`, and implicit multiplication (`2x`, `3sin(x)`); it is a bounded grammar, never `eval`. The `curve-plot` formats below additionally use `y`, `t` and `theta` only in their explicitly declared modes. `from`/`to` restrict a curve to part of the window and `label` names it in the legend. The legacy top-level `points` list (2–80 pairs) and `{"points": [...]}` curves are still accepted.
 
 `xRange` and `yRange` are ascending `[min,max]` pairs with spans at least 0.001. A missing `xRange` is derived from the curves' `from`/`to` or from the samples; a missing `yRange` is fitted to the evaluated curves and the samples, so a point-only plot is framed around its own data. Every number must be finite with absolute value at most 10,000, and when a `yRange` is supplied all samples must lie inside it. Optional axis labels are at most 16 characters each (defaults `x`, `y`).
 
 The app draws labeled axes with round ticks and connects samples with straight lines. Identically written expression branches can share annotations while retaining their individual domains; matching labels share a legend entry and color. The check is conservative, not algebraic equivalence. It does not enforce increasing x or infer discontinuities; curves are clipped to the frame and asymptotes are broken rather than joined. Values in accessibility descriptions include the supplied samples.
 
 Each rendered diagram has an **Expand diagram** button that opens a larger scrollable, themed view. Use the zoom buttons or Ctrl+scroll (Command+scroll on macOS) to zoom between 50% and 300%; close it with the Close button, Escape, or a click outside.
+
+### Bar, line, pie and donut charts
+
+```agila-diagram
+{"type":"bar-chart","categories":["Q1","Q2"],"series":[{"label":"Profit","values":[12,-3]},{"label":"Cost","values":[8,4]}],"orientation":"horizontal","stacked":true,"yLabel":"Amount"}
+```
+
+`bar-chart` accepts 1–8 categories and 1–4 named series, with one finite signed value per category. The default is grouped vertical bars. `orientation:"horizontal"` draws horizontal bars; `stacked:true` stacks positive values upward/rightward and negative values downward/leftward from zero separately. `line-chart` uses the same category/series shape, supports signed values, and optionally accepts `highlightCategory`. `yLabel` names the value axis. The app computes a zero-based domain including stacked totals and draws grid lines, value labels and a legend.
+
+```agila-diagram
+{"type":"pie-chart","slices":[{"label":"A","value":45},{"label":"B","value":30},{"label":"C","value":25}],"donut":true}
+```
+
+`pie-chart` accepts 1–12 slices with plain-text labels and finite nonnegative values; at least one slice must be positive. `donut:true` removes the center. The app computes wedge angles and percentages; zero-valued slices remain in the legend with 0%.
+
+### Number lines
+
+```agila-diagram
+{"type":"number-line","range":[-5,5],"intervals":[{"from":2,"fromClosed":true},{"to":-1,"toClosed":false}],"points":[0]}
+```
+
+`number-line` draws intervals and isolated solution points. `range` is an optional ascending `[min,max]` viewport; when omitted, the app derives one from the supplied endpoints and points. There can be 1–8 intervals and 1–20 points. An interval's omitted `from` or `to` is unbounded. Finite endpoints use `fromClosed`/`toClosed` booleans: `true` draws a closed dot and `false` (the default) draws an open dot. Optional interval labels are plain text. At least one interval or point is required.
+
+### Inequality graphs and feasible regions
+
+```agila-diagram
+{"type":"inequality-graph","xRange":[-5,5],"yRange":[-5,5],"inequalities":[{"left":"y","op":">","right":"2*x+1"},{"left":"x","op":">=","right":"0"}]}
+```
+
+`inequality-graph` accepts 1–6 inequalities. Each has `left` and `right` expressions in `x` and `y`, plus `op` one of `<`, `<=`, `>`, `>=`; an optional `label` names its legend entry. The common shorthand `{"expression":"y > 2*x+1"}` and `lhs`/`rhs`/`operator` aliases are also validated and normalized. Ranges are optional ascending pairs and default to `[-5,5]` on each axis.
+
+For expressions the closed parser proves are affine in `x` and `y`, the app derives the boundary coefficients and clips the viewport with half-plane intersection, so a system's feasible polygon is drawn within the chosen window. Strict boundaries are dashed. Nonlinear boundaries are rendered as approximate contours, but the app deliberately does **not** shade a nonlinear feasible region or claim an exact intersection.
+
+### Parametric, polar and implicit curves
+
+```agila-diagram
+{"type":"curve-plot","mode":"parametric","parameterRange":[0,6.283185307179586],"curves":[{"x":"cos(t)","y":"sin(t)","label":"Unit circle"}]}
+```
+
+`curve-plot` has three modes, with 1–4 curves:
+
+- `mode:"parametric"`: each curve supplies `x` and `y` expressions in `t` (or `theta`). `parameterRange` defaults to `[0,2π]`; optional per-curve `from`/`to` restrict the sampled domain, and `fromClosed`/`toClosed` mark endpoints.
+- `mode:"polar"`: each curve supplies an `expression` for `r` in `theta` or `t`. The app evaluates `x=r*cos(theta)`, `y=r*sin(theta)`; negative radii follow the usual polar convention.
+- `mode:"implicit"`: each curve supplies an `expression` in `x` and `y` equal to zero, such as `x^2+y^2-4`. Optional `xRange`/`yRange` default to `[-5,5]`; `parameterRange` is not used.
+
+All modes use the same bounded closed expression grammar as other plots—never `eval`. Parametric and polar curves are sampled with discontinuity/gap handling. Implicit curves use a fixed-grid marching-squares contour (80×60 cells), so they are numerical approximations and may miss tangencies or fine detail. Optional axis labels and legends are supported.
 
 ### Flowchart
 
@@ -61,14 +107,14 @@ Required `nodes`: 1–10 objects with unique `id` (1–16 letters, digits, under
 ## Compatibility and safety
 
 - Historical `agila-triangle` blocks retain their strict parser and original right-triangle rendering, with no rewriting of saved conversations.
-- Both formats work in Markdown lists alongside equations and citations. A supported, valid diagram in a plain `json` fence can also render for an explicit visual request; ordinary code, unsupported or invalid JSON remains code.
+- All diagram formats work in Markdown lists alongside equations and citations. A supported, valid diagram in a plain `json` fence can also render for an explicit visual request; ordinary code, unsupported or invalid JSON remains code.
 - If an explicit single `y = …` plot request receives only geometry points, the renderer can reconstruct a safely parsed curve from the request and check a supplied vertex numerically; it discloses the reconstruction. Ambiguous or unsupported expressions are not guessed.
 - Incomplete streamed `agila-diagram` fences show a placeholder until the closing fence arrives; completed invalid diagrams show an inline notice. Legacy `agila-triangle` fallback remains code.
 - A narrowly scoped fence recovery fixes one stray letter before a matching closing fence only after validating the entire diagram body. It never applies to ordinary code, unsupported fields, or untrusted markup.
 - A completed, structurally balanced `agila-diagram` fence that fails strict parsing may undergo bounded `jsonrepair`, then is revalidated by the same semantic and security checks. The rendered figure warns when syntax was repaired. Unterminated blocks and missing essential geometry are never filled in by defaults. This is not a provider retry and cannot guarantee the model's intended meaning.
 - If a completed `agila-diagram` contains unambiguous Cartesian geometry fields and omits `type`, the app infers `geometry`, validates the result, and displays a notice.
 - Unsupported optional geometry polygon colors are discarded rather than rendered, with a notice; URLs, paint servers and arbitrary CSS are never applied. Essential fields and dangerous keys remain subject to strict validation. Zod is used for this optional-style fallback, while existing type-specific validators remain authoritative.
-- Plot mapping uses D3 linear scales; existing sampling, discontinuity checks, axis-fit behavior, and math annotations are retained. The app-owned SVG renderers use theme variables. Error boundaries catch unexpected client-side rendering failures but cannot guarantee correctness.
+- Plot mapping uses D3 linear scales; existing sampling, discontinuity checks, axis-fit behavior, and math annotations are retained. Parametric/polar sampling and implicit marching-squares contours use the same app-owned SVG and theme variables. Error boundaries catch unexpected client-side rendering failures but cannot guarantee correctness.
 - Request-vs-figure checks compare a completed figure against numbers the user actually stated. For `geometry`, labelled points (`A(0, 0)`), bare coordinate pairs, and stated circle centers are compared with the drawn points (tolerance ≈ 1e-6 relative); a mismatch shows a visible warning, never a silent fix. For `triangle`, a requested right triangle whose sides are not right, and stated legs that disagree with accurately resolved sides, warn the same way. These checks read only explicitly stated coordinates and triangle measurements — never prose side lengths or angles — and say nothing when the mesh is still a proportional sketch.
 - A common model variant of `geometry` — graph-style `nodes` with ids plus `edges` referencing them — is converted to `points` and `segments` when every node has finite coordinates, every edge endpoint resolves, and labels are plain text; the rendered figure notes the conversion. An unresolvable or oversized variant keeps the strict inline error, and existing `polygons`/`segments`/`circles`/`points` data is never rewritten.
 - Copy and Markdown Export keep the original structured text; diagrams make no network requests. Output quality still depends on the selected provider/model following the format. No image-generation endpoint is required.

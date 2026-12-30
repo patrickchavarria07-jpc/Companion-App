@@ -59,7 +59,7 @@ describe('user-provided diagram acceptance suite', () => {
     expect(html.match(/class="chart-bar chart-bar-[01]"/g)).toHaveLength(10);
     expect(html).toContain('Product B, Q4: 25');
     expect(html).toContain('Product A, Q1: 12');
-    expect(html).toContain('axis starts at zero');
+    expect(html).toContain('zero baseline');
     expect(html).toContain('Revenue ($K)');
   });
 
@@ -126,7 +126,7 @@ describe('user-provided diagram acceptance suite', () => {
     { type: 'triangle-incircle', vertices: [[0, 0], [6, 0], [3, 4]], shade: 'yes' },
     { type: 'cylinder-section', radius: 0, height: 10 },
     { type: 'bar-chart', categories: ['Q1'], series: [{ label: 'A', values: [1, 2] }] },
-    { type: 'bar-chart', categories: ['Q1'], series: [{ label: 'A', values: [-1] }] },
+    { type: 'bar-chart', categories: ['Q1'], series: [{ label: 'A', values: ['-1'] }] },
     { type: 'plot', xRange: [0, 5], curves: [{ expression: 'x', to: 2, toClosed: 'true' }] },
   ])('rejects invalid input %#', value => expect(parseDrawing(JSON.stringify(value))).toBeUndefined());
 });

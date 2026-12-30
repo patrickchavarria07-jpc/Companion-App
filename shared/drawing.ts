@@ -2,7 +2,7 @@ import { compileExpression } from './expression';
 import { geometryCoordinate, parseGeometry, type Geometry } from './geometry';
 
 /** Bounded declarative drawings. No model-supplied markup, code, paths, styles, or URLs. */
-export type DiagramKind = 'geometry' | 'triangle' | 'right-triangle-squares' | 'circle' | 'coordinate-circle' | 'inscribed-square' | 'rectangle' | 'polygon' | 'polygon-reflection' | 'line-chart' | 'triangle-incircle' | 'cylinder-section' | 'bar-chart' | 'plot' | 'flowchart';
+export type DiagramKind = 'geometry' | 'triangle' | 'right-triangle-squares' | 'circle' | 'coordinate-circle' | 'inscribed-square' | 'rectangle' | 'polygon' | 'polygon-reflection' | 'line-chart' | 'triangle-incircle' | 'cylinder-section' | 'bar-chart' | 'pie-chart' | 'plot' | 'number-line' | 'inequality-graph' | 'curve-plot' | 'flowchart';
 
 /**
  * A side or other length: a real number in the diagram's own unit (the figure is then drawn to
@@ -13,6 +13,50 @@ type Side = number | string;
 type Angle = number | string;
 
 type Caption = { caption?: string };
+
+type ChartSeries = { label: string; values: number[] };
+
+type NumberLineInterval = {
+  /** Omitted ends are unbounded; the viewport supplies the visible part of the line. */
+  from?: number;
+  to?: number;
+  fromClosed?: boolean;
+  toClosed?: boolean;
+  label?: string;
+};
+
+type Inequality = {
+  left: string;
+  op: '<' | '<=' | '>' | '>=';
+  right: string;
+  label?: string;
+};
+
+type CurvePlotBase = {
+  xRange?: [number, number];
+  yRange?: [number, number];
+  xLabel?: string;
+  yLabel?: string;
+};
+
+type CurvePlot =
+  | (CurvePlotBase & {
+    type: 'curve-plot';
+    mode: 'parametric';
+    parameterRange?: [number, number];
+    curves: { x: string; y: string; from?: number; to?: number; fromClosed?: boolean; toClosed?: boolean; label?: string }[];
+  })
+  | (CurvePlotBase & {
+    type: 'curve-plot';
+    mode: 'polar';
+    parameterRange?: [number, number];
+    curves: { expression: string; from?: number; to?: number; fromClosed?: boolean; toClosed?: boolean; label?: string }[];
+  })
+  | (CurvePlotBase & {
+    type: 'curve-plot';
+    mode: 'implicit';
+    curves: { expression: string; label?: string }[];
+  });
 
 /** One drawn curve. Either a sampled point list or an expression the app evaluates itself. */
 type Curve =
@@ -45,10 +89,27 @@ export type Drawing = Caption & (
   | { type: 'right-triangle-squares'; a: number; b: number; c?: number }
   | { type: 'polygon'; vertices: [number, number][]; labels?: string[] }
   | { type: 'polygon-reflection'; polygon: [number, number][]; reflectionLine: 'x-axis' | 'y-axis' | 'y=x' | 'y=-x'; labels?: string[] }
-  | { type: 'line-chart'; categories: string[]; series: { label: string; values: number[] }[]; yLabel?: string; highlightCategory?: string }
+  | { type: 'line-chart'; categories: string[]; series: ChartSeries[]; yLabel?: string; highlightCategory?: string }
   | { type: 'triangle-incircle'; vertices: [[number, number], [number, number], [number, number]]; labels?: string[]; shade?: boolean }
   | { type: 'cylinder-section'; radius: number; height: number }
-  | { type: 'bar-chart'; categories: string[]; series: { label: string; values: number[] }[]; yLabel?: string }
+  | { type: 'bar-chart'; categories: string[]; series: ChartSeries[]; yLabel?: string; orientation?: 'vertical' | 'horizontal'; stacked?: boolean }
+  | { type: 'pie-chart'; slices: { label: string; value: number }[]; donut?: boolean }
+  | {
+    type: 'number-line';
+    range?: [number, number];
+    intervals?: NumberLineInterval[];
+    points?: number[];
+    xLabel?: string;
+  }
+  | {
+    type: 'inequality-graph';
+    inequalities: Inequality[];
+    xRange?: [number, number];
+    yRange?: [number, number];
+    xLabel?: string;
+    yLabel?: string;
+  }
+  | CurvePlot
   | { type: 'inscribed-square'; radius?: Side; center?: [number, number]; shade?: boolean }
   | { type: 'coordinate-circle'; center: [number, number]; radius: number; showXAxisIntersections?: boolean; showYAxisIntersections?: boolean; showCardinalPoints?: boolean }
   | { type: 'circle'; radius?: Side; diameter?: Side; circumference?: Side; area?: Side; radiusLabel?: string }
@@ -93,20 +154,23 @@ const formats: Record<DiagramKind, string> = {
   polygon: '{"type":"polygon","vertices":[[1,1],[5,1],[3,4]],"labels":["A (1, 1)","B (5, 1)","C (3, 4)"]}. Use this format for a triangle or polygon with given vertex coordinates. Supply 3-12 coordinate pairs in boundary order and optional one plain-text label per vertex (<=40 chars). Coordinates must be numbers; preserve their exact values and order. The app uses equal x/y scale and labels the vertices.',
   'inscribed-square': '{"type":"inscribed-square","radius":5,"center":[0,0],"shade":true}. Use this exact type when a square is inscribed inside a circle. The app draws both shapes and shades the area inside the circle but outside the square when shade is true. Set shade to true only if that region is requested, otherwise false. Give the actual radius as a NUMBER if known, otherwise omit radius; center is an optional [x,y] numeric pair. Do not replace this with a circle-only diagram.',
   'polygon-reflection': '{"type":"polygon-reflection","polygon":[[1,1],[4,1],[3,4],[1,3]],"reflectionLine":"y=-x","labels":["A","B","C","D"]}. Use for a polygon reflected across x-axis, y-axis, y=x, or y=-x. Give original vertices in boundary order; the app calculates the reflected coordinates and draws both figures and the reflection line.',
-  'line-chart': '{"type":"line-chart","categories":["Jan","Feb","Mar"],"series":[{"label":"Revenue","values":[12,15,14]},{"label":"Expenses","values":[10,11,16]}],"yLabel":"$K","highlightCategory":"Mar"}. Provide 1-8 ordered categories, 1-4 named series and one nonnegative number per category. Use highlightCategory only if requested and verify the actual category; app connects each series in order.',
+  'line-chart': '{"type":"line-chart","categories":["Jan","Feb","Mar"],"series":[{"label":"Revenue","values":[12,15,14]},{"label":"Expenses","values":[10,11,16]}],"yLabel":"$K","highlightCategory":"Mar"}. Provide 1-8 ordered categories, 1-4 named series and one finite signed number per category (negative values are allowed). Use highlightCategory only if requested and verify the actual category; the app connects each series in order.',
   'triangle-incircle': '{"type":"triangle-incircle","vertices":[[0,0],[6,0],[3,4]],"labels":["A","B","C"],"shade":true}. Use when a circle is inscribed in a triangle. Supply the actual three vertices in boundary order; optional labels identify them. The app computes the incenter and radius and shades inside the triangle but outside the circle if requested.',
   'cylinder-section': '{"type":"cylinder-section","radius":4,"height":10}. Use for an axial side cross-section of a cylinder with a diagonal drawn from upper left to lower right. Supply positive numeric radius and height. The width is the diameter. This is a 2D axial view, not the elliptical section of an oblique cutting plane.',
-  'bar-chart': '{"type":"bar-chart","categories":["Q1","Q2"],"series":[{"label":"Product A","values":[12,15]},{"label":"Product B","values":[10,16]}],"yLabel":"Revenue ($K)"}. Supply categories in order, 1-4 named series, and one nonnegative finite value per category. The app draws grouped bars from zero. Preserve user data and units; Q1-Q4 denote quarters, not months.',
+  'bar-chart': '{"type":"bar-chart","categories":["Q1","Q2"],"series":[{"label":"Product A","values":[12,15]},{"label":"Product B","values":[10,16]}],"yLabel":"Revenue ($K)","orientation":"vertical","stacked":false}. Supply 1-8 categories in order and 1-4 named series with one finite signed value per category; negative values are allowed. Omit orientation or use "vertical"; use "horizontal" for horizontal bars. Set "stacked":true for stacked bars (positive and negative stacks grow from zero separately); otherwise bars are grouped. Preserve user data and units.', 'pie-chart': '{"type":"pie-chart","slices":[{"label":"A","value":45},{"label":"B","value":30},{"label":"C","value":25}],"donut":false}. Supply 1-12 slices with plain-text labels and finite nonnegative values; at least one value must be positive. Set "donut":true for a donut chart. The app computes angles and percentages from the values.',
   'coordinate-circle': '{"type":"coordinate-circle","center":[2,-3],"radius":5,"showYAxisIntersections":true}. Use for a circle with numeric center coordinates and radius on coordinate axes. Give the actual center and radius as numbers. Set showYAxisIntersections, showXAxisIntersections, or "showCardinalPoints":true only when requested. The app calculates and labels the center and requested intersections, including tangency and no-intersection cases. Do not substitute a generic circle. Example values are not answers.',
   circle: '{"type":"circle","radius":5} or {"type":"circle","diameter":10} or {"type":"circle","area":"?"}. Give one known measure as a NUMBER — radius, diameter, circumference or area — and the app computes and draws the rest; further measures can be strings naming what to find. Unknowns are strings such as "?" or "r = ?". Optional radiusLabel/radius text <=24 chars.',
   rectangle: '{"type":"rectangle","width":8,"height":2} or {"type":"rectangle","width":8,"area":24}. Give known width/height/area/perimeter as NUMBERS so the figure is drawn to scale; unknowns are strings such as "w = ?". Optional widthLabel/heightLabel text <=24 chars. Squares are rectangles with equal sides.',
   plot: '{"type":"plot","xRange":[-2,6],"curves":[{"expression":"x^2 - 3x + 1"}]}. Give xRange [min,max]. Up to 4 curves with expression and optional label. Expressions support + - * / ^, parentheses, x, pi, e, implicit multiplication, and sin cos tan asin acos atan sinh cosh tanh sqrt cbrt abs exp ln log log10 log2 floor ceil. Piecewise: use from/to and fromClosed/toClosed booleans on each piece. Set yRange only to force a window; otherwise it is fitted. Points: 2-80 pairs, or 1-80 when curves are present. For exactly two expression curves, use "showIntersections":true when asked to highlight intersections and "shadeBetween":true for the bounded region. Include intersections in xRange. To shade one curve against the x-axis use "shadeToAxis":{"curve":0,"from":1,"to":3}; for a local minimum use "extrema":[{"curve":0,"x":2,"kind":"minimum"}]. Curve indices start at 0. Optional xLabel/yLabel <=16 chars. No LaTeX or code.',
+  'number-line': '{"type":"number-line","range":[-5,5],"intervals":[{"from":2,"fromClosed":true},{"to":-1,"toClosed":false}],"points":[0]}. Use for a number line, intervals, or inequality solution sets. Give an ascending range [min,max] (optional; otherwise fitted). Each interval has optional numeric from/to; an omitted end is unbounded, and fromClosed/toClosed booleans mark included endpoints (default open). Add points as numbers for isolated solutions. At least one interval or point is required; labels are optional plain text.',
+  'inequality-graph': '{"type":"inequality-graph","xRange":[-5,5],"yRange":[-5,5],"inequalities":[{"left":"y","op":">","right":"2*x+1"},{"left":"x","op":">=","right":"0"}]}. Use for linear inequalities and their feasible region. Each inequality has left/right expressions in x and y and op <, <=, >, or >=; at most 6. The app draws boundary lines and clips the viewport to their intersection. Ranges are optional ascending pairs; otherwise use [-5,5]. Optional label names an inequality in the legend. Nonlinear boundaries are shown only approximately, without feasible-region shading.',
+  'curve-plot': '{"type":"curve-plot","mode":"parametric","parameterRange":[0,6.283185307179586],"curves":[{"x":"cos(t)","y":"sin(t)","label":"Unit circle"}]}. Use mode "parametric" with x/y expressions in t, or "polar" with an expression in theta (or t) for r and x=r*cos(theta), y=r*sin(theta). parameterRange defaults to [0,2pi] for these modes; from/to can restrict each curve. For implicit curves use "mode":"implicit" and expressions in x and y equal to zero, for example {"type":"curve-plot","mode":"implicit","xRange":[-3,3],"yRange":[-3,3],"curves":[{"expression":"x^2+y^2-4"}]}. Up to 4 curves; optional xRange/yRange are ascending pairs. Implicit contours are numerical approximations.',
   flowchart: '{"type":"flowchart","nodes":[{"id":"a","label":"Is it raining?","shape":"decision"},{"id":"b","label":"Take an umbrella"},{"id":"c","label":"Go outside"}],"edges":[{"from":"a","to":"b","label":"yes"},{"from":"a","to":"c","label":"no"}]}. 1-10 nodes, unique alphanumeric ids <=16 chars, labels <=240 chars (they wrap onto two lines and shrink to fit). Use "shape":"decision" for a question with two or more labelled exits (drawn as a diamond) and omit shape or use "process" for a step. 0-16 directed edges referencing these ids, optional label <=16 chars; a decision needs outgoing edges labelled yes/no or similar. A step may loop back to itself when the process explicitly retries it. Optional "direction":"right" for a left-to-right flow; the default is top-to-bottom.',
 };
 
 /** Only the selected format travels with a relevant request, never the entire catalog. */
 export function drawingInstructions(kind: DiagramKind): string {
-  return `When drawing, emit a fenced ${drawingLanguage} JSON object with a top-level "type" field near the relevant explanation. ${formats[kind]} Optional caption <=160 chars. Plain text labels only (no HTML, LaTeX, SVG, URLs or scripts). Figures and graphs are drawn to scale by the app from the numbers you give, so numbers must be real measurements; write a string like "?" for a genuinely unknown length. Stay on the user's topic; never invent a reason to draw. Honor no-diagram/text-only requests. For geometry lessons include a useful diagram; for quizzes use a separate diagram per relevant question and leave unknown answers as ? unless solutions are requested. Keep prose outside the fence; close with three backticks alone.`;
+  return `When drawing, emit a fenced ${drawingLanguage} JSON object with a top-level "type" field near the relevant explanation. ${formats[kind]} Optional caption <=160 chars. Plain text labels only (no HTML, LaTeX, SVG, URLs or scripts). For geometry figures, use real measurements and write a string like "?" for a genuinely unknown length; for charts and math plots, use the finite numeric fields described above. Stay on the user's topic; never invent a reason to draw. Honor no-diagram/text-only requests. For geometry lessons include a useful diagram; for quizzes use a separate diagram per relevant question and leave unknown answers as ? unless solutions are requested. Keep prose outside the fence; close with three backticks alone.`;
 }
 
 function record(value: unknown): value is Record<string, unknown> {
@@ -222,7 +286,9 @@ function parseCurve(value: unknown): boolean {
   if (hasDangerousKey(value, allowed)) return false;
   if ('expression' in value) {
     if (value.label !== undefined && !text(value.label, 80)) delete value.label;
-    if (!text(value.expression, 200) || !compileExpression(value.expression)) return false;
+    const expression = text(value.expression, 200) ? compileExpression(value.expression) : undefined;
+    // The original plot format is y=f(x); other variables belong to curve-plot's explicit modes.
+    if (!expression || expression.variables.some(name => name !== 'x')) return false;
     if (value.fromClosed !== undefined && (typeof value.fromClosed !== 'boolean' || typeof value.from !== 'number')) return false;
     if (value.toClosed !== undefined && (typeof value.toClosed !== 'boolean' || typeof value.to !== 'number')) return false;
     if (!optionalText(value.from, 24) && !number(value.from)) return false;
@@ -339,7 +405,7 @@ export function parseDrawing(source: string): Drawing | undefined {
         for (const item of v.series) {
           if (!record(item) || hasDangerousKey(item, ['label', 'name', 'values'])) return undefined;
           if (item.label === undefined) item.label = item.name;
-          if (!text(item.label, 40) || !Array.isArray(item.values) || item.values.length !== v.categories.length || !item.values.every(value => number(value) && value >= 0)) return undefined;
+          if (!text(item.label, 40) || !Array.isArray(item.values) || item.values.length !== v.categories.length || !item.values.every(number)) return undefined;
         }
         if (!optionalText(v.yLabel, 40) || (v.highlightCategory !== undefined && (!text(v.highlightCategory, 24) || !v.categories.includes(v.highlightCategory)))) return undefined;
         delete v.months; delete v.highlightMonth;
@@ -359,13 +425,107 @@ export function parseDrawing(source: string): Drawing | undefined {
       case 'cylinder-section':
         if (hasDangerousKey(v, [...base, 'radius', 'height']) || !measurement(v.radius) || !measurement(v.height)) return undefined;
         break;
-      case 'bar-chart':
-        if (hasDangerousKey(v, [...base, 'categories', 'series', 'yLabel'])) return undefined;
+      case 'bar-chart': {
+        if (hasDangerousKey(v, [...base, 'categories', 'series', 'yLabel', 'orientation', 'stacked'])) return undefined;
         if (!Array.isArray(v.categories) || v.categories.length < 1 || v.categories.length > 8 || !v.categories.every(label => text(label, 24))) return undefined;
         if (!Array.isArray(v.series) || v.series.length < 1 || v.series.length > 4 || !v.series.every(item =>
-          record(item) && !hasDangerousKey(item, ['label', 'values']) && text(item.label, 40) && Array.isArray(item.values) && item.values.length === (v.categories as unknown[]).length && item.values.every(value => number(value) && value >= 0))) return undefined;
-        if (!optionalText(v.yLabel, 40)) return undefined;
+          record(item) && !hasDangerousKey(item, ['label', 'values']) && text(item.label, 40) && Array.isArray(item.values) && item.values.length === (v.categories as unknown[]).length && item.values.every(number))) return undefined;
+        if (!optionalText(v.yLabel, 40) || (v.orientation !== undefined && v.orientation !== 'vertical' && v.orientation !== 'horizontal') || (v.stacked !== undefined && typeof v.stacked !== 'boolean')) return undefined;
         break;
+      }
+      case 'pie-chart': {
+        if (hasDangerousKey(v, [...base, 'slices', 'donut'])) return undefined;
+        if (!Array.isArray(v.slices) || v.slices.length < 1 || v.slices.length > 12 || !v.slices.every(item =>
+          record(item) && !hasDangerousKey(item, ['label', 'value']) && text(item.label, 40) && number(item.value) && item.value >= 0)) return undefined;
+        if (!v.slices.some(item => (item as { value: number }).value > 0) || (v.donut !== undefined && typeof v.donut !== 'boolean')) return undefined;
+        break;
+      }
+      case 'number-line': {
+        if (hasDangerousKey(v, [...base, 'range', 'intervals', 'points', 'xLabel'])) return undefined;
+        if (v.range !== undefined && !range(v.range)) return undefined;
+        if (!optionalText(v.xLabel, 80)) return undefined;
+        if (v.intervals !== undefined) {
+          if (!Array.isArray(v.intervals) || v.intervals.length < 1 || v.intervals.length > 8 || !v.intervals.every(item => {
+            if (!record(item) || hasDangerousKey(item, ['from', 'to', 'fromClosed', 'toClosed', 'label'])) return false;
+            if ((item.from !== undefined && !number(item.from)) || (item.to !== undefined && !number(item.to))) return false;
+            if (item.from !== undefined && item.to !== undefined && (item.to as number) <= (item.from as number)) return false;
+            if (item.fromClosed !== undefined && (typeof item.fromClosed !== 'boolean' || typeof item.from !== 'number')) return false;
+            if (item.toClosed !== undefined && (typeof item.toClosed !== 'boolean' || typeof item.to !== 'number')) return false;
+            return optionalText(item.label, 80);
+          })) return undefined;
+        }
+        if (v.points !== undefined && (!Array.isArray(v.points) || v.points.length < 1 || v.points.length > 20 || !v.points.every(number))) return undefined;
+        if (v.intervals === undefined && v.points === undefined) return undefined;
+        if (v.range === undefined) {
+          const values = [
+            ...((v.intervals as Record<string, unknown>[] | undefined) ?? []).flatMap(item => [item.from, item.to].filter((value): value is number => typeof value === 'number')),
+            ...((v.points as number[] | undefined) ?? []),
+          ];
+          let low = values.length ? Math.min(...values) : -10, high = values.length ? Math.max(...values) : 10;
+          if ((v.intervals as Record<string, unknown>[] | undefined)?.some(item => item.from === undefined)) low = Math.min(low, -10);
+          if ((v.intervals as Record<string, unknown>[] | undefined)?.some(item => item.to === undefined)) high = Math.max(high, 10);
+          const padding = Math.max(1, (high - low) * 0.15);
+          v.range = [low - padding, high + padding];
+        }
+        break;
+      }
+      case 'inequality-graph': {
+        if (hasDangerousKey(v, [...base, 'inequalities', 'xRange', 'yRange', 'xLabel', 'yLabel'])) return undefined;
+        if (v.xRange !== undefined && !range(v.xRange)) return undefined;
+        if (v.yRange !== undefined && !range(v.yRange)) return undefined;
+        if (!optionalText(v.xLabel, 80) || !optionalText(v.yLabel, 80)) return undefined;
+        if (!Array.isArray(v.inequalities) || v.inequalities.length < 1 || v.inequalities.length > 6 || !v.inequalities.every(item => {
+          if (!record(item) || hasDangerousKey(item, ['left', 'right', 'op', 'operator', 'lhs', 'rhs', 'label', 'expression'])) return false;
+          if (item.left === undefined && item.lhs !== undefined) item.left = item.lhs;
+          if (item.right === undefined && item.rhs !== undefined) item.right = item.rhs;
+          if (item.op === undefined && item.operator !== undefined) item.op = item.operator;
+          if (item.expression !== undefined) {
+            if (typeof item.expression !== 'string' || item.left !== undefined || item.right !== undefined) return false;
+            const match = /^(.*?)(<=|>=|<|>)(.*)$/.exec(item.expression);
+            if (!match) return false;
+            item.left = match[1]; item.op = match[2]; item.right = match[3];
+          }
+          delete item.lhs; delete item.rhs; delete item.operator; delete item.expression;
+          if (!text(item.left, 200) || !text(item.right, 200) || !['<', '<=', '>', '>='].includes(item.op as string) || !optionalText(item.label, 80)) return false;
+          const left = compileExpression(item.left), right = compileExpression(item.right);
+          return !!left && !!right && [...left.variables, ...right.variables].every(name => name === 'x' || name === 'y');
+        })) return undefined;
+        break;
+      }
+      case 'curve-plot': {
+        if (hasDangerousKey(v, [...base, 'mode', 'curves', 'parameterRange', 'xRange', 'yRange', 'xLabel', 'yLabel'])) return undefined;
+        if (!['parametric', 'polar', 'implicit'].includes(v.mode as string)) return undefined;
+        if (v.xRange !== undefined && !range(v.xRange)) return undefined;
+        if (v.yRange !== undefined && !range(v.yRange)) return undefined;
+        if (!optionalText(v.xLabel, 80) || !optionalText(v.yLabel, 80)) return undefined;
+        if (v.mode !== 'implicit' && v.parameterRange !== undefined && !range(v.parameterRange)) return undefined;
+        if (v.mode === 'implicit' && v.parameterRange !== undefined) return undefined;
+        if (!Array.isArray(v.curves) || v.curves.length < 1 || v.curves.length > 4 || !v.curves.every(item => {
+          if (!record(item)) return false;
+          const allowed = v.mode === 'parametric' ? ['x', 'y', 'from', 'to', 'fromClosed', 'toClosed', 'label']
+            : v.mode === 'polar' ? ['expression', 'from', 'to', 'fromClosed', 'toClosed', 'label'] : ['expression', 'label'];
+          if (hasDangerousKey(item, allowed) || !optionalText(item.label, 80)) return false;
+          if (v.mode === 'parametric') {
+            if (!text(item.x, 200) || !text(item.y, 200)) return false;
+            const x = compileExpression(item.x), y = compileExpression(item.y);
+            if (!x || !y || ![...x.variables, ...y.variables].every(name => name === 't' || name === 'theta')) return false;
+          } else {
+            if (!text(item.expression, 200)) return false;
+            const expression = compileExpression(item.expression);
+            if (!expression) return false;
+            const variables = v.mode === 'polar' ? expression.variables.every(name => name === 't' || name === 'theta') : expression.variables.every(name => name === 'x' || name === 'y');
+            if (!variables || (v.mode === 'implicit' && expression.variables.length === 0)) return false;
+          }
+          if (v.mode !== 'implicit') {
+            if ((item.from !== undefined && !number(item.from)) || (item.to !== undefined && !number(item.to))) return false;
+            if (item.from !== undefined && item.to !== undefined && (item.to as number) <= (item.from as number)) return false;
+            if (item.fromClosed !== undefined && (typeof item.fromClosed !== 'boolean' || typeof item.from !== 'number')) return false;
+            if (item.toClosed !== undefined && (typeof item.toClosed !== 'boolean' || typeof item.to !== 'number')) return false;
+          }
+          return true;
+        })) return undefined;
+        break;
+      }
       case 'inscribed-square':
         if (hasDangerousKey(v, [...base, 'radius', 'center', 'shade'])) return undefined;
         if (!optionalSide(v.radius) || (v.center !== undefined && !pair(v.center))) return undefined;

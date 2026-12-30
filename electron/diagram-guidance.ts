@@ -57,6 +57,20 @@ export function drawingKind(messages: Message[], mode: DiagramMode = defaultDiag
     if (textOnly.test(text)) return undefined;
     if (creativeTask.test(text) && !explicitDrawing.test(text) && !/\bflow[ -]?chart\b/i.test(text)) return undefined;
     if (wordMeaning.test(text) && !explicitDrawing.test(text)) return undefined;
+    if (/\b(?:pie|donut)\b/i.test(text) && (/\b(?:chart|graph|data|values?|slices?)\b/i.test(text) || /\b(?:draw|show|make|create|plot|graph)\b/i.test(text))) return 'pie-chart';
+    if (/\bnumber[ -]?lines?\b/i.test(text) || (/\bintervals?\b/i.test(text) && /\b(?:solution|inequal|number|draw|plot|graph)\b/i.test(text))) return 'number-line';
+    const inequalityWords = /\b(?:inequalit(?:y|ies)|feasible[ -]?regions?|systems? of inequalities)\b/i.test(text);
+    const comparisonRequest = /\b(?:draw|show|plot|graph|sketch|visualize|illustrate)\b/i.test(text)
+      && /(?:<=|>=|(?<=\s)[<>](?=\s))/i.test(text)
+      && !/\bpiecewise\b|\bf\s*\(\s*x\s*\)\s*=|\bbranches?\b/i.test(text);
+    if (inequalityWords || comparisonRequest) return 'inequality-graph';
+    const visualMath = /\b(?:draw|show|plot|graph|sketch|visualize|illustrate|make|create)\b/i.test(text);
+    const parametric = /\bparametric\b/i.test(text) || (visualMath && /\b[xy]\s*=\s*[^;\n]*\bt\b/i.test(text));
+    const polar = /\bpolar\b/i.test(text) || (visualMath && /\br\s*=\s*[^;\n]*(?:theta|\bt\b)/i.test(text));
+    const equationLeft = text.split('=')[0];
+    const implicitEquation = /=/.test(text) && /(?:x[^=;\n]*[+\-*/][^=;\n]*y|y[^=;\n]*[+\-*/][^=;\n]*x)/i.test(equationLeft);
+    const implicit = /\bimplicit\b/i.test(text) || (visualMath && implicitEquation);
+    if ((parametric || polar || implicit) && /\b(?:curve|curves|equation|graph|plot|draw|show|sketch|visualize|illustrate|parametri[sz]e)\b/i.test(text)) return 'curve-plot';
     if (/\b(?:line[ -]chart|line[ -]graph)\b/i.test(text)) return 'line-chart';
     if (/\b(?:reflect(?:ion|ed)?|mirror)\b/i.test(text) && /\b(?:polygon|quadrilateral|triangle|vertices)\b/i.test(text)) return 'polygon-reflection';
     if (/\b(?:bar[ -]chart|bar[ -]graph)\b/i.test(text)) return 'bar-chart';
@@ -125,5 +139,10 @@ export function withDiagramGuidance(systemPrompt: string, messages: Message[], m
   const loginGuidance = kind === 'flowchart' && /\b(?:login|log[ -]?in|sign[ -]?in)\b/i.test(latestUser) && /\b(?:lockout|locked|lock)\b/i.test(latestUser)
     ? '\nFor login lockout, follow the requested failure threshold exactly. After a bad password, increment attempts and use a decision comparing the updated count to the threshold: retry below it, lock at or above it. Never route every first failure straight to lockout. Grant access only after all requested authentication checks. Use "direction":"down" or omit it.' : '';
   const coordinateOption = kind === 'plot' ? '\nFor coordinate primitives and shapes (not function graphs), you may instead use: ' + drawingInstructions('geometry') : '';
-  return defaultPrompt + '\n\n' + drawingInstructions(kind) + coordinateOption + annotationGuidance + circleFacts + loginGuidance + systemPrompt.slice(defaultPrompt.length);
+  const chartGuidance = kind === 'bar-chart'
+    ? (/\bhorizontal\b/i.test(latestUser) ? '\nUse "orientation":"horizontal" for the requested horizontal bars. ' : '')
+      + (/\bstacked\b/i.test(latestUser) ? '\nUse "stacked":true for the requested stacked bars. ' : '')
+    : kind === 'pie-chart' && /\bdonut\b/i.test(latestUser)
+      ? '\nUse "donut":true for the requested donut chart. ' : '';
+  return defaultPrompt + '\n\n' + drawingInstructions(kind) + coordinateOption + annotationGuidance + circleFacts + loginGuidance + chartGuidance + systemPrompt.slice(defaultPrompt.length);
 }

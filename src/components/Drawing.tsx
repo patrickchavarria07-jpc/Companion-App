@@ -9,18 +9,27 @@ import { CoordinateCircle } from './CoordinateCircle';
 import { Geometry } from './Geometry';
 import { DiagramViewer } from './DiagramViewer';
 import { PolygonReflection, LineChart } from './ComparisonDiagrams';
-import { TriangleIncircle, CylinderSection, BarChart } from './ExtendedDiagrams';
+import { TriangleIncircle, CylinderSection, BarChart, PieChart } from './ExtendedDiagrams';
 import { InscribedSquare } from './InscribedSquare';
 import { RightTriangleSquares } from './RightTriangleSquares';
 import { flowchartLayout, horizontalFlowchart, plotHeight } from './drawing-layout';
 import { plotFrame, plotWindow } from './plot-layout';
+import { CurvePlot } from './CurvePlot';
+import { NumberLine } from './NumberLine';
+import { InequalityGraph } from './InequalityGraph';
+import { barChartHeight, curvePlotHeight, inequalityGraphHeight, numberLineHeight, pieChartHeight } from './math-layout';
 
 /** All geometry is computed by the app. Text is escaped by React; no model markup is used. */
 export function Drawing({ diagram, estimatedAsymptotes = false, warning, showTriangleAngles = false }: { diagram: Drawing; estimatedAsymptotes?: boolean; warning?: string; showTriangleAngles?: boolean }) {
   const layout = diagram.type === 'flowchart' ? flowchartLayout(diagram) : undefined;
   const height = layout ? layout.height
     : diagram.type === 'plot' ? plotHeight(diagram)
-    : (diagram.type === 'bar-chart' || diagram.type === 'line-chart') ? Math.max(340, 320 + diagram.series.length * 19)
+    : diagram.type === 'curve-plot' ? curvePlotHeight(diagram)
+    : diagram.type === 'number-line' ? numberLineHeight
+    : diagram.type === 'inequality-graph' ? inequalityGraphHeight(diagram)
+    : diagram.type === 'bar-chart' ? barChartHeight(diagram)
+    : diagram.type === 'line-chart' ? Math.max(340, 320 + diagram.series.length * 19)
+    : diagram.type === 'pie-chart' ? pieChartHeight(diagram)
     : diagram.type === 'circle' ? circleHeight(diagram)
     : diagram.type === 'triangle' ? triangleHeight(diagram)
     : diagram.type === 'rectangle' ? rectangleHeight(diagram)
@@ -37,12 +46,16 @@ export function Drawing({ diagram, estimatedAsymptotes = false, warning, showTri
         {diagram.type === 'inscribed-square' && <InscribedSquare diagram={diagram} />}
         {diagram.type === 'rectangle' && <Rectangle diagram={diagram} />}
         {diagram.type === 'plot' && <Plot diagram={diagram} />}
+        {diagram.type === 'curve-plot' && <CurvePlot diagram={diagram} />}
+        {diagram.type === 'number-line' && <NumberLine diagram={diagram} />}
+        {diagram.type === 'inequality-graph' && <InequalityGraph diagram={diagram} />}
         {diagram.type === 'polygon' && <Polygon diagram={diagram} />}
         {diagram.type === 'polygon-reflection' && <PolygonReflection diagram={diagram} />}
         {diagram.type === 'line-chart' && <LineChart diagram={diagram} />}
         {diagram.type === 'triangle-incircle' && <TriangleIncircle diagram={diagram} />}
         {diagram.type === 'cylinder-section' && <CylinderSection diagram={diagram} />}
         {diagram.type === 'bar-chart' && <BarChart diagram={diagram} />}
+        {diagram.type === 'pie-chart' && <PieChart diagram={diagram} />}
         {layout && <Flowchart layout={layout} />}
       </svg></div>
   );
@@ -129,10 +142,10 @@ function scaleNote(diagram: Drawing): string {
     case 'inscribed-square': return 'Square inscribed in circle · proportions to scale';
     case 'geometry': return 'Equal axis scale · coordinate geometry';
     case 'polygon-reflection': return 'Equal axis scale · reflected coordinates computed';
-    case 'line-chart': return 'Connected data points · axis starts at zero';
+    case 'line-chart': return 'Connected data points · zero baseline · signed values supported';
     case 'triangle-incircle': return 'Equal axis scale · incenter computed from vertices';
     case 'cylinder-section': return 'Axial side view · proportions to scale';
-    case 'bar-chart': return 'Grouped values · axis starts at zero';
+    case 'bar-chart': return `${diagram.stacked ? 'Stacked' : 'Grouped'} ${diagram.orientation === 'horizontal' ? 'horizontal' : 'vertical'} values · zero baseline · signed values supported`;
     case 'coordinate-circle': return 'Equal axis scale · intersections rounded';
     case 'polygon': return 'Vertices drawn to scale';
     case 'plot': {
@@ -159,6 +172,10 @@ function scaleNote(diagram: Drawing): string {
       if (problem) return `Check these measurements: ${problem}`;
       return rectangleSize(diagram) ? 'Drawn to scale from the given measurements' : 'Schematic · not to scale';
     }
+    case 'pie-chart': return diagram.donut ? 'Donut chart · percentages computed from slice values' : 'Pie chart · percentages computed from slice values';
+    case 'number-line': return 'Number line · interval endpoints and solution points';
+    case 'inequality-graph': return 'Linear inequalities · feasible region clipped to the viewport';
+    case 'curve-plot': return diagram.mode === 'implicit' ? 'Implicit curve · numerical contour approximation' : diagram.mode === 'polar' ? 'Polar curve · sampled from the closed expression grammar' : 'Parametric curve · sampled from the closed expression grammar';
     case 'flowchart': return diagram.direction === 'right' && !horizontalFlowchart(diagram) ? 'Vertical layout for readability' : 'Flowchart';
   }
 }
@@ -179,7 +196,7 @@ function describe(d: Drawing): string {
     case 'line-chart': return `Line chart: ${d.categories.join(', ')}. ${d.series.map(series => `${series.label}: ${series.values.join(', ')}`).join('; ')}.${d.highlightCategory ? ` Highlighted: ${d.highlightCategory}.` : ''} ${d.yLabel ?? ''}`;
     case 'triangle-incircle': return `Triangle with vertices ${d.vertices.map(p => `(${p.join(', ')})`).join(', ')} and its incircle.${d.shade ? ' The region inside the triangle and outside the circle is shaded.' : ''}`;
     case 'cylinder-section': return `Axial cross-section of cylinder, radius ${d.radius}, height ${d.height}, with a diagonal from top left to bottom right.`;
-    case 'bar-chart': return `Grouped bar chart: ${d.categories.join(', ')}. ${d.series.map(series => `${series.label}: ${series.values.join(', ')}`).join('; ')}. ${d.yLabel ?? ''}`;
+    case 'bar-chart': return `${d.stacked ? 'Stacked' : 'Grouped'} ${d.orientation === 'horizontal' ? 'horizontal' : 'vertical'} bar chart: ${d.categories.join(', ')}. ${d.series.map(series => `${series.label}: ${series.values.join(', ')}`).join('; ')}. ${d.yLabel ?? ''}`;
     case 'coordinate-circle': return `Circle centered at (${d.center.join(', ')}) with radius ${d.radius} on coordinate axes.`;
     case 'inscribed-square': return `Square inscribed in a circle${d.radius !== undefined ? ` of radius ${sideText(d.radius)}` : ''}${d.center ? ` centered at (${d.center.join(', ')})` : ''}.`
       + (d.shade ? ' The region inside the circle and outside the square is shaded.' : '');
@@ -214,6 +231,10 @@ function describe(d: Drawing): string {
         + (names.length ? ` Curves: ${names.join('; ')}.` : '');
     }
     case 'polygon': return `Polygon. Vertices: ${d.vertices.map(([x, y], i) => `${d.labels?.[i] ?? `Vertex ${i + 1}`}: (${x}, ${y})`).join('; ')}.`;
+    case 'pie-chart': return `${d.donut ? 'Donut' : 'Pie'} chart: ${d.slices.map(slice => `${slice.label}: ${slice.value}`).join(', ')}.`;
+    case 'number-line': return `Number line${d.range ? ` from ${d.range[0]} to ${d.range[1]}` : ''}. ${(d.intervals ?? []).map(interval => `${interval.from ?? '-∞'} to ${interval.to ?? '∞'}${interval.label ? ` (${interval.label})` : ''}`).join('; ')}${(d.points ?? []).length ? `; points: ${d.points!.join(', ')}` : ''}.`;
+    case 'inequality-graph': return `Inequality graph: ${d.inequalities.map(item => `${item.left} ${item.op} ${item.right}`).join('; ')}.`;
+    case 'curve-plot': return d.mode === 'parametric' ? `Parametric curves: ${d.curves.map(curve => `x = ${curve.x}, y = ${curve.y}`).join('; ')}.` : d.mode === 'polar' ? `Polar curves: ${d.curves.map(curve => `r = ${curve.expression}`).join('; ')}.` : `Implicit curves: ${d.curves.map(curve => `${curve.expression} = 0`).join('; ')}.`;
     case 'flowchart': return `Flowchart. Nodes: ${d.nodes.map(n => `${n.label}${n.shape === 'decision' ? ' (decision)' : ''}`).join('; ')}.`
       + ` Arrows: ${d.edges.map(e => `${e.from} to ${e.to}${e.label ? ': ' + e.label : ''}`).join('; ')}.`;
   }
