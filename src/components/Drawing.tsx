@@ -3,6 +3,8 @@ import type { Drawing } from '../../shared/drawing';
 import { fitLabel } from '../diagram-labels';
 import { isMeasurement, placeWithScale, sideText, trim, triangleMesh, unitsScale } from '../diagram-geometry';
 import { Flowchart } from './Flowchart';
+import { SequenceDiagramView, SolidDiagram, StructuredDiagram } from './AdvancedDiagrams';
+import { sequenceHeight, sequenceWidth, solidHeight } from './advanced-layout';
 import { Plot } from './Plot';
 import { Polygon } from './Polygon';
 import { CoordinateCircle } from './CoordinateCircle';
@@ -12,7 +14,7 @@ import { PolygonReflection, LineChart } from './ComparisonDiagrams';
 import { TriangleIncircle, CylinderSection, BarChart, PieChart } from './ExtendedDiagrams';
 import { InscribedSquare } from './InscribedSquare';
 import { RightTriangleSquares } from './RightTriangleSquares';
-import { flowchartLayout, horizontalFlowchart, plotHeight } from './drawing-layout';
+import { flowchartLayout, horizontalFlowchart, plotHeight, structuredLayout } from './drawing-layout';
 import { plotFrame, plotWindow } from './plot-layout';
 import { CurvePlot } from './CurvePlot';
 import { NumberLine } from './NumberLine';
@@ -21,8 +23,12 @@ import { barChartHeight, curvePlotHeight, inequalityGraphHeight, numberLineHeigh
 
 /** All geometry is computed by the app. Text is escaped by React; no model markup is used. */
 export function Drawing({ diagram, estimatedAsymptotes = false, warning, showTriangleAngles = false }: { diagram: Drawing; estimatedAsymptotes?: boolean; warning?: string; showTriangleAngles?: boolean }) {
-  const layout = diagram.type === 'flowchart' ? flowchartLayout(diagram) : undefined;
+  const flowLayout = diagram.type === 'flowchart' ? flowchartLayout(diagram) : undefined;
+  const structured = diagram.type === 'mind-map' || diagram.type === 'state-machine' ? structuredLayout(diagram) : undefined;
+  const layout = flowLayout ?? structured;
   const height = layout ? layout.height
+    : diagram.type === 'sequence-diagram' ? sequenceHeight(diagram)
+    : diagram.type === 'solid' ? solidHeight(diagram)
     : diagram.type === 'plot' ? plotHeight(diagram)
     : diagram.type === 'curve-plot' ? curvePlotHeight(diagram)
     : diagram.type === 'number-line' ? numberLineHeight
@@ -35,8 +41,11 @@ export function Drawing({ diagram, estimatedAsymptotes = false, warning, showTri
     : diagram.type === 'rectangle' ? rectangleHeight(diagram)
     : 330;
   const description = describe(diagram);
+  const sequence = diagram.type === 'sequence-diagram' ? diagram : undefined;
+  const canvasWidth = layout?.width ?? (sequence ? sequenceWidth(sequence) : 480);
+  const scrollable = !!layout || !!sequence;
   const graphic = (
-      <div style={layout ? { '--diagram-natural-width': `${layout.width}px` } as CSSProperties : undefined} className={layout ? "flowchart-viewport" : undefined} role={layout ? "region" : undefined} aria-label={layout ? "Scrollable flowchart" : undefined} tabIndex={layout ? 0 : undefined}><svg style={layout ? { width: layout.width, maxWidth: 'none' } : undefined} viewBox={`0 0 ${layout?.width ?? 480} ${height}`} role="img" aria-label={description}>
+      <div style={scrollable ? { '--diagram-natural-width': `${canvasWidth}px` } as CSSProperties : undefined} className={scrollable ? "flowchart-viewport" : undefined} role={scrollable ? "region" : undefined} aria-label={scrollable ? "Scrollable diagram" : undefined} tabIndex={scrollable ? 0 : undefined}><svg style={scrollable ? { width: canvasWidth, maxWidth: 'none' } : undefined} viewBox={`0 0 ${canvasWidth} ${height}`} role="img" aria-label={description}>
         <title>{description}</title>
         {diagram.type === 'geometry' && <Geometry diagram={diagram} showTriangleAngles={showTriangleAngles} />}
         {diagram.type === 'triangle' && <Triangle diagram={diagram} />}
@@ -56,7 +65,10 @@ export function Drawing({ diagram, estimatedAsymptotes = false, warning, showTri
         {diagram.type === 'cylinder-section' && <CylinderSection diagram={diagram} />}
         {diagram.type === 'bar-chart' && <BarChart diagram={diagram} />}
         {diagram.type === 'pie-chart' && <PieChart diagram={diagram} />}
-        {layout && <Flowchart layout={layout} />}
+        {flowLayout && <Flowchart layout={flowLayout} />}
+        {(diagram.type === 'mind-map' || diagram.type === 'state-machine') && <StructuredDiagram diagram={diagram} />}
+        {sequence && <SequenceDiagramView diagram={sequence} />}
+        {diagram.type === 'solid' && <SolidDiagram diagram={diagram} />}
       </svg></div>
   );
   const note = scaleNote(diagram) + (estimatedAsymptotes && diagram.type === 'plot' ? ' · detected asymptotes may be incomplete' : '');
@@ -177,6 +189,10 @@ function scaleNote(diagram: Drawing): string {
     case 'inequality-graph': return 'Linear inequalities · feasible region clipped to the viewport';
     case 'curve-plot': return diagram.mode === 'implicit' ? 'Implicit curve · numerical contour approximation' : diagram.mode === 'polar' ? 'Polar curve · sampled from the closed expression grammar' : 'Parametric curve · sampled from the closed expression grammar';
     case 'flowchart': return diagram.direction === 'right' && !horizontalFlowchart(diagram) ? 'Vertical layout for readability' : 'Flowchart';
+    case 'mind-map': return 'Hierarchical mind map / tree · app-computed layout';
+    case 'state-machine': return 'State machine · initial and final notation · guarded transitions';
+    case 'sequence-diagram': return 'UML sequence diagram · lifelines and messages';
+    case 'solid': return diagram.view === 'net' ? 'Flat solid net · app-computed geometry' : 'Projected 3D solid · schematic section plane';
   }
 }
 
@@ -237,6 +253,10 @@ function describe(d: Drawing): string {
     case 'curve-plot': return d.mode === 'parametric' ? `Parametric curves: ${d.curves.map(curve => `x = ${curve.x}, y = ${curve.y}`).join('; ')}.` : d.mode === 'polar' ? `Polar curves: ${d.curves.map(curve => `r = ${curve.expression}`).join('; ')}.` : `Implicit curves: ${d.curves.map(curve => `${curve.expression} = 0`).join('; ')}.`;
     case 'flowchart': return `Flowchart. Nodes: ${d.nodes.map(n => `${n.label}${n.shape === 'decision' ? ' (decision)' : ''}`).join('; ')}.`
       + ` Arrows: ${d.edges.map(e => `${e.from} to ${e.to}${e.label ? ': ' + e.label : ''}`).join('; ')}.`;
+    case 'mind-map': return `Mind map or tree. Nodes: ${d.nodes.map(node => node.label).join('; ')}.`;
+    case 'state-machine': return `State machine. Initial state: ${d.initial}. States: ${d.states.map(state => state.label).join('; ')}. Transitions: ${d.transitions.map(transition => `${transition.from} to ${transition.to}`).join('; ')}.`;
+    case 'sequence-diagram': return `UML sequence diagram. Participants: ${d.participants.map(participant => participant.label).join('; ')}. Messages: ${d.messages.map(message => `${message.from} to ${message.to}${message.label ? ': ' + message.label : ''}`).join('; ')}.`;
+    case 'solid': return `${d.label ?? d.shape} ${d.shape}${d.view === 'net' ? ' net' : ' projection'}.`;
   }
 }
 

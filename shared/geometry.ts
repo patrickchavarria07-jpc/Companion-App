@@ -1,7 +1,35 @@
 /** Bounded, declarative Cartesian geometry. No model-supplied markup or CSS. */
 export type GeometryPoint = [number, number];
+export type GeometryConstruction = {
+  operation: 'regular-polygon' | 'median' | 'perpendicular-bisector' | 'circumcircle' | 'arc' | 'sector' | 'transform' | 'unit-circle';
+  center?: GeometryPoint;
+  radius?: number;
+  sides?: number;
+  rotation?: number;
+  vertices?: GeometryPoint[];
+  from?: number | GeometryPoint;
+  to?: GeometryPoint;
+  vertex?: number;
+  length?: number;
+  label?: string;
+  transformedLabel?: string;
+  centerLabel?: string;
+  fill?: string;
+  stroke?: string;
+  dashed?: boolean;
+  startAngle?: number;
+  endAngle?: number;
+  transform?: 'rotate' | 'translate' | 'dilate' | 'similarity';
+  angle?: number;
+  factor?: number;
+  by?: GeometryPoint;
+  showConnections?: boolean;
+  showSpecialAngles?: boolean;
+};
 export type Geometry = {
   type: 'geometry';
+  /** Declared construction inputs; parseGeometry compiles them to the primitive lists below. */
+  constructions?: GeometryConstruction[];
   viewport?: { xMin: number; xMax: number; yMin: number; yMax: number; showGrid?: boolean; showAxes?: boolean };
   polygons?: { vertices: GeometryPoint[]; label?: string; fill?: string; stroke?: string }[];
   segments?: { from: GeometryPoint; to: GeometryPoint; label?: string; dashed?: boolean; rightAngle?: boolean }[];
@@ -47,6 +75,185 @@ export const geometryColor = (value: unknown): boolean => {
   return match.slice(2, 5).every(channel => Number(channel) <= 255);
 };
 const different = (a: GeometryPoint, b: GeometryPoint) => a[0] !== b[0] || a[1] !== b[1];
+
+/** Construction input is data only; every generated coordinate remains inside the existing bounds. */
+function safeConstructionPoint(point: GeometryPoint): GeometryPoint | undefined {
+  return Number.isFinite(point[0]) && Number.isFinite(point[1]) && Math.abs(point[0]) <= 10000 && Math.abs(point[1]) <= 10000 ? point : undefined;
+}
+
+function constructionTriangle(value: unknown): GeometryPoint[] | undefined {
+  if (!Array.isArray(value) || value.length !== 3) return undefined;
+  const vertices = value.map(geometryCoordinate);
+  if (vertices.some(point => !point)) return undefined;
+  const triangle = vertices as GeometryPoint[];
+  const area = triangle.reduce((sum, point, index) => {
+    const next = triangle[(index + 1) % 3];
+    return sum + point[0] * next[1] - next[0] * point[1];
+  }, 0);
+  return Math.abs(area) > 1e-8 && triangle.every(safeConstructionPoint) ? triangle : undefined;
+}
+
+function constructionPolygon(value: unknown): GeometryPoint[] | undefined {
+  if (!Array.isArray(value) || value.length < 3 || value.length > 80) return undefined;
+  const vertices = value.map(geometryCoordinate);
+  if (vertices.some(point => !point)) return undefined;
+  const polygon = vertices as GeometryPoint[];
+  if (polygon.some((point, index) => !different(point, polygon[(index + 1) % polygon.length]))) return undefined;
+  const area = polygon.reduce((sum, point, index) => {
+    const next = polygon[(index + 1) % polygon.length];
+    return sum + point[0] * next[1] - next[0] * point[1];
+  }, 0);
+  return Math.abs(area) > 1e-8 && polygon.every(safeConstructionPoint) ? polygon : undefined;
+}
+
+function constructionLabel(value: unknown): string | undefined {
+  return label(value, 80);
+}
+
+function constructionColor(value: unknown): boolean {
+  return value === undefined || geometryColor(value);
+}
+
+function arcPoints(center: GeometryPoint, radius: number, start: number, end: number): GeometryPoint[] | undefined {
+  const span = end - start;
+  if (!(span > 0) || span > 360 || radius <= 0) return undefined;
+  const count = Math.max(2, Math.min(36, Math.ceil(span / 10)));
+  const points = Array.from({ length: count + 1 }, (_, index) => {
+    const angle = (start + span * index / count) * Math.PI / 180;
+    return safeConstructionPoint([center[0] + radius * Math.cos(angle), center[1] + radius * Math.sin(angle)]);
+  });
+  return points.every(point => point) ? points as GeometryPoint[] : undefined;
+}
+
+/** Compile the bounded construction list into the same primitives accepted by Geometry. */
+function appendConstructions(value: Record<string, unknown>, out: Geometry): string | undefined {
+  if (value.constructions === undefined) return undefined;
+  if (!Array.isArray(value.constructions) || value.constructions.length < 1 || value.constructions.length > 8) return 'Constructions must contain 1–8 operations.';
+  const polygons = out.polygons ??= [], segments = out.segments ??= [], circles = out.circles ??= [], points = out.points ??= [];
+  const addPolygon = (vertices: GeometryPoint[], item: Record<string, unknown>, transformed = false) => {
+    if (vertices.length < 3 || !vertices.every(point => safeConstructionPoint(point))
+      || vertices.some((point, index) => !different(point, vertices[(index + 1) % vertices.length]))) return false;
+    const area = vertices.reduce((sum, point, index) => {
+      const next = vertices[(index + 1) % vertices.length];
+      return sum + point[0] * next[1] - next[0] * point[1];
+    }, 0);
+    if (!Number.isFinite(area) || Math.abs(area) < 1e-8) return false;
+    const text = constructionLabel(transformed ? item.transformedLabel : item.label);
+    if (text === undefined || !constructionColor(item.fill) || !constructionColor(item.stroke)) return false;
+    polygons.push({ vertices, ...(text ? { label: text } : {}), ...(item.fill !== undefined ? { fill: item.fill as string } : {}), ...(item.stroke !== undefined ? { stroke: item.stroke as string } : {}) });
+    return true;
+  };
+  const addSegment = (from: GeometryPoint, to: GeometryPoint, text?: string, dashed = false) => {
+    if (!safeConstructionPoint(from) || !safeConstructionPoint(to) || !different(from, to)) return false;
+    segments.push({ from, to, ...(text ? { label: text } : {}), ...(dashed ? { dashed: true } : {}) });
+    return true;
+  };
+  const addPoint = (point: GeometryPoint, text?: string) => {
+    if (!safeConstructionPoint(point)) return false;
+    points.push({ x: point[0], y: point[1], ...(text ? { label: text } : {}) });
+    return true;
+  };
+
+  for (const raw of value.constructions) {
+    if (!object(raw) || !safeKeys(raw) || typeof raw.operation !== 'string') return 'Each construction needs a safe operation.';
+    if (['dashed', 'showConnections', 'showSpecialAngles'].some(key => raw[key] !== undefined && typeof raw[key] !== 'boolean')) return 'Construction display options must be booleans.';
+    const item = raw, operation = raw.operation.toLowerCase();
+    if (operation === 'regular-polygon') {
+      const center = geometryCoordinate(item.center ?? [0, 0]), radius = scalar(item.radius), sides = item.sides, rotation = scalar(item.rotation ?? 0);
+      if (!center || radius === undefined || radius <= 0 || !Number.isInteger(sides) || (sides as number) < 3 || (sides as number) > 12 || rotation === undefined) return 'Regular polygon needs a center, positive radius, 3–12 sides, and optional rotation.';
+      const text = constructionLabel(item.label);
+      if (text === undefined || !constructionColor(item.fill) || !constructionColor(item.stroke)) return 'Regular polygon label or color is invalid.';
+      const vertices = Array.from({ length: sides as number }, (_, index) => {
+        const angle = (rotation + index * 360 / (sides as number)) * Math.PI / 180;
+        return safeConstructionPoint([center[0] + radius * Math.cos(angle), center[1] + radius * Math.sin(angle)]);
+      });
+      if (!vertices.every(point => point) || !addPolygon(vertices as GeometryPoint[], item)) return 'Regular polygon coordinates are outside the supported bounds.';
+    } else if (operation === 'median') {
+      const triangle = constructionTriangle(item.vertices), from = item.from ?? item.vertex;
+      if (!triangle || (from !== undefined && (!Number.isInteger(from) || (from as number) < 0 || (from as number) > 2))) return 'Median needs three non-collinear vertices and an optional vertex index 0–2.';
+      const indices = from === undefined ? [0, 1, 2] : [from as number];
+      if (!addPolygon(triangle, item)) return 'Median triangle label or color is invalid.';
+      for (const index of indices) {
+        const vertex = triangle[index], a = triangle[(index + 1) % 3], b = triangle[(index + 2) % 3];
+        const midpoint: GeometryPoint = [(a[0] + b[0]) / 2, (a[1] + b[1]) / 2];
+        const text = indices.length === 1 ? constructionLabel(item.label) : undefined;
+        if (text === undefined || !addSegment(vertex, midpoint, text) || !addPoint(midpoint, indices.length === 1 ? 'Midpoint' : undefined)) return 'Median geometry is invalid.';
+      }
+    } else if (operation === 'perpendicular-bisector') {
+      const from = geometryCoordinate(item.from), to = geometryCoordinate(item.to);
+      if (!from || !to || !different(from, to)) return 'Perpendicular bisector needs two distinct endpoints.';
+      const length = scalar(item.length ?? Math.max(4, Math.hypot(to[0] - from[0], to[1] - from[1]) * 2));
+      if (length === undefined || length <= 0) return 'Perpendicular bisector length must be positive.';
+      const midpoint: GeometryPoint = [(from[0] + to[0]) / 2, (from[1] + to[1]) / 2];
+      const dx = to[0] - from[0], dy = to[1] - from[1], distance = Math.hypot(dx, dy), half = length / 2;
+      const perpendicular: GeometryPoint = [-dy / distance * half, dx / distance * half];
+      const a = safeConstructionPoint([midpoint[0] - perpendicular[0], midpoint[1] - perpendicular[1]]), b = safeConstructionPoint([midpoint[0] + perpendicular[0], midpoint[1] + perpendicular[1]]);
+      const text = constructionLabel(item.label);
+      if (!a || !b || text === undefined || !addSegment(from, to) || !addSegment(a, b, text, item.dashed !== false) || !addPoint(midpoint, 'Midpoint')) return 'Perpendicular bisector geometry is invalid.';
+    } else if (operation === 'circumcircle') {
+      const triangle = constructionTriangle(item.vertices);
+      if (!triangle) return 'Circumcircle needs three non-collinear vertices.';
+      const [a, b, c] = triangle, denominator = 2 * (a[0] * (b[1] - c[1]) + b[0] * (c[1] - a[1]) + c[0] * (a[1] - b[1]));
+      if (Math.abs(denominator) < 1e-8) return 'Circumcircle is undefined for collinear vertices.';
+      const a2 = a[0] ** 2 + a[1] ** 2, b2 = b[0] ** 2 + b[1] ** 2, c2 = c[0] ** 2 + c[1] ** 2;
+      const center: GeometryPoint = [
+        (a2 * (b[1] - c[1]) + b2 * (c[1] - a[1]) + c2 * (a[1] - b[1])) / denominator,
+        (a2 * (c[0] - b[0]) + b2 * (a[0] - c[0]) + c2 * (b[0] - a[0])) / denominator,
+      ];
+      const safeCenter = safeConstructionPoint(center), radius = safeCenter ? Math.hypot(a[0] - center[0], a[1] - center[1]) : undefined;
+      const text = constructionLabel(item.label), centerText = constructionLabel(item.centerLabel);
+      if (!safeCenter || radius === undefined || !Number.isFinite(radius) || radius <= 0 || radius > 10000 || text === undefined || centerText === undefined) return 'Circumcircle geometry or label is invalid.';
+      if (!addPolygon(triangle, item) || !addPoint(safeCenter, centerText || 'Circumcenter')) return 'Circumcircle could not be added.';
+      circles.push({ center: safeCenter, radius, ...(text ? { label: text } : {}) });
+    } else if (operation === 'arc' || operation === 'sector') {
+      const center = geometryCoordinate(item.center ?? [0, 0]), radius = scalar(item.radius), start = scalar(item.startAngle), end = scalar(item.endAngle);
+      if (!center || radius === undefined || radius <= 0 || start === undefined || end === undefined) return `${operation} needs a center, positive radius, and start/end angles.`;
+      const arc = arcPoints(center, radius, start, end);
+      if (!arc) return `${operation} needs an angle span greater than 0 and at most 360 degrees.`;
+      const text = constructionLabel(item.label);
+      if (text === undefined || !constructionColor(item.fill) || !constructionColor(item.stroke)) return `${operation} label or color is invalid.`;
+      if (operation === 'sector') {
+        if (end - start >= 360 || !addPolygon([center, ...arc], item)) return 'A sector needs an angle span smaller than 360 degrees.';
+      } else {
+        const dashed = item.dashed === true;
+        for (let index = 1; index < arc.length; index++) if (!addSegment(arc[index - 1], arc[index], undefined, dashed)) return 'Arc geometry is invalid.';
+        if (text) {
+          const middle = arc[Math.floor(arc.length / 2)];
+          if (!addPoint(middle, text)) return 'Arc label could not be placed.';
+        }
+      }
+    } else if (operation === 'transform') {
+      const vertices = constructionPolygon(item.vertices), center = geometryCoordinate(item.center ?? [0, 0]);
+      const kind = typeof item.transform === 'string' ? item.transform.toLowerCase() : '';
+      if (!vertices || !center || !['rotate', 'translate', 'dilate', 'similarity'].includes(kind)) return 'Transform needs vertices, a center, and rotate, translate, dilate, or similarity.';
+      const angle = scalar(item.angle ?? 0), factor = scalar(item.factor ?? 1), by = item.by === undefined ? [0, 0] as GeometryPoint : geometryCoordinate(item.by);
+      if (angle === undefined || factor === undefined || factor <= 0 || !by) return 'Transform angle, scale, or translation is invalid.';
+      const radians = angle * Math.PI / 180, cosine = Math.cos(radians), sine = Math.sin(radians);
+      const transformed = vertices.map(point => {
+        let x = point[0] - center[0], y = point[1] - center[1];
+        if (kind === 'dilate' || kind === 'similarity') { x *= factor; y *= factor; }
+        if (kind === 'rotate' || kind === 'similarity') [x, y] = [x * cosine - y * sine, x * sine + y * cosine];
+        const result: GeometryPoint = kind === 'translate' ? [point[0] + by[0], point[1] + by[1]] : [center[0] + x + (kind === 'similarity' ? by[0] : 0), center[1] + y + (kind === 'similarity' ? by[1] : 0)];
+        return safeConstructionPoint(result);
+      });
+      if (!transformed.every(point => point) || !addPolygon(vertices, item) || !addPolygon(transformed as GeometryPoint[], item, true)) return 'Transformed coordinates are outside the supported bounds.';
+      if (item.showConnections === true) for (let index = 0; index < vertices.length; index++) if (!addSegment(vertices[index], transformed[index] as GeometryPoint, undefined, true)) return 'Transform connectors are invalid.';
+    } else if (operation === 'unit-circle') {
+      const center = geometryCoordinate(item.center ?? [0, 0]), special = item.showSpecialAngles;
+      if (!center || (special !== undefined && typeof special !== 'boolean')) return 'Unit circle center or special-angle option is invalid.';
+      const text = constructionLabel(item.label);
+      if (text === undefined) return 'Unit circle label is invalid.';
+      circles.push({ center, radius: 1, ...(text ? { label: text } : {}) });
+      if (!addSegment([center[0] - 2, center[1]], [center[0] + 2, center[1]]) || !addSegment([center[0], center[1] - 2], [center[0], center[1] + 2])) return 'Unit circle axes are invalid.';
+      if (special !== false) {
+        const cardinals: [GeometryPoint, string][] = [ [[1, 0], '0'], [[0, 1], 'π/2'], [[-1, 0], 'π'], [[0, -1], '3π/2'] ];
+        for (const [point, name] of cardinals) if (!addPoint([center[0] + point[0], center[1] + point[1]], name)) return 'Unit circle points are invalid.';
+      }
+    } else return `Unknown construction operation: ${operation}.`;
+  }
+  if (polygons.length > 12 || segments.length > 80 || circles.length > 20 || points.length > 100) return 'Constructions exceed the geometry primitive limits.';
+  return undefined;
+}
 
 export function parseGeometry(value: unknown): Result {
   if (!object(value) || value.type !== 'geometry' || !safeKeys(value)) return { error: 'Geometry contains an unsafe or invalid object.' };
@@ -126,14 +333,21 @@ export function parseGeometry(value: unknown): Result {
       out.angles.push({ vertex, from, to, ...(text ? { label: text } : {}) });
     }
   }
-  if (!(out.polygons?.length || out.segments?.length || out.circles?.length || out.points?.length || out.angles?.length)) {
+  const hasPrimitives = () => !!(out.polygons?.length || out.segments?.length || out.circles?.length || out.points?.length || out.angles?.length);
+  if (!hasPrimitives()) {
     // Accept the common graph-style variant ("nodes" with ids plus "edges" referencing them)
     // only when it is fully specified; anything ambiguous keeps the strict error.
     const converted = nodeEdgePrimitives(value);
-    if (!converted) return { error: 'Geometry needs at least one drawable primitive.' };
-    if (converted.segments) out.segments = converted.segments;
-    if (converted.points) out.points = converted.points;
+    if (converted) {
+      if (converted.segments) out.segments = converted.segments;
+      if (converted.points) out.points = converted.points;
+    } else if (value.constructions === undefined) return { error: 'Geometry needs at least one drawable primitive.' };
   }
+  // Compile after explicit primitives so mixing a base figure with constructions appends rather
+  // than replacing either list. The construction compiler enforces the combined caps.
+  const constructionError = appendConstructions(value, out);
+  if (constructionError) return { error: constructionError };
+  if (!hasPrimitives()) return { error: 'Geometry needs at least one drawable primitive.' };
   return { value: out };
 }
 
