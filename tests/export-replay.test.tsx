@@ -133,7 +133,7 @@ describe('replay the exported Agila conversation', () => {
     { type: 'polygon-reflection', polygon: [[0, 0], [1, 0], [0, 1]], reflectionLine: '__proto__' },
     { type: 'polygon-reflection', polygon: [[0, 0], [1, 1], [2, 2]], reflectionLine: 'y=x' },
     { type: 'line-chart', categories: ['Jan'], series: [{ label: 'A', values: [1, 2] }] },
-    { type: 'line-chart', categories: ['Jan'], series: [{ label: 'A', values: [-1] }] },
+    { type: 'line-chart', categories: ['Jan'], series: [{ label: 'A', values: ['-1'] }] },
     { type: 'line-chart', categories: ['Jan'], series: [{ label: 'A', values: [1], svg: '<svg>' }] },
     { type: 'coordinate-circle', center: [0, 0], radius: 2, showCardinalPoints: 'yes' },
   ])('rejects unsafe or invalid new input %#', diagram => {

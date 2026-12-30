@@ -39,14 +39,19 @@ export function PolygonReflection({ diagram }: { diagram: Extract<Drawing, { typ
 
 export function LineChart({ diagram }: { diagram: Extract<Drawing, { type: 'line-chart' }> }) {
   const left = 65, right = 430, top = 28, bottom = 255;
-  const max = Math.max(1, ...diagram.series.flatMap(series => series.values)) * 1.15;
+  const values = diagram.series.flatMap(series => series.values);
+  let low = Math.min(0, ...values), high = Math.max(0, ...values);
+  if (high - low < 1e-9) high = low + 1;
+  const span = high - low;
+  if (low < 0) low -= span * 0.08;
+  if (high > 0) high += span * 0.12;
   const x = (index: number) => diagram.categories.length === 1 ? (left + right) / 2 : left + index * (right - left) / (diagram.categories.length - 1);
-  const y = (value: number) => bottom - value / max * (bottom - top);
+  const y = (value: number) => bottom - (value - low) / (high - low) * (bottom - top);
   const highlight = diagram.highlightCategory === undefined ? -1 : diagram.categories.indexOf(diagram.highlightCategory);
   return <>
     {highlight >= 0 && <rect className="chart-highlight" x={Math.max(left, x(highlight) - 18)} y={top} width={Math.min(right, x(highlight) + 18) - Math.max(left, x(highlight) - 18)} height={bottom - top} />}
-    {ticks(0, max, 5).map(value => <g key={value}><line className="plot-grid" x1={left} x2={right} y1={y(value)} y2={y(value)} /><text className="plot-tick" x={left - 8} y={y(value) + 4} textAnchor="end">{trim(value, 4)}</text></g>)}
-    <line className="plot-axis" x1={left} y1={top} x2={left} y2={bottom} /><line className="plot-axis" x1={left} y1={bottom} x2={right} y2={bottom} />
+    {ticks(low, high, 5).map(value => <g key={value}><line className="plot-grid" x1={left} x2={right} y1={y(value)} y2={y(value)} /><text className="plot-tick" x={left - 8} y={y(value) + 4} textAnchor="end">{trim(value, 4)}</text></g>)}
+    <line className="plot-axis" x1={left} y1={top} x2={left} y2={bottom} /><line className="plot-axis" x1={left} y1={y(0)} x2={right} y2={y(0)} />
     {diagram.series.map((series, i) => <g key={i}>
       <polyline className={`plot-line plot-line-${i}`} points={series.values.map((value, j) => `${x(j)},${y(value)}`).join(' ')} />
       {series.values.map((value, j) => <circle key={j} className={`line-chart-dot line-chart-dot-${i}`} cx={x(j)} cy={y(value)} r="4"><title>{`${series.label}, ${diagram.categories[j]}: ${value}`}</title></circle>)}
