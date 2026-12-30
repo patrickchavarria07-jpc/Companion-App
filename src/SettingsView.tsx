@@ -1,6 +1,7 @@
 import { useEffect, useRef, useState, type FormEvent } from 'react';
 import {
-  envKeyName, geminiModelOptions, models, requiresApiKey, usesApiKey, type KeySource, type Provider, type SavedPrompt, type Settings,
+  defaultDiagramMode, envKeyName, geminiModelOptions, models, requiresApiKey, usesApiKey,
+  type DiagramMode, type KeySource, type Provider, type SavedPrompt, type Settings,
 } from '../shared/protocol';
 import { api, errorText, providerNames } from './api';
 import { ThemeSettings } from './components/ThemeSettings';
@@ -8,6 +9,7 @@ import { defaultTheme, type Theme } from '../shared/themes';
 import { defaultMotionMode, defaultRevealSpeed, type MotionMode, type RevealSpeed } from '../shared/protocol';
 import { RevealSpeedSettings } from './components/RevealSpeedSettings';
 import { PromptSettings } from './components/PromptSettings';
+import { DiagramSettings } from './components/DiagramSettings';
 
 type ProviderDraft = {
   model: string;
@@ -24,6 +26,7 @@ type ProviderDraft = {
 const sections = [
   { id: 'chat', label: 'Chat' },
   { id: 'replies', label: 'Replies' },
+  { id: 'diagrams', label: 'Diagrams' },
   { id: 'appearance', label: 'Appearance' },
   { id: 'prompts', label: 'System prompt' },
 ] as const;
@@ -53,6 +56,7 @@ export function SettingsView({
   const [theme, setTheme] = useState<Theme>(initial?.theme ?? defaultTheme);
   const [revealSpeed, setRevealSpeed] = useState<RevealSpeed>(initial?.revealSpeed ?? defaultRevealSpeed);
   const [motion, setMotion] = useState<MotionMode>(initial?.motion ?? defaultMotionMode);
+  const [diagramMode, setDiagramMode] = useState<DiagramMode>(initial?.diagramMode ?? defaultDiagramMode);
   const [provider, setProvider] = useState<Provider | undefined>(initial?.provider);
   const [drafts, setDrafts] = useState<Partial<Record<Provider, ProviderDraft>>>(() =>
     initial ? { [initial.provider]: toDraft(initial) } : {},
@@ -83,6 +87,7 @@ export function SettingsView({
       setTheme(loaded.theme);
       setRevealSpeed(loaded.revealSpeed);
       setMotion(loaded.motion);
+      setDiagramMode(loaded.diagramMode);
       setProvider(loaded.provider);
       setDrafts(current => ({ [loaded.provider]: toDraft(loaded), ...current }));
       setSearchKeySource(loaded.searchKeySource);
@@ -131,6 +136,7 @@ export function SettingsView({
         theme,
         revealSpeed,
         motion,
+        diagramMode,
         provider,
         model: active.model,
         prompts,
@@ -386,6 +392,14 @@ export function SettingsView({
                     motion={motion}
                     onChange={next => { setRevealSpeed(next); setDirty(true); }}
                     onMotionChange={next => { setMotion(next); setDirty(true); }}
+                  />
+                </div>
+              )}
+              {section === 'diagrams' && (
+                <div className="settings-panel">
+                  <DiagramSettings
+                    value={diagramMode}
+                    onChange={next => { setDiagramMode(next); setDirty(true); }}
                   />
                 </div>
               )}

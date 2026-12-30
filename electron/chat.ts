@@ -1,4 +1,4 @@
-import { fitConversation, type WebSource } from '../shared/protocol';
+import { defaultDiagramMode, fitConversation, type DiagramMode, type WebSource } from '../shared/protocol';
 import { withDiagramGuidance } from './diagram-guidance';
 import type { RequestMessage } from './provider';
 import { validateConversation, validateMessageAudio, validateMessageDocuments, validateMessageImages, validateMessages, withAttachments } from './validation';
@@ -21,6 +21,7 @@ export async function prepareChat(options: {
   systemPrompt: string;
   search: boolean;
   signal: AbortSignal;
+  diagramMode?: DiagramMode;
   searchKey?: string;
   runSearch?: SearchRunner;
 }): Promise<PreparedChat> {
@@ -33,7 +34,7 @@ export async function prepareChat(options: {
   const { messages: fitted, trimmed } = fitConversation(rawMessages);
   const messages = validateMessages(fitted);
   // Decide before attaching untrusted documents/search results; only user turns establish the topic.
-  const effectivePrompt = withDiagramGuidance(systemPrompt, messages);
+  const effectivePrompt = withDiagramGuidance(systemPrompt, messages, options.diagramMode ?? defaultDiagramMode);
   // Images stay on the user turn they were sent with, so follow-up questions can still refer to them.
   const images = validateMessageImages(fitted);
   const audio = validateMessageAudio(fitted);

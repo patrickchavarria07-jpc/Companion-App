@@ -189,6 +189,17 @@ export const isMotionMode = (value: unknown): value is MotionMode =>
 export const isRevealSpeed = (value: unknown): value is RevealSpeed =>
   typeof value === 'number' && (revealSpeeds as readonly number[]).includes(value);
 
+/**
+ * When Agila draws figures. `request` (the default) adds drawing guidance and renders figures only
+ * when the user explicitly asks for a visual; `auto` restores the older always-on teaching heuristic;
+ * `off` neither asks the model to draw nor renders diagram blocks.
+ */
+export const diagramModes = ['off', 'request', 'auto'] as const;
+export type DiagramMode = typeof diagramModes[number];
+export const defaultDiagramMode: DiagramMode = 'request';
+export const isDiagramMode = (value: unknown): value is DiagramMode =>
+  typeof value === 'string' && (diagramModes as readonly string[]).includes(value);
+
 export type Settings = {
   /** Global appearance, independent of provider and saved prompts. */
   theme: Theme;
@@ -196,6 +207,8 @@ export type Settings = {
   revealSpeed: RevealSpeed;
   /** Whether the reveal animates, or follows the OS reduce-motion setting. */
   motion: MotionMode;
+  /** When diagrams are drawn. */
+  diagramMode: DiagramMode;
   provider: Provider;
   model: string;
   /** Saved prompts, shared by every provider. */
@@ -219,6 +232,8 @@ export type SettingsUpdate = {
   revealSpeed?: RevealSpeed;
   /** Omission preserves the saved motion setting (for older callers). */
   motion?: MotionMode;
+  /** Omission preserves the saved diagram setting (for older callers). */
+  diagramMode?: DiagramMode;
   provider: Provider;
   model: string;
   /** Replaces the saved prompts when given; left unchanged when omitted. */

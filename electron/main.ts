@@ -913,6 +913,7 @@ handle('buddy:chat', async (id, input, search = false): Promise<ChatResult> => {
       systemPrompt: settings.systemPrompt,
       search,
       signal: controller.signal,
+      diagramMode: settings.diagramMode,
       searchKey,
     });
     sources = prepared.sources;

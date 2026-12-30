@@ -38,6 +38,7 @@ describe('settings', () => {
       theme: 'golden-eagle',
       revealSpeed: defaultRevealSpeed,
       motion: 'on',
+      diagramMode: 'request',
       provider: 'gemini',
       model: models.gemini,
       prompts: [],
@@ -101,6 +102,7 @@ describe('settings', () => {
       theme: 'golden-eagle',
       revealSpeed: defaultRevealSpeed,
       motion: 'on',
+      diagramMode: 'request',
       provider: 'groq',
       model: 'llama-3',
       prompts: [tagalog],
@@ -364,12 +366,38 @@ describe('motion setting', () => {
   });
 });
 
+describe('diagram setting', () => {
+  it('saves and reads back the diagram choice, preserving it when omitted', async () => {
+    const saved = await saveSettings({ ...update, diagramMode: 'off' });
+    expect(saved.diagramMode).toBe('off');
+    expect((await saveSettings(update)).diagramMode).toBe('off');
+    expect((await saveSettings({ ...update, diagramMode: 'auto' })).diagramMode).toBe('auto');
+  });
+
+  it('rejects an unknown diagram value', async () => {
+    await expect(saveSettings({ ...update, diagramMode: 'sometimes' })).rejects.toThrow('Choose a valid diagram option.');
+  });
+
+  it('upgrades a settings file written before diagrams existed to on-request', () => {
+    // Exactly the shape the previous version saved: no `diagramMode` key at all.
+    const config = parseConfig({ theme: 'default', revealSpeed: 20, motion: 'on', provider: 'gemini', profiles: {}, prompts: [] });
+    expect(config?.diagramMode).toBe('request');
+    expect(config?.revealSpeed).toBe(20);
+  });
+
+  it('defaults existing profiles to on-request rather than unsolicited figures', () => {
+    expect(parseConfig({})?.diagramMode).toBe('request');
+    expect(parseConfig({ diagramMode: 'nonsense' })?.diagramMode).toBe('request');
+    expect(parseConfig({ diagramMode: 'auto' })?.diagramMode).toBe('auto');
+  });
+});
+
 describe('parseConfig', () => {
   it('returns undefined for non-objects and fills missing profiles', () => {
     expect(parseConfig(null)).toBeUndefined();
     expect(parseConfig([])).toBeUndefined();
     expect(parseConfig({})).toEqual({
-      theme: 'golden-eagle', revealSpeed: defaultRevealSpeed, motion: 'on', provider: 'gemini', profiles: {}, prompts: [],
+      theme: 'golden-eagle', revealSpeed: defaultRevealSpeed, motion: 'on', diagramMode: 'request', provider: 'gemini', profiles: {}, prompts: [],
     });
   });
 });

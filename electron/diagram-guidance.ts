@@ -1,4 +1,4 @@
-import { defaultPrompt, type Message } from '../shared/protocol';
+import { defaultDiagramMode, defaultPrompt, type DiagramMode, type Message } from '../shared/protocol';
 import { drawingInstructions, type DiagramKind } from '../shared/drawing';
 import { axisIntersections, coordinateCircleSpec, requestedCircleAxes } from '../shared/coordinate-circle';
 
@@ -6,7 +6,14 @@ const triangleTopic = /\b(?:pythagorean|pythagoras(?:['’]s)?\s+theorem|hypoten
 const textOnly = /\b(?:no|without)\s+(?:any\s+)?(?:diagrams?|drawings?|circles?|rectangles?|triangles?|graphs?|plots?|flowcharts?|pictures?|images?|visuals?)\b|\btext[ -]only\b|\b(?:don't|do not)\s+(?:draw|include|show|add|make|create)\s+(?:(?:any|a|the)\s+)?(?:diagrams?|drawings?|circles?|rectangles?|triangles?|graphs?|plots?|flowcharts?|pictures?|images?|visuals?)\b|\b(?:huwag|walang)\s+(?:diagram|larawan|drawing)/i;
 const wordMeaning = /\b(?:meaning|define|definition|translate|translation|vocabulary|synonym|antonym|kahulugan)\b|\bwhat\s+(?:does|do)\b[\s\S]*\bmean\b|\bwhat\s+is\b[\s\S]*\bword\b|\b(?:ibig\s+sabihin|ano\s+ang\s+ibig)/i;
 const creativeTask = /\b(?:poem|poetry|song|lyrics|fiction|biography|short story|novel)\b/i;
-const explicitDrawing = /\b(?:draw|show|include|add)\b[\s\S]*\b(?:diagram|triangle|polygon|circle|rectangle|square|graph|plot|flowchart)\b|\b(?:with|using)\s+(?:a\s+|the\s+)?diagram\b/i;
+const explicitDrawing = /\b(?:draw|show|include|add|make|create|sketch|graph|visuali[sz]e|illustrate)\b[\s\S]*\b(?:diagram|triangle|polygon|circle|rectangle|square|graph|plot|flowchart)\b|\b(?:with|using)\s+(?:a\s+|the\s+)?(?:diagram|drawing|figure|illustration|picture)\b/i;
+/**
+ * Explicit visual intent in the latest user turn. Topic words alone ("geometry", "area", "quiz")
+ * are not a request to draw, so on-request mode never injects a schema for plain math prose.
+ */
+const visualRequest = /\b(?:draw|sketch|plot|graph|visuali[sz]e|illustrate|build)\b|\bmap\s+out\b|\b(?:show|include|add|make|create|give me)\b[\s\S]{0,80}\b(?:diagram|drawing|figure|picture|visual|graph|plot|chart|flowchart|triangle|circle|rectangle|square|polygon|axes|axis)\b|\bwith (?:a |the )?(?:diagram|drawing|graph|plot|figure|illustration)\b|\b(?:diagram|flowchart|graph|plot)\s+of\b/i;
+/** Figure-tweaking continuations ("make it bigger") extend an explicit request instead of re-asking. */
+const drawingContinuation = /\b(?:it|that|this|another|one|more)\b|^next$/i;
 
 /** Short, recognizable continuations may inherit a topic from prior USER turns only. */
 function isFollowUp(text: string): boolean {
@@ -23,8 +30,10 @@ function isFollowUp(text: string): boolean {
     /^(?:quiz|test)\s+me(?:\s+again)?$/i,
     /^(?:another|one more)(?:\s+(?:example|question|problem|quiz))?$|^(?:next|continue)$/i,
     /^explain\s+(?:it|that|this|again)(?:\s+(?:again|more|more simply))?$/i,
-    /^make\s+(?:it|that|this)\s+(?:easier|simpler|harder)$/i,
+    /^make\s+(?:it|that|this)\s+(?:easier|simpler|harder|bigger|larger|smaller)$/i,
     /^(?:show|draw)\s+(?:me\s+)?(?:a\s+|the\s+)?(?:diagram|triangle|polygon|circle|rectangle|square|graph|plot|flowchart)$/i,
+    /^(?:draw|show|make|create)\s+(?:it|that|this|another(?:\s+one)?|one more|some more)(?:\s+(?:again|bigger|smaller|larger|simpler|easier|harder))?$/i,
+    /^(?:explain|describe|show)\s+(?:it|that|this|the)?\s*[\w'’-]*(?:\s+[\w'’-]+){0,4}\s+with\s+(?:a|the)\s+(?:diagram|drawing|figure|illustration|picture)$/i,
     /^why\s+(?:do we|should I|must we)\s+(?:take|use)\s+(?:the\s+|a\s+)?square root(?:\s+(?:at the end|here))?$/i,
     /^(?:find|solve for|what about)\s+[abc]$/i,
   ];
@@ -32,8 +41,16 @@ function isFollowUp(text: string): boolean {
 }
 
 /** Select a small format from user context only; never from model output or sources. */
-export function drawingKind(messages: Message[]): DiagramKind | undefined {
+export function drawingKind(messages: Message[], mode: DiagramMode = defaultDiagramMode): DiagramKind | undefined {
+  if (mode === 'off') return undefined;
   const turns = messages.filter(message => message.role === 'user');
+  const latestUser = turns.at(-1)?.content.trim() ?? '';
+  // On-request mode only guides figures the user actually asked to see. Short continuations of an
+  // explicit request ("make it bigger") extend it; other follow-ups and prior lessons cannot create one.
+  if (mode === 'request' && !visualRequest.test(latestUser)) {
+    const priorRequest = turns.slice(0, -1).some(turn => visualRequest.test(turn.content));
+    if (!priorRequest || !isFollowUp(latestUser) || !drawingContinuation.test(latestUser)) return undefined;
+  }
   for (let index = turns.length - 1, depth = 0; index >= 0 && depth < 8; index--, depth++) {
     const text = turns[index].content.trim();
     if (textOnly.test(text)) return undefined;
@@ -64,7 +81,7 @@ export function drawingKind(messages: Message[]): DiagramKind | undefined {
       /\b(?:draw|plot|graph|show|sketch|visualize|illustrate)\b/i.test(text) &&
       (/\b(?:triangles?|polygons?|quadrilaterals?|vertices|vertex|cartesian|coordinate)\b/i.test(text) || /\(\s*[+-]?\d/.test(text))) return 'geometry';
     if (/^(?:(?:please|can you|could you)\s+)*(?:plot|graph)\b/i.test(text) ||
-      /\b(?:draw|show|make|create|explain|teach)\b[\s\S]*\b(?:graphs?|plots?)\b/i.test(text)) return 'plot';
+      /\b(?:draw|show|make|create|explain|teach|sketch|graph|visuali[sz]e|illustrate)\b[\s\S]*\b(?:graphs?|plots?)\b/i.test(text)) return 'plot';
     if ((/\b(?:vertices|vertex|coordinates?)\b/i.test(text) && /\b(?:triangles?|polygons?)\b/i.test(text)) ||
       (explicitDrawing.test(text) && /\bpolygons?\b/i.test(text))) return 'polygon';
     const geometry = explicitDrawing.test(text) || /\b(?:teach|lesson|geometry|area|perimeter|circumference|radius|diameter|quiz|calculate|find)\b/i.test(text);
@@ -78,9 +95,9 @@ export function drawingKind(messages: Message[]): DiagramKind | undefined {
 }
 
 /** Deliberately replaced system prompts remain untouched. Additive user instructions stay last. */
-export function withDiagramGuidance(systemPrompt: string, messages: Message[]): string {
+export function withDiagramGuidance(systemPrompt: string, messages: Message[], mode: DiagramMode = defaultDiagramMode): string {
   if (!systemPrompt.startsWith(defaultPrompt)) return systemPrompt;
-  const kind = drawingKind(messages);
+  const kind = drawingKind(messages, mode);
   if (!kind) return systemPrompt;
   const latestUser = [...messages].reverse().find(message => message.role === 'user')?.content ?? '';
   const annotationGuidance = kind === 'plot' && /\b(?:asymptotes?|intercepts?|holes?|discontinuit(?:y|ies))\b/i.test(latestUser)

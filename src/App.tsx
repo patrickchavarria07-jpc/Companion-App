@@ -953,6 +953,7 @@ export default function App() {
           turnId={agentMode ? agentTurnId : chat.turnId}
           revealSpeed={settings?.revealSpeed}
           motion={settings?.motion}
+          diagramsEnabled={settings?.diagramMode !== 'off'}
           empty={agentMode ? (
             <div className="welcome agent-welcome">
               <div className="welcome-avatar"><Bot shades={agentMode} /></div>

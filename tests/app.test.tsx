@@ -23,6 +23,7 @@ function makeSettings(provider: Provider = 'gemini', overrides: Partial<Settings
     theme: 'default',
     revealSpeed: 100,
     motion: 'on' as const,
+    diagramMode: 'request' as const,
     provider,
     model: models[provider],
     prompts: [],
@@ -564,7 +565,7 @@ describe('App and SettingsView', () => {
     await renderOpenedApp();
     await openSettings();
     const tabs = () => [...container.querySelectorAll<HTMLLabelElement>('.settings-tabs label')];
-    expect(tabs().map(tab => tab.textContent)).toEqual(['Chat', 'Replies', 'Appearance', 'System prompt']);
+    expect(tabs().map(tab => tab.textContent)).toEqual(['Chat', 'Replies', 'Diagrams', 'Appearance', 'System prompt']);
 
     // Chat is the page shown on open, and it holds the connection fields. Save/Cancel stay
     // hidden until something changes, then follow the user across pages.
@@ -579,6 +580,11 @@ describe('App and SettingsView', () => {
 
     await selectSettingsTab('Replies');
     expect(container.querySelectorAll('.reveal-options input[type="radio"]')).toHaveLength(6);
+
+    await selectSettingsTab('Diagrams');
+    expect(container.querySelectorAll('.diagram-options input[type="radio"]')).toHaveLength(3);
+    const checked = container.querySelector<HTMLInputElement>('.diagram-options input[type="radio"]:checked');
+    expect(checked?.value).toBe('request');
 
     await selectSettingsTab('System prompt');
     expect(container.querySelector('[role="group"][aria-label="System prompt"]')).toBeTruthy();

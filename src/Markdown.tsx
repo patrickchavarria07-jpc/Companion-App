@@ -16,6 +16,7 @@ import { prepareAsymptotePlot } from './components/plot-compatibility';
 import { coordinateCircleFromRequest } from './components/coordinate-circle-request';
 import { circleAnswerWarning } from './components/coordinate-circle-consistency';
 import { flowchartConsistency } from './components/flowchart-consistency';
+import { geometryConsistency, triangleConsistency } from './components/geometry-consistency';
 import { TriangleDiagram } from './components/TriangleDiagram';
 import { CodeBlock } from './components/CodeBlock';
 
@@ -24,6 +25,7 @@ const isExternal = (href: unknown): href is string => typeof href === 'string' &
 
 const StreamSource = createContext<string | undefined>(undefined);
 const DiagramSource = createContext('');
+const DiagramsEnabled = createContext(true);
 const PlotRequest = createContext({ intercepts: false, asymptotes: false, drawingRequest: '' });
 
 function InvalidDiagram({ content, language, children }: { content: string; language: string; children: React.ReactNode }) {
@@ -38,6 +40,8 @@ function MarkdownPreContent({ children, node }: ComponentProps<'pre'> & ExtraPro
   const stream = useContext(StreamSource);
   const source = useContext(DiagramSource);
   const request = useContext(PlotRequest);
+  const enabled = useContext(DiagramsEnabled);
+  if (!enabled) return <pre>{children}</pre>;
   if (isValidElement<ComponentProps<'code'>>(children) && typeof children.props.children === 'string') {
     const content = children.props.children;
     const language = children.props.className?.match(/(?:^|\s)language-(\S+)/)?.[1];
@@ -77,14 +81,17 @@ function MarkdownPreContent({ children, node }: ComponentProps<'pre'> & ExtraPro
           const noCardinal = /\b(?:no|without)\s+(?:(?:any|four)\s+)*cardinal\b|\b(?:do not|don't)\s+(?:show|mark|label|include)\b[^.!?;]{0,50}\bcardinal\b/i.test(request.drawingRequest);
           return <Drawing warning={recoveryWarning || undefined} diagram={{ ...diagram, showCardinalPoints: noCardinal ? false : diagram.showCardinalPoints || cardinal, showXAxisIntersections: axes.includes('x') || (!cardinal && diagram.showXAxisIntersections), showYAxisIntersections: axes.includes('y') || (!cardinal && diagram.showYAxisIntersections) }} />;
         }
-        if (diagram.type === 'triangle') return <Drawing diagram={solvedTriangle(diagram, request.drawingRequest)} warning={recoveryWarning || undefined} />;
+        if (diagram.type === 'triangle') {
+          const solved = solvedTriangle(diagram, request.drawingRequest);
+          return <Drawing diagram={solved} warning={[recoveryWarning, triangleConsistency(solved, request.drawingRequest)].filter(Boolean).join(' ') || undefined} />;
+        }
         if (diagram.type === 'flowchart') return <Drawing diagram={diagram} warning={[recoveryWarning, flowchartConsistency(diagram, request.drawingRequest)].filter(Boolean).join(' ') || undefined} />;
         if (diagram.type === 'triangle-incircle' && /\btriangle\b/i.test(request.drawingRequest) && /\bcircle\b/i.test(request.drawingRequest) && (!/\b(?:shade|shaded|shading|shades|fill|filled|color|colour)\b/i.test(request.drawingRequest) || /\b(?:no|without)\s+(?:any\s+)?(?:shade|shading|fill)\b|\b(?:do not|don't)\s+(?:shade|fill|color|colour)\b/i.test(request.drawingRequest))) return <Drawing diagram={{ ...diagram, shade: false }} warning={recoveryWarning || undefined} />;
         if (diagram.type === 'line-chart' && !diagram.yLabel && /\$\s*\d+(?:\.\d+)?\s*k\b/i.test(request.drawingRequest)) return <Drawing diagram={{ ...diagram, yLabel: '$K' }} warning={recoveryWarning || undefined} />;
         if (diagram.type === 'geometry') {
           const text = request.drawingRequest;
           const angles = /\b(?:interior|internal)\s+angles?\b/i.test(text) && /\b(?:show|display|label|mark|draw|include)\b/i.test(text) && !/\b(?:no|without|hide)\s+(?:the\s+)?(?:interior\s+|internal\s+)?angles?\b|\b(?:do not|don't)\s+(?:show|display|label|mark|include)\b[^.!?;]{0,35}\bangles?\b/i.test(text) && !/\b(?:quiz|exercise|unknown|missing)\b/i.test(text);
-          return <Drawing diagram={diagram} showTriangleAngles={angles} warning={recoveryWarning || undefined} />;
+          return <Drawing diagram={diagram} showTriangleAngles={angles} warning={[recoveryWarning, geometryConsistency(diagram, text)].filter(Boolean).join(' ') || undefined} />;
         }
         if (diagram.type !== 'plot') return <Drawing diagram={diagram} warning={recoveryWarning || undefined} />;
         let plot = request.asymptotes ? prepareAsymptotePlot(diagram, /\bhorizontal\b/i.test(request.drawingRequest) && !/\b(?:no|without|omit|exclude|hide)\s+(?:any\s+|the\s+)?horizontal\s+asymptotes?\b/i.test(request.drawingRequest)) : diagram;
@@ -193,7 +200,7 @@ const basePlugins = [remarkGfm, remarkMath];
 const mathPlugins = [[rehypeKatex, { trust: false, maxSize: 20, maxExpand: 1000 }]] satisfies NonNullable<ComponentProps<typeof ReactMarkdown>['rehypePlugins']>;
 
 /** Renders model output as Markdown. Raw HTML is shown as text, never rendered. */
-export const Markdown = memo(function Markdown({ text, sources, streaming, interceptsRequested = false, asymptotesRequested = false, drawingRequest = '' }: { text: string; sources?: WebSource[]; streaming?: boolean; interceptsRequested?: boolean; asymptotesRequested?: boolean; drawingRequest?: string }) {
+export const Markdown = memo(function Markdown({ text, sources, streaming, interceptsRequested = false, asymptotesRequested = false, drawingRequest = '', diagramsEnabled = true }: { text: string; sources?: WebSource[]; streaming?: boolean; interceptsRequested?: boolean; asymptotesRequested?: boolean; drawingRequest?: string; diagramsEnabled?: boolean }) {
   const plugins = useMemo(() => {
     if (!sources?.length) return basePlugins;
     const linkCitations = () => (tree: MdNode) => walkAst(tree, sources);
@@ -204,11 +211,13 @@ export const Markdown = memo(function Markdown({ text, sources, streaming, inter
   const circleWarning = streaming ? undefined : circleAnswerWarning(drawingRequest, normalized);
   return (
     <div className="markdown">
+      <DiagramsEnabled.Provider value={diagramsEnabled}>
       <PlotRequest.Provider value={{ intercepts: interceptsRequested, asymptotes: asymptotesRequested, drawingRequest }}>
         <DiagramSource.Provider value={normalized}><StreamSource.Provider value={streaming ? normalized : undefined}>
           <ReactMarkdown remarkPlugins={plugins} rehypePlugins={mathPlugins} components={components}>{normalized}</ReactMarkdown>
         </StreamSource.Provider></DiagramSource.Provider>
       </PlotRequest.Provider>
+      </DiagramsEnabled.Provider>
       {circleWarning && <p className="circle-answer-warning" role="status">{circleWarning}</p>}
     </div>
   );
