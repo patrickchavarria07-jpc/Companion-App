@@ -203,3 +203,54 @@ describe('graph-style node/edge geometry variant', () => {
     expect(parseDrawing(JSON.stringify({ type: 'geometry', points: [{ x: 0, y: 0 }], nodes: [{ id: 'A', x: 9, y: 9 }] }))).toEqual({ type: 'geometry', points: [{ x: 0, y: 0 }] });
   });
 });
+
+describe('standalone angle primitive', () => {
+  const angle = { type: 'geometry', angles: [{ vertex: [0, 0], from: [4, 0], to: [3, 2] }] };
+
+  it('parses an angle and counts it as a drawable primitive', () => {
+    const data = parseDrawing(JSON.stringify(angle));
+    expect(data?.type).toBe('geometry');
+    if (data?.type !== 'geometry') throw new Error('geometry missing');
+    expect(data.angles).toEqual([{ vertex: [0, 0], from: [4, 0], to: [3, 2] }]);
+    expect(parseDrawing(JSON.stringify({ type: 'geometry', angles: [{ vertex: [0, 0], from: [4, 0], to: [3, 2], label: 'θ' }] }))?.type).toBe('geometry');
+  });
+
+  it('draws the rays, the arc, and the angle itself as the label', () => {
+    const html = renderToStaticMarkup(<Markdown text={block(angle)} drawingRequest="draw an acute angle" />);
+    expect(html).toContain('geometry-angle-arc');
+    expect(html).toContain('33.69°');
+    // Rays that really make 40 degrees, labelled 40°: no mismatch warning.
+    const labelled = renderToStaticMarkup(<Markdown text={block({ type: 'geometry', angles: [{ vertex: [0, 0], from: [4, 0], to: [4 * Math.cos(Math.PI / 4.5), 4 * Math.sin(Math.PI / 4.5)], label: '40°' }] })} />);
+    expect(labelled).toContain('>40°</text>');
+    expect(labelled).not.toContain('circle-answer-warning');
+  });
+
+  it('fits the window around the rays without a viewport', () => {
+    const html = renderToStaticMarkup(<Markdown text={block({ type: 'geometry', angles: [{ vertex: [10, 10], from: [14, 10], to: [13, 12] }] })} />);
+    expect(html).toContain('<svg');
+    expect(html).not.toContain('NaN');
+  });
+
+  it('infers the geometry type for a typeless angle-only block', () => {
+    const html = renderToStaticMarkup(<Markdown text={'```agila-diagram\n' + JSON.stringify({ angles: [{ vertex: [0, 0], from: [4, 0], to: [3, 2] }] }) + '\n```'} />);
+    expect(html).toContain('<svg');
+    expect(html).toContain('Diagram type was inferred from its geometry fields.');
+    expect(html).toContain('33.69°');
+  });
+
+  it('keeps the strict error for degenerate or unsafe angles', () => {
+    const invalid = [
+      { type: 'geometry', angles: [{ vertex: [0, 0], from: [4, 0], to: [8, 0] }] },
+      { type: 'geometry', angles: [{ vertex: [0, 0], from: [4, 0], to: [0, 0] }] },
+      { type: 'geometry', angles: [{ vertex: [0, 0], from: [2, 0], to: [2, 0] }] },
+      { type: 'geometry', angles: [{ vertex: [0, 0], from: [4, 0], to: [3, 2], label: '<script>' }] },
+      { type: 'geometry', angles: [{ vertex: [0, 0], from: [4, 0], to: [3, 2], url: 'https://example.com' }] },
+      { type: 'geometry', angles: [{ vertex: [0, 'wide'], from: [4, 0], to: [3, 2] }] },
+      { type: 'geometry', angles: 'x' },
+      { type: 'geometry', angles: Array.from({ length: 81 }, () => ({ vertex: [0, 0], from: [4, 0], to: [3, 2] })) },
+    ];
+    for (const value of invalid) expect(parseDrawing(JSON.stringify(value))).toBeUndefined();
+    // Existing primitives are unaffected, and angles combine with them.
+    expect(parseDrawing(JSON.stringify({ type: 'geometry', segments: [{ from: [0, 0], to: [4, 0] }], angles: [{ vertex: [0, 0], from: [4, 0], to: [3, 2] }] }))?.type).toBe('geometry');
+  });
+});

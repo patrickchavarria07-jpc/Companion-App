@@ -137,3 +137,45 @@ describe('rendered warnings and the off switch', () => {
     expect(mesh.accurate).toBe(true);
   });
 });
+
+describe('angle request checks', () => {
+  const rays = (degrees: number, label?: string) => ({
+    type: 'geometry',
+    angles: [{ vertex: [0, 0], from: [4, 0], to: [4 * Math.cos(degrees * Math.PI / 180), 4 * Math.sin(degrees * Math.PI / 180)], ...(label ? { label } : {}) }],
+  });
+
+  it('accepts rays that make the requested angle', () => {
+    expect(geometryConsistency(asGeometry(rays(40)), 'draw a 40 degree angle')).toBeUndefined();
+    expect(geometryConsistency(asGeometry(rays(90)), 'show a right angle')).toBeUndefined();
+  });
+
+  it('warns when the drawn rays make a different angle than requested', () => {
+    const warning = geometryConsistency(asGeometry(rays(33.69)), 'draw a 40 degree angle')!;
+    expect(warning).toMatch(/asks for a 40° angle/);
+    expect(warning).toMatch(/33\.69°/);
+  });
+
+  it('warns when an angle primitive is mislabeled', () => {
+    const warning = geometryConsistency(asGeometry(rays(40, '90°')), 'draw an angle')!;
+    expect(warning).toMatch(/labels the angle 90°/);
+    expect(warning).toMatch(/40°/);
+  });
+
+  it('tolerates rounding and unrelated degree mentions', () => {
+    expect(geometryConsistency(asGeometry(rays(40.4)), 'draw a 40 degree angle')).toBeUndefined();
+    // A second degree mention ("90° is a right angle") is not a single stated measure.
+    expect(geometryConsistency(asGeometry(rays(33.69)), 'Draw a 40° angle. Note that 90° is a right angle.')).toBeUndefined();
+  });
+
+  it('says nothing without angle primitives', () => {
+    const figure = asGeometry({ type: 'geometry', segments: [{ from: [0, 0], to: [4, 0] }] });
+    expect(geometryConsistency(figure, 'draw a 40 degree angle')).toBeUndefined();
+  });
+
+  it('counts angle rays when checking stated coordinates', () => {
+    const figure = asGeometry({ type: 'geometry', angles: [{ vertex: [1, 1], from: [5, 1], to: [4, 3] }] });
+    expect(geometryConsistency(figure, 'Draw an acute angle with A(0, 0) as its vertex.')).toMatch(/Check the diagram/);
+    const honest = asGeometry({ type: 'geometry', angles: [{ vertex: [0, 0], from: [5, 0], to: [4, 3] }] });
+    expect(geometryConsistency(honest, 'Draw an acute angle with A(0, 0) as its vertex.')).toBeUndefined();
+  });
+});

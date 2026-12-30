@@ -892,6 +892,7 @@ button.msg-image:hover { border-color: var(--accent); }
 .app-diagram .cylinder-diagonal { stroke: var(--accent); stroke-width: 2; }
 .app-diagram .geometry-polygon { fill: none; stroke: var(--accent); stroke-width: 2; }
 .app-diagram .geometry-segment, .app-diagram .geometry-circle, .app-diagram .geometry-right-angle { fill: none; stroke: var(--accent); stroke-width: 2; }
+.app-diagram .geometry-angle-arc { fill: none; stroke: var(--accent); stroke-width: 1.5; }
 .app-diagram .geometry-dashed { stroke-dasharray: 6 4; }
 .app-diagram .geometry-label { font-size: 12px; fill: var(--text); paint-order: stroke; stroke: var(--diagram-bg); stroke-width: 3px; }
 .app-diagram .cardinal-point { fill: var(--accent); stroke: var(--diagram-bg); stroke-width: 1.5; }

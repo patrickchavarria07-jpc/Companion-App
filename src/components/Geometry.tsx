@@ -14,6 +14,7 @@ function bounds(diagram: GeometryData) {
     ...(diagram.segments ?? []).flatMap(item => [item.from, item.to]),
     ...(diagram.points ?? []).map(item => [item.x, item.y] as GeometryPoint),
     ...(diagram.circles ?? []).flatMap(({ center, radius }) => [[center[0] - radius, center[1] - radius], [center[0] + radius, center[1] + radius]] as GeometryPoint[]),
+    ...(diagram.angles ?? []).flatMap(item => [item.vertex, item.from, item.to]),
   ];
   const xs = points.map(p => p[0]), ys = points.map(p => p[1]);
   const minX = Math.min(...xs), maxX = Math.max(...xs), minY = Math.min(...ys), maxY = Math.max(...ys);
@@ -83,6 +84,31 @@ export function Geometry({ diagram, showTriangleAngles = false }: { diagram: Geo
     <g clipPath={`url(#${clip})`}>
       {(diagram.polygons ?? []).map((item, i) => <polygon key={`poly${i}`} className="geometry-polygon" points={item.vertices.map(p => `${x(p[0])},${y(p[1])}`).join(' ')} style={{ ...(item.fill ? { fill: item.fill } : {}), ...(item.stroke ? { stroke: item.stroke } : {}) }} />)}
       {(diagram.segments ?? []).map((item, i) => <line key={`segment${i}`} className={item.dashed ? 'geometry-segment geometry-dashed' : 'geometry-segment'} x1={x(item.from[0])} y1={y(item.from[1])} x2={x(item.to[0])} y2={y(item.to[1])} />)}
+      {(diagram.angles ?? []).map((item, i) => {
+        const va = [item.from[0] - item.vertex[0], item.from[1] - item.vertex[1]];
+        const vb = [item.to[0] - item.vertex[0], item.to[1] - item.vertex[1]];
+        const na = Math.hypot(...va), nb = Math.hypot(...vb);
+        if (!na || !nb) return null;
+        const degrees = Math.atan2(Math.abs(va[0] * vb[1] - va[1] * vb[0]), va[0] * vb[0] + va[1] * vb[1]) * 180 / Math.PI;
+        // Screen-space unit rays (y is flipped) place the arc and its label; the collinear
+        // rejection in the parser keeps the bisector finite, with a perpendicular fallback.
+        const ua = [va[0] / na, -va[1] / na], ub = [vb[0] / nb, -vb[1] / nb];
+        const [vx, vy] = [x(item.vertex[0]), y(item.vertex[1])];
+        const radius = 26;
+        const sweep = ua[0] * ub[1] - ua[1] * ub[0] > 0 ? 1 : 0;
+        const arc = `M ${vx + ua[0] * radius} ${vy + ua[1] * radius} A ${radius} ${radius} 0 0 ${sweep} ${vx + ub[0] * radius} ${vy + ub[1] * radius}`;
+        const bisector = [ua[0] + ub[0], ua[1] + ub[1]];
+        const bn = Math.hypot(...bisector);
+        const [bx, by] = bn > 1e-6 ? [bisector[0] / bn, bisector[1] / bn] : [-ua[1], ua[0]];
+        return (
+          <g key={`angle${i}`}>
+            <line className="geometry-segment" x1={vx} y1={vy} x2={x(item.from[0])} y2={y(item.from[1])} />
+            <line className="geometry-segment" x1={vx} y1={vy} x2={x(item.to[0])} y2={y(item.to[1])} />
+            <path className="geometry-angle-arc" d={arc} />
+            <text className="geometry-label geometry-angle" x={Math.max(65, Math.min(415, vx + bx * 40))} y={Math.max(18, Math.min(300, vy + by * 40 + 4))} textAnchor="middle">{item.label ?? `${trim(degrees, 4)}°`}</text>
+          </g>
+        );
+      })}
       {(diagram.circles ?? []).map((item, i) => <circle key={`circle${i}`} className={item.dashed ? 'geometry-circle geometry-dashed' : 'geometry-circle'} cx={x(item.center[0])} cy={y(item.center[1])} r={item.radius * scale} />)}
       {points.map((item, i) => <circle key={`point${i}`} className="diagram-dot" cx={x(item.x)} cy={y(item.y)} r="3.5"><title>{item.label ? `${item.label} (${trim(item.x, 6)}, ${trim(item.y, 6)})` : `(${trim(item.x, 6)}, ${trim(item.y, 6)})`}</title></circle>)}
       {markers.map((marker, i) => {

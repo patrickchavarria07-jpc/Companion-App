@@ -21,7 +21,15 @@ function drawablePoints(diagram: Geometry): Point[] {
     ...(diagram.segments ?? []).flatMap(segment => [segment.from, segment.to]),
     ...(diagram.circles ?? []).map(circle => circle.center),
     ...(diagram.points ?? []).map(point => [point.x, point.y] as Point),
+    ...(diagram.angles ?? []).flatMap(angle => [angle.vertex, angle.from, angle.to]),
   ];
+}
+
+/** The angle, in degrees, that the drawn rays of an angle primitive actually make. */
+function drawnDegrees(angle: { vertex: Point; from: Point; to: Point }): number {
+  const va = [angle.from[0] - angle.vertex[0], angle.from[1] - angle.vertex[1]];
+  const vb = [angle.to[0] - angle.vertex[0], angle.to[1] - angle.vertex[1]];
+  return Math.atan2(Math.abs(va[0] * vb[1] - va[1] * vb[0]), va[0] * vb[0] + va[1] * vb[1]) * 180 / Math.PI;
 }
 
 /** Labels that identify a single drawn point; a repeated label maps to `undefined` (ambiguous). */
@@ -76,11 +84,29 @@ export function geometryConsistency(diagram: Geometry, request: string): string 
   }
 
   const statedPoints = [...request.matchAll(parenthesised)].map(match => [Number(match[1]), Number(match[2])] as Point);
-  if (statedPoints.length < 2) return undefined;
-  const missing = statedPoints.filter(point => !drawn.some(drawnPoint => same(drawnPoint, point)));
-  const present = statedPoints.length - missing.length;
-  if (missing.length && (present >= 2 || statedPoints.length >= 3 || missing.length === statedPoints.length)) {
-    return `Check the diagram: ${format(missing[0])} from your question does not appear among the plotted points.`;
+  if (statedPoints.length >= 2) {
+    const missing = statedPoints.filter(point => !drawn.some(drawnPoint => same(drawnPoint, point)));
+    const present = statedPoints.length - missing.length;
+    if (missing.length && (present >= 2 || statedPoints.length >= 3 || missing.length === statedPoints.length)) {
+      return `Check the diagram: ${format(missing[0])} from your question does not appear among the plotted points.`;
+    }
+  }
+
+  // A stated angle measure is checked against the angle the drawn rays actually make.
+  const angles = diagram.angles ?? [];
+  const claimed = angles.map((angle, index) => {
+    const match = /(?:^|[^\d.])(\d+(?:\.\d+)?)\s*(?:°|degrees?)\s*$/i.exec(angle.label?.trim() ?? '');
+    return match ? { index, degrees: Number(match[1]) } : undefined;
+  }).filter(value => value !== undefined);
+  for (const { index, degrees } of claimed) {
+    const computed = drawnDegrees(angles[index]);
+    if (Math.abs(computed - degrees) > 1) {
+      return `Check the diagram: the figure labels the angle ${degrees}°, but the drawn rays make ${trim(computed, 4)}°.`;
+    }
+  }
+  const stated = [...request.matchAll(/\b(\d+(?:\.\d+)?)\s*(?:°|degrees?)\b/gi)].map(match => Number(match[1]));
+  if (angles.length && stated.length === 1 && !claimed.length && angles.every(angle => Math.abs(drawnDegrees(angle) - stated[0]) > 1)) {
+    return `Check the diagram: your question asks for a ${trim(stated[0], 6)}° angle, but the drawn rays make ${trim(drawnDegrees(angles[0]), 4)}°.`;
   }
   return undefined;
 }
